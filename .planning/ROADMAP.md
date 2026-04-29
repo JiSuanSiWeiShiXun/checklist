@@ -1,0 +1,95 @@
+# Roadmap: 微信小程序清单工具
+
+## Overview
+
+Build a pure-frontend WeChat Mini Program for checklist management. Users create hierarchical checklists (grocery lists, moving inventories), manage them with categories/search/sort, and back up data via CSV export/import. No backend, no cloud costs -- everything runs on wx.setStorage local storage.
+
+## Phases
+
+**Phase Numbering:**
+- Integer phases (1, 2, 3): Planned milestone work
+- Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
+
+Decimal phases appear between their surrounding integers in numeric order.
+
+- [ ] **Phase 1: Setup + Auth** - App scaffold and WeChat login
+- [ ] **Phase 2: Core Checklist** - Create, edit, nested items, check off
+- [ ] **Phase 3: Organization** - Categories, search, sort, pin
+- [ ] **Phase 4: Data Portability** - CSV export/import for backup
+
+## Phase Details
+
+### Phase 1: Setup + Auth
+**Goal**: User can open the mini program and log in with their WeChat identity
+**Depends on**: Nothing (first phase)
+**Requirements**: FR-001
+**Success Criteria** (what must be TRUE):
+  1. User opens mini program and sees a login screen with app branding
+  2. User can authorize via WeChat native login and see their nickname + avatar displayed in the app
+  3. User stays logged in across sessions (login state persists via wx.setStorage)
+**Plans**: 2 plans
+
+Plans:
+- [ ] 01-01: Initialize WeChat Mini Program project structure and login page UI
+- [ ] 01-02: Implement WeChat native authorization flow and persist user profile (nickname, avatar)
+
+### Phase 2: Core Checklist
+**Goal**: User can create checklists with nested items and check them off
+**Depends on**: Phase 1
+**Requirements**: FR-002, FR-003
+**Success Criteria** (what must be TRUE):
+  1. User can create, edit, and delete a checklist with title and optional description
+  2. User can add items to a checklist and check/uncheck each item
+  3. User can create nested groups within a checklist at arbitrary depth (e.g., living room > appliances > TV)
+  4. User can collapse and expand nested groups to manage complexity
+  5. User can see a list of all their checklists on the home screen
+**Plans**: 3 plans
+
+Plans:
+- [ ] 02-01: Implement checklist CRUD (create, edit, delete) with data model and storage layer
+- [ ] 02-02: Build nested item structure with recursive rendering and check/uncheck functionality
+- [ ] 02-03: Implement group collapse/expand interaction and home screen checklist listing
+**UI hint**: yes
+
+### Phase 3: Organization
+**Goal**: User can find, sort, and prioritize their checklists efficiently
+**Depends on**: Phase 2
+**Requirements**: FR-004, FR-005, FR-006
+**Success Criteria** (what must be TRUE):
+  1. User can create custom categories and assign/move checklists between them
+  2. New checklists automatically appear in "Default Category"
+  3. User can search across checklist titles and item content and see matching results highlighted
+  4. Checklists display sorted by most recently modified by default
+  5. User can drag to reorder checklists and pin multiple checklists to the top with a visible pin indicator
+**Plans**: 3 plans
+
+Plans:
+- [ ] 03-01: Implement custom category system with default category assignment
+- [ ] 03-02: Build search functionality across titles and item content
+- [ ] 03-03: Implement sort by modified time, drag-to-reorder, multi-pin with indicator
+**UI hint**: yes
+
+### Phase 4: Data Portability
+**Goal**: User can back up and restore their checklists via CSV files
+**Depends on**: Phase 2
+**Requirements**: FR-007, FR-008
+**Success Criteria** (what must be TRUE):
+  1. User can export a single checklist as a CSV file to their phone's file system via wx.saveFileToDisk
+  2. User can import a previously exported CSV file and see the checklist restored with its structure intact
+**Plans**: 2 plans
+
+Plans:
+- [ ] 04-01: Implement CSV export with hierarchical structure encoding and wx.saveFileToDisk
+- [ ] 04-02: Implement CSV import parser that reconstructs checklist with nested items
+
+## Progress
+
+**Execution Order:**
+Phases execute in numeric order: 1 → 2 → 3 → 4
+
+| Phase | Plans Complete | Status | Completed |
+|-------|----------------|--------|-----------|
+| 1. Setup + Auth | 0/2 | Not started | - |
+| 2. Core Checklist | 0/3 | Not started | - |
+| 3. Organization | 0/3 | Not started | - |
+| 4. Data Portability | 0/2 | Not started | - |

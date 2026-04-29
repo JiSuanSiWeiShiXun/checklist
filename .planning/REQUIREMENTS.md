@@ -59,3 +59,18 @@ date: 2026-04-23
 - 运行时数据：wx.setStorage（本地存储）
 - 容量上限：10MB / 小程序 / 用户
 - 长期备份：用户手动导出 CSV 到手机文件系统
+
+## Traceability
+
+| Requirement | Phase | Status |
+|-------------|-------|--------|
+| FR-001: 微信登录 | Phase 1 | Pending |
+| FR-002: 清单管理 | Phase 2 | Pending |
+| FR-003: 清单内容 - 分层结构 | Phase 2 | Pending |
+| FR-004: 分类管理 | Phase 3 | Pending |
+| FR-005: 搜索 | Phase 3 | Pending |
+| FR-006: 排序与置顶 | Phase 3 | Pending |
+| FR-007: CSV 导出 | Phase 4 | Pending |
+| FR-008: CSV 导入 | Phase 4 | Pending |
+
+**Coverage:** 8/8 v1 requirements mapped
