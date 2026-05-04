@@ -1,0 +1,27 @@
+<view class="page-container">
+  <!-- User profile header -->
+  <view class="profile-header" wx:if="{{userInfo}}">
+    <image
+      class="profile-avatar"
+      src="{{userInfo.avatarUrl || '/static/default-avatar.png'}}"
+      mode="aspectFill"
+    />
+    <text class="profile-name">{{userInfo.nickName}}</text>
+  </view>
+
+  <!-- Settings menu -->
+  <view class="settings-section">
+    <t-cell
+      title="关于"
+      description="清单工具 v1.0.0"
+      arrow
+      leftIcon="info-circle"
+    />
+    <t-cell
+      title="清除登录"
+      arrow
+      leftIcon="poweroff"
+      bind:click="onClearLogin"
+    />
+  </view>
+</view>

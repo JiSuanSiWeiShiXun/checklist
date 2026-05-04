@@ -1,0 +1,31 @@
+<view class="page-container">
+  <!-- Top bar with user info and search -->
+  <view class="top-bar">
+    <view class="user-info" wx:if="{{userInfo}}">
+      <image class="user-avatar" src="{{userInfo.avatarUrl || '/static/default-avatar.png'}}" mode="aspectFill" />
+      <text class="user-name">{{userInfo.nickName}}</text>
+    </view>
+    <t-search placeholder="搜索清单" shape="round" background="#ffffff" />
+  </view>
+
+  <!-- Category tabs area -->
+  <scroll-view class="category-tabs" scroll-x enable-flex>
+    <view class="category-tab active">
+      <text>默认分类</text>
+    </view>
+  </scroll-view>
+
+  <!-- Checklist cards area (empty for Phase 1) -->
+  <view class="checklist-area">
+    <view class="empty-state">
+      <t-icon name="add-circle" size="80rpx" color="#cccccc" />
+      <text class="empty-text">暂无清单</text>
+      <text class="empty-hint">点击下方 + 创建你的第一个清单</text>
+    </view>
+  </view>
+
+  <!-- Floating create button -->
+  <view class="fab" bind:tap="onCreateChecklist">
+    <t-icon name="add" size="48rpx" color="#ffffff" />
+  </view>
+</view>

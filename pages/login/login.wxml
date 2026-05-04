@@ -1,0 +1,33 @@
+<view class="login-container">
+  <view class="branding">
+    <image class="app-logo" src="/static/default-avatar.png" mode="aspectFit" />
+    <text class="app-title">清单工具</text>
+    <text class="app-desc">管理你的分层清单，逐一确认不遗漏</text>
+  </view>
+
+  <view class="form-section">
+    <button open-type="chooseAvatar" bind:chooseavatar="onChooseAvatar" class="avatar-btn">
+      <image src="{{avatarUrl || '/static/default-avatar.png'}}" class="avatar" mode="aspectFill" />
+      <text class="avatar-hint">点击选择头像</text>
+    </button>
+
+    <input
+      type="nickname"
+      placeholder="请输入昵称"
+      class="nickname-input"
+      bind:input="onNicknameInput"
+      value="{{nickName}}"
+    />
+
+    <t-button
+      theme="primary"
+      size="large"
+      block
+      bind:tap="onLogin"
+      disabled="{{!canLogin}}"
+      class="login-btn"
+    >
+      完成
+    </t-button>
+  </view>
+</view>

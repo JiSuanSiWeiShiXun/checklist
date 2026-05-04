@@ -12,7 +12,7 @@ Build a pure-frontend WeChat Mini Program for checklist management. Users create
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: Setup + Auth** - App scaffold and WeChat login
+- [x] **Phase 1: Setup + Auth** - App scaffold and WeChat login
 - [ ] **Phase 2: Core Checklist** - Create, edit, nested items, check off
 - [ ] **Phase 3: Organization** - Categories, search, sort, pin
 - [ ] **Phase 4: Data Portability** - CSV export/import for backup
@@ -89,7 +89,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Setup + Auth | 0/2 | Not started | - |
+| 1. Setup + Auth | 2/2 | Complete | 2026-05-04 |
 | 2. Core Checklist | 0/3 | Not started | - |
 | 3. Organization | 0/3 | Not started | - |
 | 4. Data Portability | 0/2 | Not started | - |
