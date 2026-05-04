@@ -1,0 +1,362 @@
+{
+  "phase": "02-core-checklist",
+  "generated_at": "2026-05-04T12:30:00.000Z",
+  "stats": {
+    "total": 14,
+    "answered": 14,
+    "chat_more": 0,
+    "remaining": 0
+  },
+  "sections": [
+    {
+      "id": "data-model",
+      "title": "数据模型",
+      "questions": [
+        {
+          "id": "Q-01",
+          "title": "清单在 wx.setStorageSync 中如何存储？",
+          "context": "Phase 1 已建立 app.js 的 loginReady 模式，userInfo 存为 wx.setStorageSync('userInfo')。清单数据需要独立的 storage key。",
+          "options": [
+            {
+              "id": "a",
+              "label": "每个清单独立 key（checklist_1, checklist_2...）"
+            },
+            {
+              "id": "b",
+              "label": "统一数组（checklists: [...]）"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": "b",
+          "chat_more": "推荐统一数组（选项b），一次IO，简单。单个key方案需要维护key列表，容易遗漏。",
+          "status": "answered"
+        },
+        {
+          "id": "Q-02",
+          "title": "清单 ID 如何生成？",
+          "context": "需要唯一标识符来引用、编辑、删除清单。小程序没有后端，不能用数据库自增 ID。",
+          "options": [
+            {
+              "id": "a",
+              "label": "时间戳 + 随机数（Date.now() + Math.random）"
+            },
+            {
+              "id": "b",
+              "label": "UUID（手写轻量实现）"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": "b",
+          "chat_more": "",
+          "status": "answered"
+        },
+        {
+          "id": "Q-03",
+          "title": "嵌套分组的数据结构设计",
+          "context": "FR-003 要求任意深度的嵌套（如：客厅 > 家电 > 电视机）。需要决定用扁平结构（parentId 引用）还是树形结构（children 数组）。",
+          "options": [
+            {
+              "id": "a",
+              "label": "树形结构（items.children[] 递归）"
+            },
+            {
+              "id": "b",
+              "label": "扁平结构（每个 item 有 parentId，渲染时构建树）"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": "a",
+          "chat_more": "推荐树形（选项a），3-4层深度递归可控，WXML支持递归模板。扁平优势在拖拽时才明显（Phase 3）。",
+          "status": "answered"
+        }
+      ]
+    },
+    {
+      "id": "checklist-ui",
+      "title": "清单 UI 与交互",
+      "questions": [
+        {
+          "id": "Q-04",
+          "title": "创建清单的入口和流程？",
+          "context": "首页已有 FAB（+ 按钮），当前 bind:tap='onCreateChecklist' 只弹 '即将上线'。需要决定创建方式。",
+          "options": [
+            {
+              "id": "a",
+              "label": "弹窗表单（t-dialog 输入标题和描述）"
+            },
+            {
+              "id": "b",
+              "label": "新页面（/pages/create）填写后保存"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": "a",
+          "chat_more": "",
+          "status": "answered"
+        },
+        {
+          "id": "Q-05",
+          "title": "清单详情页/编辑页的页面形态？",
+          "context": "用户点击首页的清单卡片后进入的页面。需要展示清单标题、描述、嵌套项目列表、勾选操作。",
+          "options": [
+            {
+              "id": "a",
+              "label": "独立页面（/pages/detail），完整编辑体验"
+            },
+            {
+              "id": "b",
+              "label": "底部弹出面板（popup），轻量编辑"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": "c",
+          "chat_more": "这个有行业的最佳实践吗？",
+          "status": "answered"
+        },
+        {
+          "id": "Q-06",
+          "title": "清单卡片在首页如何展示？",
+          "context": "首页当前是空状态（暂无清单）。需要展示清单卡片列表，每张卡片显示什么信息。",
+          "options": [
+            {
+              "id": "a",
+              "label": "标题 + 完成进度条 + 最后修改时间"
+            },
+            {
+              "id": "b",
+              "label": "标题 + 已完成数/总数 + 最后修改时间"
+            },
+            {
+              "id": "c",
+              "label": "标题 + 进度条 + 分类标签 + 最后修改时间"
+            },
+            {
+              "id": "d",
+              "label": "自定义"
+            }
+          ],
+          "answer": "c",
+          "chat_more": "",
+          "status": "answered"
+        },
+        {
+          "id": "Q-07",
+          "title": "清单内项目的渲染方式？",
+          "context": "清单详情页需要渲染嵌套项目列表，需要决定用哪些 TDesign 组件。",
+          "options": [
+            {
+              "id": "a",
+              "label": "t-cell + t-checkbox，缩进表示层级"
+            },
+            {
+              "id": "b",
+              "label": "手写列表项（自定义 checkbox + 缩进容器）"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": "a",
+          "chat_more": "推荐t-cell + t-checkbox（选项a），TDesign自带样式一致性，t-checkbox支持indeterminate三态，省事。",
+          "status": "answered"
+        }
+      ]
+    },
+    {
+      "id": "interactions",
+      "title": "交互行为",
+      "questions": [
+        {
+          "id": "Q-08",
+          "title": "勾选/取消勾选的触发方式？",
+          "context": "FR-003 要求项目可勾选。需要决定触发交互的方式。",
+          "options": [
+            {
+              "id": "a",
+              "label": "点击 checkbox 组件勾选"
+            },
+            {
+              "id": "b",
+              "label": "点击整个项目行切换勾选"
+            },
+            {
+              "id": "c",
+              "label": "长按切换勾选状态"
+            },
+            {
+              "id": "d",
+              "label": "自定义"
+            }
+          ],
+          "answer": "b",
+          "chat_more": "NN/G和Material Design都推荐整行可点（Fitts定律）。父节点点标题展开/折叠，叶子节点点整行切换勾选。",
+          "status": "answered"
+        },
+        {
+          "id": "Q-09",
+          "title": "添加/删除项目的方式？",
+          "context": "清单详情页需要添加新项目和删除现有项目。",
+          "options": [
+            {
+              "id": "a",
+              "label": "底部固定输入框 + 长按删除"
+            },
+            {
+              "id": "b",
+              "label": "顶部添加按钮（弹窗输入）+ 左滑删除"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": "a",
+          "chat_more": "",
+          "status": "answered"
+        },
+        {
+          "id": "Q-10",
+          "title": "折叠/展开分组的交互？",
+          "context": "FR-003 要求支持折叠/展开嵌套分组。需要决定触发方式。",
+          "options": [
+            {
+              "id": "a",
+              "label": "点击分组标题前的箭头图标"
+            },
+            {
+              "id": "b",
+              "label": "点击分组标题任意位置"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": "a",
+          "chat_more": "推荐点击箭头（选项a），符合Accordion标准模式，用户心智模型清晰。",
+          "status": "answered"
+        },
+        {
+          "id": "Q-11",
+          "title": "删除清单的确认方式？",
+          "context": "FR-002 要求支持删除清单。防止误操作。",
+          "options": [
+            {
+              "id": "a",
+              "label": "wx.showModal 弹窗确认"
+            },
+            {
+              "id": "b",
+              "label": "左滑出现删除按钮"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": "a",
+          "chat_more": "",
+          "status": "answered"
+        }
+      ]
+    },
+    {
+      "id": "empty-states",
+      "title": "空状态与边界情况",
+      "questions": [
+        {
+          "id": "Q-12",
+          "title": "清单内没有项目时的显示？",
+          "context": "用户创建了一个空清单但还没添加项目。",
+          "options": [
+            {
+              "id": "a",
+              "label": "友好空状态：\"还没有项目，点击下方 + 添加\""
+            },
+            {
+              "id": "b",
+              "label": "直接显示输入框，引导用户添加第一个项目"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": "a",
+          "chat_more": "推荐友好空状态+输入框引导（a+b组合），既告知状态又引导操作。",
+          "status": "answered"
+        },
+        {
+          "id": "Q-13",
+          "title": "勾选全部完成时的视觉反馈？",
+          "context": "清单中所有项目都被勾选后的状态提示。",
+          "options": [
+            {
+              "id": "a",
+              "label": "进度条变满（100%），显示 \"全部完成\""
+            },
+            {
+              "id": "b",
+              "label": "进度条变满 + 庆祝动画（简短 toast）"
+            },
+            {
+              "id": "c",
+              "label": "无特殊提示，进度条填满即可"
+            },
+            {
+              "id": "d",
+              "label": "自定义"
+            }
+          ],
+          "answer": "a",
+          "chat_more": "",
+          "status": "answered"
+        }
+      ]
+    },
+    {
+      "id": "architecture",
+      "title": "架构与复用",
+      "questions": [
+        {
+          "id": "Q-14",
+          "title": "是否提取清单数据管理为独立工具模块？",
+          "context": "Phase 2 需要多处读写清单数据（首页列表、详情页、删除等）。可以封装如 checklistStorage.js 统一管理 CRUD。",
+          "options": [
+            {
+              "id": "a",
+              "label": "提取到 utils/checklistStorage.js（推荐，便于后续 Phase 3/4 复用）"
+            },
+            {
+              "id": "b",
+              "label": "直接在各页面 wx.setStorageSync/wx.getStorageSync 操作"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": "b",
+          "chat_more": "",
+          "status": "answered"
+        }
+      ]
+    }
+  ]
+}
