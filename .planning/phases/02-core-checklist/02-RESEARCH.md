@@ -561,17 +561,13 @@ _deleteChecklist(id) {
 | A3 | `t-checkbox` indeterminate state works correctly when `checked` is false | Pitfall 4 | LOW — easily tested in DevTools; workaround exists |
 | A4 | 1MB per-key storage limit is sufficient for Phase 2 text-only checklists | Pitfall 3 | LOW — text checklists are small; only becomes issue with images or very large lists |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **How should the detail page handle concurrent edits (if user opens same checklist twice)?**
-   - What we know: WeChat allows multiple detail pages on the stack via `navigateTo`
-   - What's unclear: If two detail pages modify the same checklist, the last save wins (no conflict resolution)
-   - Recommendation: For Phase 2, document this limitation. Use `wx.redirectTo` when navigating between checklists to avoid stacking detail pages.
+   - **Resolution:** Use `wx.redirectTo` when navigating from home to detail page. This replaces the home page on the stack, preventing multiple detail page instances. Last-save-wins is acceptable for Phase 2 scope.
 
 2. **Should `t-swipe-cell` be considered for Phase 2 or deferred?**
-   - What we know: `t-swipe-cell` exists in TDesign but has known issues with `lazyCodeLoading` and real-device touch handling
-   - What's unclear: Whether issues are resolved in v1.14.0
-   - Recommendation: Defer to Phase 3 as per D-09. Use `bind:longpress` for Phase 2 delete.
+   - **Resolution:** Deferred to Phase 3 as per locked decision D-09. Phase 2 uses `bind:longpress` for delete confirmation.
 
 ## Environment Availability
 
