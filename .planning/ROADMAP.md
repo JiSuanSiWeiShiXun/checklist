@@ -30,8 +30,8 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Plans**: 2 plans
 
 Plans:
-- [ ] 01-01: Initialize WeChat Mini Program project structure and login page UI
-- [ ] 01-02: Implement WeChat native authorization flow and persist user profile (nickname, avatar)
+- [x] 01-01: Initialize WeChat Mini Program project structure and login page UI
+- [x] 01-02: Implement WeChat native authorization flow and persist user profile (nickname, avatar)
 
 ### Phase 2: Core Checklist
 **Goal**: User can create checklists with nested items and check them off
@@ -46,9 +46,9 @@ Plans:
 **Plans**: 3 plans
 
 Plans:
-- [ ] 02-01: Implement checklist CRUD (create, edit, delete) with data model and storage layer
-- [ ] 02-02: Build nested item structure with recursive rendering and check/uncheck functionality
-- [ ] 02-03: Implement group collapse/expand interaction and home screen checklist listing
+- [ ] 02-01: Checklist data model, UUID utility, home screen CRUD (create via dialog, card list, delete with confirmation), storage layer
+- [ ] 02-02: Recursive tree-item component, detail page scaffold, tree rendering with check/uncheck and 3-state parent checkboxes
+- [ ] 02-03: Bottom fixed input for adding items, long-press delete, all-complete banner
 **UI hint**: yes
 
 ### Phase 3: Organization
@@ -85,11 +85,11 @@ Plans:
 ## Progress
 
 **Execution Order:**
-Phases execute in numeric order: 1 → 2 → 3 → 4
+Phases execute in numeric order: 1 -> 2 -> 3 -> 4
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Setup + Auth | 2/2 | Complete | 2026-05-04 |
-| 2. Core Checklist | 0/3 | Not started | - |
+| 2. Core Checklist | 0/3 | Planned | - |
 | 3. Organization | 0/3 | Not started | - |
 | 4. Data Portability | 0/2 | Not started | - |
