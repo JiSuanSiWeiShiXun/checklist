@@ -1,31 +1,140 @@
 <view class="page-container">
-  <!-- Top bar with user info and search -->
-  <view class="top-bar">
+  <!-- Header -->
+  <view class="header">
     <view class="user-info" wx:if="{{userInfo}}">
-      <image class="user-avatar" src="{{userInfo.avatarUrl || '/static/default-avatar.png'}}" mode="aspectFill" />
-      <text class="user-name">{{userInfo.nickName}}</text>
+      <image class="avatar-circle" src="{{userInfo.avatarUrl || '/static/default-avatar.png'}}" mode="aspectFill" />
+      <text class="user-greeting">你好，{{userInfo.nickName}}</text>
     </view>
-    <t-search placeholder="搜索清单" shape="round" background="#ffffff" />
+    <text class="page-title">我的清单</text>
   </view>
 
-  <!-- Category tabs area -->
-  <scroll-view class="category-tabs" scroll-x enable-flex>
-    <view class="category-tab active">
-      <text>默认分类</text>
+  <!-- Category tabs -->
+  <scroll-view scroll-x="{{true}}" show-scrollbar="{{false}}" class="tab-bar">
+    <view wx:for="{{categories}}" wx:key="id" class="tab-item {{item.id === activeCategoryId ? 'active' : ''}}" bindtap="onTabTap" data-id="{{item.id}}">
+      <text>{{item.name}}</text>
+    </view>
+    <view class="tab-add" bindtap="onCreateCategory">
+      <text>+</text>
+    </view>
+    <view class="tab-manage" bindtap="onManageCategories">
+      <text>管理</text>
     </view>
   </scroll-view>
 
-  <!-- Checklist cards area (empty for Phase 1) -->
+  <!-- Checklist cards -->
   <view class="checklist-area">
-    <view class="empty-state">
-      <t-icon name="add-circle" size="80rpx" color="#cccccc" />
-      <text class="empty-text">暂无清单</text>
-      <text class="empty-hint">点击下方 + 创建你的第一个清单</text>
+    <view wx:if="{{filteredChecklists.length === 0}}" class="empty-state">
+      <view class="empty-icon"></view>
+      <text class="empty-text">还没有清单</text>
+      <text class="empty-hint">点击右下角按钮，创建第一个清单</text>
+    </view>
+
+    <view wx:for="{{filteredChecklists}}" wx:key="id" class="checklist-card" bind:tap="onChecklistTap" data-id="{{item.id}}">
+      <view class="card-row">
+        <view class="card-left">
+          <view class="card-title">{{item.title}}</view>
+          <view wx:if="{{item.description}}" class="card-desc">{{item.description}}</view>
+          <view class="card-footer">
+            <text class="card-time">{{item._formattedTime}}</text>
+            <view wx:if="{{item._total > 0}}" class="card-badge">{{item._checked}}/{{item._total}}</view>
+          </view>
+        </view>
+        <view class="card-right">
+          <view class="card-progress-ring" wx:if="{{item._total > 0}}">
+            <circle cx="24" cy="24" r="20" fill="none" stroke="#e8e8e8" stroke-width="4"></circle>
+            <circle cx="24" cy="24" r="20" fill="none" stroke="#0052d9" stroke-width="4"
+              stroke-dasharray="{{2 * 3.14159 * 20}}"
+              stroke-dashoffset="{{2 * 3.14159 * 20 * (1 - item._percent / 100)}}"
+              stroke-linecap="round" transform="rotate(-90 24 24)">
+            </circle>
+            <text class="ring-text" x="24" y="28">{{item._percent}}%</text>
+          </view>
+        </view>
+      </view>
     </view>
   </view>
 
-  <!-- Floating create button -->
+  <!-- FAB -->
   <view class="fab" bind:tap="onCreateChecklist">
-    <t-icon name="add" size="48rpx" color="#ffffff" />
+    <text class="fab-icon">+</text>
+  </view>
+
+  <!-- Create dialog overlay -->
+  <view class="overlay" wx:if="{{showCreateDialog}}" catch:touchmove="stopPropagation">
+    <view class="modal">
+      <view class="modal-header">
+        <text class="modal-title">创建清单</text>
+        <text class="modal-close" bind:tap="onCloseCreateDialog"></text>
+      </view>
+      <view class="modal-body">
+        <input class="modal-input" placeholder="清单名称" value="{{newChecklistTitle}}" bind:input="onNewTitleInput" />
+        <input class="modal-input" placeholder="描述（可选）" value="{{newChecklistDescription}}" bind:input="onNewDescInput" />
+        <view class="picker-row" bindtap="onShowCategoryPicker" data-target="create">
+          <text class="picker-label">分类</text>
+          <text class="picker-value">{{_getCategoryName(newChecklistCategoryId)}}</text>
+          <text class="picker-arrow">></text>
+        </view>
+      </view>
+      <view class="modal-footer">
+        <button class="modal-btn cancel" bind:tap="onCloseCreateDialog">取消</button>
+        <button class="modal-btn confirm" bind:tap="onConfirmCreate">创建</button>
+      </view>
+    </view>
+  </view>
+
+  <!-- Edit dialog overlay -->
+  <view class="overlay" wx:if="{{showEditDialog}}" catch:touchmove="stopPropagation">
+    <view class="modal">
+      <view class="modal-header">
+        <text class="modal-title">编辑清单</text>
+        <text class="modal-close" bind:tap="onCloseEditDialog"></text>
+      </view>
+      <view class="modal-body">
+        <input class="modal-input" placeholder="清单名称" value="{{editTitle}}" bind:input="onEditTitleInput" />
+        <input class="modal-input" placeholder="描述（可选）" value="{{editDescription}}" bind:input="onEditDescInput" />
+        <view class="picker-row" bindtap="onShowCategoryPicker" data-target="edit">
+          <text class="picker-label">分类</text>
+          <text class="picker-value">{{_getCategoryName(editingChecklistCategoryId)}}</text>
+          <text class="picker-arrow">></text>
+        </view>
+      </view>
+      <view class="modal-footer">
+        <button class="modal-btn cancel" bind:tap="onCloseEditDialog">取消</button>
+        <button class="modal-btn confirm" bind:tap="onConfirmEdit">保存</button>
+      </view>
+    </view>
+  </view>
+
+  <!-- Category picker overlay -->
+  <view class="overlay" wx:if="{{showCategoryPicker}}" catch:touchmove="stopPropagation" bindtap="onCloseCategoryPicker">
+    <view class="picker-dialog" catch:tap="stopPropagation">
+      <view class="picker-header">
+        <text class="picker-title">选择分类</text>
+        <text class="picker-close" bindtap="onCloseCategoryPicker"></text>
+      </view>
+      <view class="picker-list">
+        <view wx:for="{{categories}}" wx:key="id" class="picker-option {{(pickerTarget === 'create' ? newChecklistCategoryId : editingChecklistCategoryId) === item.id ? 'selected' : ''}}" bindtap="onCategorySelect" data-id="{{item.id}}">
+          <text class="picker-option-text">{{item.name}}</text>
+          <text wx:if="{{(pickerTarget === 'create' ? newChecklistCategoryId : editingChecklistCategoryId) === item.id}}" class="picker-checkmark"></text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- Category create modal -->
+  <view class="overlay" wx:if="{{showCategoryCreateModal}}" catch:touchmove="stopPropagation">
+    <view class="modal">
+      <view class="modal-header">
+        <text class="modal-title">新建分类</text>
+        <text class="modal-close" bindtap="onCancelCreateCategory"></text>
+      </view>
+      <view class="modal-body">
+        <input class="modal-input" placeholder="分类名称" value="{{newCategoryName}}" bind:input="onCategoryNameInput" maxlength="20" />
+      </view>
+      <view class="modal-footer">
+        <button class="modal-btn cancel" bind:tap="onCancelCreateCategory">取消</button>
+        <button class="modal-btn confirm" bind:tap="onConfirmCreateCategory">创建</button>
+      </view>
+    </view>
   </view>
 </view>
