@@ -20,6 +20,18 @@ page {
   align-items: center;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.action-icon {
+  padding: 8rpx 12rpx;
+  font-size: 28rpx;
+  color: #666;
+}
+
 .page-title {
   font-size: 44rpx;
   font-weight: 700;

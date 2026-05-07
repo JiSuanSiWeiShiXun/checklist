@@ -7,8 +7,13 @@
     </view>
     <view class="header-row">
       <text class="page-title">我的清单</text>
-      <view class="search-icon" bindtap="onSearchIconTap">
-        <text>🔍</text>
+      <view class="header-actions">
+        <view class="action-icon" bindtap="onEditToggle" wx:if="{{filteredChecklists.length > 0}}">
+          <text>{{editMode ? '完成' : '编辑'}}</text>
+        </view>
+        <view class="action-icon" bindtap="onSearchIconTap">
+          <text>🔍</text>
+        </view>
       </view>
     </view>
   </view>
@@ -28,31 +33,58 @@
 
   <!-- Checklist cards -->
   <view class="checklist-area">
+    <!-- Empty state -->
     <view wx:if="{{filteredChecklists.length === 0}}" class="empty-state">
       <view class="empty-icon"></view>
       <text class="empty-text">还没有清单</text>
       <text class="empty-hint">点击右下角按钮，创建第一个清单</text>
     </view>
 
-    <view wx:for="{{filteredChecklists}}" wx:key="id" class="checklist-card" bind:tap="onChecklistTap" data-id="{{item.id}}">
-      <view class="card-row">
-        <view class="card-left">
-          <view class="card-title">{{item.title}}</view>
-          <view wx:if="{{item.description}}" class="card-desc">{{item.description}}</view>
-          <view class="card-footer">
-            <text class="card-time">{{item._formattedTime}}</text>
-            <view wx:if="{{item._total > 0}}" class="card-badge">{{item._checked}}/{{item._total}}</view>
+    <!-- Pinned section -->
+    <view class="pinned-section" wx:if="{{pinnedChecklists.length > 0}}">
+      <view class="section-header">
+        <text class="section-title">置顶</text>
+      </view>
+      <view wx:for="{{pinnedChecklists}}" wx:key="id" class="checklist-card pinned" bindlongpress="onCardLongPress" bindtap="onChecklistTap" data-id="{{item.id}}" data-pinned="{{true}}">
+        <view class="card-row">
+          <view class="drag-handle" wx:if="{{editMode}}" catchtouchstart="onDragStart" catchtouchmove="onDragMove" catchtouchend="onDragEnd" data-index="{{index}}" data-section="pinned" data-id="{{item.id}}">
+            <text class="drag-icon">≡</text>
+          </view>
+          <view class="card-left">
+            <view class="card-title-row">
+              <text class="pin-icon" wx:if="{{item.pinned}}">📌</text>
+              <text class="card-title">{{item.title}}</text>
+              <text class="card-category-tag">{{item._categoryName}}</text>
+            </view>
+            <view class="card-meta-row">
+              <text class="card-time">{{item._formattedTime}}</text>
+              <view wx:if="{{item._total > 0}}" class="card-progress-badge">{{item._checked}}/{{item._total}}</view>
+            </view>
           </view>
         </view>
-        <view class="card-right">
-          <view class="card-progress-ring" wx:if="{{item._total > 0}}">
-            <circle cx="24" cy="24" r="20" fill="none" stroke="#e8e8e8" stroke-width="4"></circle>
-            <circle cx="24" cy="24" r="20" fill="none" stroke="#0052d9" stroke-width="4"
-              stroke-dasharray="{{2 * 3.14159 * 20}}"
-              stroke-dashoffset="{{2 * 3.14159 * 20 * (1 - item._percent / 100)}}"
-              stroke-linecap="round" transform="rotate(-90 24 24)">
-            </circle>
-            <text class="ring-text" x="24" y="28">{{item._percent}}%</text>
+      </view>
+    </view>
+
+    <!-- Normal section -->
+    <view class="normal-section">
+      <view class="section-header" wx:if="{{pinnedChecklists.length > 0}}">
+        <text class="section-title">全部清单</text>
+      </view>
+      <view wx:for="{{normalChecklists}}" wx:key="id" class="checklist-card" bindlongpress="onCardLongPress" bindtap="onChecklistTap" data-id="{{item.id}}" data-pinned="{{false}}">
+        <view class="card-row">
+          <view class="drag-handle" wx:if="{{editMode}}" catchtouchstart="onDragStart" catchtouchmove="onDragMove" catchtouchend="onDragEnd" data-index="{{index}}" data-section="normal" data-id="{{item.id}}">
+            <text class="drag-icon">≡</text>
+          </view>
+          <view class="card-left">
+            <view class="card-title-row">
+              <text class="pin-icon" wx:if="{{item.pinned}}">📌</text>
+              <text class="card-title">{{item.title}}</text>
+              <text class="card-category-tag">{{item._categoryName}}</text>
+            </view>
+            <view class="card-meta-row">
+              <text class="card-time">{{item._formattedTime}}</text>
+              <view wx:if="{{item._total > 0}}" class="card-progress-badge">{{item._checked}}/{{item._total}}</view>
+            </view>
           </view>
         </view>
       </view>

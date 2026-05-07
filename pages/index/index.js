@@ -27,6 +27,14 @@ Page({
     pickerTarget: 'create', // 'create' | 'edit'
     showCategoryCreateModal: false,
     newCategoryName: '',
+    // sort/pin/edit state
+    editMode: false,
+    pinnedChecklists: [],
+    normalChecklists: [],
+    // drag state
+    draggingIndex: -1,
+    dragSection: '',
+    dragSourceId: '',
   },
 
   async onLoad() {
@@ -227,6 +235,8 @@ Page({
 
   _loadChecklists() {
     const checklists = wx.getStorageSync('checklists') || [];
+    // Sort by updatedAt descending (newest first)
+    checklists.sort((a, b) => b.updatedAt - a.updatedAt);
     const enriched = checklists.map((c) => {
       const progress = this._computeProgress(c.items);
       const cat = this._getCategoryById(c.categoryId);
@@ -237,14 +247,23 @@ Page({
         _total: progress.total,
         _formattedTime: this._formatTime(c.updatedAt),
         _categoryName: cat ? cat.name : '默认分类',
+        pinned: c.pinned || false,
       };
     });
     // Filter by active category
     const activeId = this.data.activeCategoryId;
-    const filteredByCategory = enriched.filter(function (c) {
+    const allFiltered = enriched.filter(function (c) {
       return c.categoryId === activeId;
     });
-    this.setData({ checklists: enriched, filteredChecklists: filteredByCategory });
+    // Split into pinned and normal sections
+    const pinnedChecklists = allFiltered.filter(c => c.pinned);
+    const normalChecklists = allFiltered.filter(c => !c.pinned);
+    this.setData({
+      checklists: enriched,
+      pinnedChecklists,
+      normalChecklists,
+      filteredChecklists: allFiltered,
+    });
   },
 
   _getCategoryById(id) {
@@ -347,6 +366,189 @@ Page({
 
   onManageCategories() {
     wx.navigateTo({ url: '/pages/category-manage/category-manage' });
+  },
+
+  // --- Pin / Edit mode / Move to category / Drag reorder ---
+
+  _togglePin(id) {
+    const checklists = this.data.checklists.map(c => {
+      if (c.id === id) {
+        return { ...c, pinned: !c.pinned, updatedAt: Date.now() };
+      }
+      return c;
+    });
+    this._saveChecklists(checklists);
+    const updated = checklists.find(c => c.id === id);
+    const action = updated && updated.pinned ? '已置顶' : '已取消置顶';
+    wx.showToast({ title: action, icon: 'success' });
+  },
+
+  onCardLongPress(e) {
+    const { id, pinned } = e.currentTarget.dataset;
+    const checklist = this.data.checklists.find(c => c.id === id);
+    if (!checklist) return;
+
+    const pinAction = pinned ? '取消置顶' : '置顶';
+    // Build category name list for move-to-category
+    const categories = this.data.categories;
+    const categoryNames = categories.map(c => c.name);
+
+    wx.showActionSheet({
+      itemList: [pinAction, '移动到分类', '编辑', '删除'],
+      success: (res) => {
+        if (res.tapIndex === 0) {
+          // Pin/unpin
+          this._togglePin(id);
+        } else if (res.tapIndex === 1) {
+          // Move to category
+          this._showMoveToCategorySheet(id);
+        } else if (res.tapIndex === 2) {
+          // Edit
+          this.onEditChecklist(e);
+        } else if (res.tapIndex === 3) {
+          // Delete
+          this.onDeleteChecklist(e);
+        }
+      },
+    });
+  },
+
+  _showMoveToCategorySheet(id) {
+    const checklist = this.data.checklists.find(c => c.id === id);
+    if (!checklist) return;
+
+    const categories = this.data.categories;
+    // Filter out current category
+    const options = categories
+      .filter(c => c.id !== checklist.categoryId)
+      .map(c => c.name);
+
+    if (options.length === 0) {
+      wx.showToast({ title: '没有其他分类可移动', icon: 'none' });
+      return;
+    }
+
+    wx.showActionSheet({
+      itemList: options,
+      success: (res) => {
+        const targetCategory = categories
+          .filter(c => c.id !== checklist.categoryId)[res.tapIndex];
+        if (targetCategory) {
+          this._moveToCategory(id, targetCategory.id);
+        }
+      },
+    });
+  },
+
+  _moveToCategory(id, targetCategoryId) {
+    const checklists = this.data.checklists.map(c => {
+      if (c.id === id) {
+        const targetCat = this._getCategoryById(targetCategoryId);
+        wx.showToast({
+          title: `已移到「${targetCat ? targetCat.name : '默认分类'}」`,
+          icon: 'success'
+        });
+        return { ...c, categoryId: targetCategoryId, updatedAt: Date.now() };
+      }
+      return c;
+    });
+    this._saveChecklists(checklists);
+  },
+
+  onEditToggle() {
+    this.setData({ editMode: !this.data.editMode });
+  },
+
+  _reorderChecklists(section, fromIndex, toIndex) {
+    // Guard: validate indices (T-03-08 mitigation)
+    if (fromIndex < 0 || toIndex < 0) return;
+
+    const listKey = section === 'pinned' ? 'pinnedChecklists' : 'normalChecklists';
+    const list = this.data[listKey];
+    if (fromIndex >= list.length) return;
+
+    // Clamp toIndex to list bounds
+    const clampedTo = Math.max(0, Math.min(toIndex, list.length - 1));
+    if (fromIndex === clampedTo) return;
+
+    // Reorder within same section (T-03-11: cross-section moves blocked by design)
+    const reordered = [...list];
+    const [movedItem] = reordered.splice(fromIndex, 1);
+    reordered.splice(clampedTo, 0, movedItem);
+
+    // Update the main checklists array to match new order
+    const fullChecklists = [...this.data.checklists];
+    const sectionIds = reordered.map(c => c.id);
+
+    // Build new full array: replace items in this section's positions
+    let sectionCounter = 0;
+    const updated = fullChecklists.map(c => {
+      if (sectionIds.indexOf(c.id) !== -1) {
+        const replacement = reordered[sectionCounter];
+        sectionCounter++;
+        return replacement;
+      }
+      return c;
+    });
+
+    // Re-sort: maintain pinned first, then normal, preserving order within each
+    const pinned = updated.filter(c => c.pinned);
+    const normal = updated.filter(c => !c.pinned);
+    const sorted = [...pinned, ...normal];
+
+    this._saveChecklists(sorted);
+  },
+
+  onDragStart(e) {
+    const { index, section, id } = e.currentTarget.dataset;
+    this.setData({
+      draggingIndex: index,
+      dragSection: section,
+      dragSourceId: id,
+    });
+    // Store source data for use in onDragEnd
+    this._dragSource = { index, section, id };
+  },
+
+  onDragMove(e) {
+    // Visual feedback handled by WXS; this method available for future extensions
+  },
+
+  onDragEnd(e) {
+    const { index, section } = this._dragSource || {};
+    if (index === undefined || !section) return;
+
+    const dropY = e.changedTouches ? e.changedTouches[0].pageY : null;
+    if (!dropY) {
+      this.setData({ draggingIndex: -1, dragSection: '', dragSourceId: '' });
+      return;
+    }
+
+    // Calculate target index based on drop position
+    // Each card is approximately 100rpx tall (~50px at 2x DPR)
+    // We use the WXS-passed dropY to determine which card we're over
+    const listKey = section === 'pinned' ? 'pinnedChecklists' : 'normalChecklists';
+    const list = this.data[listKey];
+
+    // Get bounding rect of the section to calculate relative position
+    const query = this.createSelectorQuery();
+    query.select(`.${listKey === 'pinnedChecklists' ? 'pinned' : 'normal'}-section`).boundingClientRect();
+    query.exec((res) => {
+      if (!res[0]) {
+        this.setData({ draggingIndex: -1, dragSection: '', dragSourceId: '' });
+        return;
+      }
+
+      const rect = res[0];
+      const relativeY = dropY - rect.top;
+      // Estimate card height: ~100rpx = ~50px at 2x, adjust based on actual rendering
+      const cardHeightPx = 50;
+      let targetIndex = Math.floor(relativeY / cardHeightPx);
+      targetIndex = Math.max(0, Math.min(targetIndex, list.length - 1));
+
+      this._reorderChecklists(section, index, targetIndex);
+      this.setData({ draggingIndex: -1, dragSection: '', dragSourceId: '' });
+    });
   },
 
   // Category picker for create/edit dialogs
