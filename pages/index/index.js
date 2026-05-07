@@ -1,6 +1,7 @@
 const app = getApp();
 const { generateUUID } = require('../../utils/uuid');
 const { searchChecklists } = require('../../utils/search');
+const { exportChecklistToCSV } = require('../../utils/csv');
 
 Page({
   data: {
@@ -394,18 +395,21 @@ Page({
     const categoryNames = categories.map(c => c.name);
 
     wx.showActionSheet({
-      itemList: [pinAction, '移动到分类', '编辑', '删除'],
+      itemList: [pinAction, '导出 CSV', '移动到分类', '编辑', '删除'],
       success: (res) => {
         if (res.tapIndex === 0) {
           // Pin/unpin
           this._togglePin(id);
         } else if (res.tapIndex === 1) {
+          // Export CSV
+          this._exportChecklistCSV(id);
+        } else if (res.tapIndex === 2) {
           // Move to category
           this._showMoveToCategorySheet(id);
-        } else if (res.tapIndex === 2) {
+        } else if (res.tapIndex === 3) {
           // Edit
           this.onEditChecklist(e);
-        } else if (res.tapIndex === 3) {
+        } else if (res.tapIndex === 4) {
           // Delete
           this.onDeleteChecklist(e);
         }
@@ -453,6 +457,28 @@ Page({
       return c;
     });
     this._saveChecklists(checklists);
+  },
+
+  _exportChecklistCSV(id) {
+    const checklists = wx.getStorageSync('checklists') || [];
+    const checklist = checklists.find(c => c.id === id);
+    if (!checklist) return;
+    const csvContent = exportChecklistToCSV(checklist);
+    const fileName = checklist.title + '.csv';
+    const fs = wx.getFileSystemManager();
+    const tempPath = wx.env.USER_DATA_PATH + '/' + fileName;
+    fs.writeFileSync(tempPath, csvContent, 'utf8');
+    wx.saveFileToDisk({
+      filePath: tempPath,
+      success: () => {
+        wx.showToast({ title: '导出成功', icon: 'success' });
+        try { fs.unlinkSync(tempPath); } catch(e) {}
+      },
+      fail: () => {
+        wx.showToast({ title: '导出失败', icon: 'none' });
+        try { fs.unlinkSync(tempPath); } catch(e) {}
+      }
+    });
   },
 
   onEditToggle() {

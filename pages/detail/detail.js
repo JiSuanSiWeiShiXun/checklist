@@ -1,4 +1,5 @@
 const { generateUUID } = require('../../utils/uuid');
+const { exportChecklistToCSV } = require('../../utils/csv');
 
 Page({
   data: {
@@ -253,5 +254,26 @@ Page({
 
   onCloseEditDialog() {
     this.setData({ showEditDialog: false });
+  },
+
+  onExportCSV() {
+    const { checklist } = this.data;
+    if (!checklist) return;
+    const csvContent = exportChecklistToCSV(checklist);
+    const fileName = checklist.title + '.csv';
+    const fs = wx.getFileSystemManager();
+    const tempPath = wx.env.USER_DATA_PATH + '/' + fileName;
+    fs.writeFileSync(tempPath, csvContent, 'utf8');
+    wx.saveFileToDisk({
+      filePath: tempPath,
+      success: () => {
+        wx.showToast({ title: '导出成功', icon: 'success' });
+        try { fs.unlinkSync(tempPath); } catch(e) {}
+      },
+      fail: () => {
+        wx.showToast({ title: '导出失败', icon: 'none' });
+        try { fs.unlinkSync(tempPath); } catch(e) {}
+      }
+    });
   },
 });

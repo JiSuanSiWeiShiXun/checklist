@@ -1,0 +1,81 @@
+<view class="page-container">
+  <!-- Detail header -->
+  <view class="detail-header">
+    <view class="header-back" bind:tap="onBack">
+      <text class="back-icon">‹</text>
+    </view>
+    <text class="header-title">{{checklist.title}}</text>
+    <view class="header-actions-group">
+      <view class="header-action" bind:tap="onEditChecklist">
+        <text class="action-text">编辑</text>
+      </view>
+      <view class="export-btn" bind:tap="onExportCSV">
+        <text class="export-text">导出</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- Description -->
+  <view wx:if="{{checklist.description}}" class="detail-desc">
+    {{checklist.description}}
+  </view>
+
+  <!-- All complete banner -->
+  <view wx:if="{{allComplete}}" class="all-complete-banner">
+    <text class="complete-icon">✓</text>
+    <text class="complete-text">全部完成</text>
+  </view>
+
+  <!-- Empty state -->
+  <view wx:if="{{checklist.items.length === 0}}" class="empty-state">
+    <view class="empty-icon">📝</view>
+    <text class="empty-text">暂无项目</text>
+    <text class="empty-hint">在下方添加你的第一个项目</text>
+  </view>
+
+  <!-- Tree -->
+  <view wx:if="{{checklist.items.length > 0}}" class="tree-container">
+    <tree-item
+      wx:for="{{checklist.items}}"
+      wx:key="id"
+      wx:for-item="node"
+      node="{{node}}"
+      depth="0"
+      bind:toggle="onToggleItem"
+      bind:collapse="onCollapseItem"
+      bind:delete="onDeleteItem"
+    />
+  </view>
+
+  <!-- Bottom input -->
+  <view class="bottom-input">
+    <input
+      class="input-field"
+      placeholder="添加新项目..."
+      value="{{newItemTitle}}"
+      bind:input="onNewItemInput"
+      bind:confirm="onAddItem"
+    />
+    <view class="add-btn" bind:tap="onAddItem">
+      <text class="add-text">+</text>
+    </view>
+  </view>
+
+  <!-- Edit dialog -->
+  <view class="overlay" wx:if="{{showEditDialog}}" catch:touchmove="stopPropagation">
+    <view class="modal">
+      <view class="modal-header">
+        <text class="modal-title">编辑清单</text>
+        <text class="modal-close" bind:tap="onCloseEditDialog">×</text>
+      </view>
+      <view class="modal-body">
+        <input class="modal-input" placeholder="清单名称" value="{{editTitle}}" bind:input="onEditTitleInput" />
+        <input class="modal-input" placeholder="描述（可选）" value="{{editDescription}}" bind:input="onEditDescInput" />
+      </view>
+      <view class="modal-footer">
+        <button class="modal-btn cancel" bind:tap="onCloseEditDialog">取消</button>
+        <button class="modal-btn confirm" bind:tap="onConfirmEdit">保存</button>
+      </view>
+    </view>
+  </view>
+</view>
