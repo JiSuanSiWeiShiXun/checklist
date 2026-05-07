@@ -14,7 +14,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Setup + Auth** - App scaffold and WeChat login
 - [ ] **Phase 2: Core Checklist** - Create, edit, nested items, check off
-- [ ] **Phase 3: Organization** - Categories, search, sort, pin
+- [x] **Phase 3: Organization** - Categories, search, sort, pin (completed 2026-05-07)
 - [ ] **Phase 4: Data Portability** - CSV export/import for backup
 
 ## Phase Details
@@ -66,7 +66,7 @@ Plans:
 Plans:
 - [x] 03-01-PLAN.md — Custom category system with tabs, management page, and category picker in dialogs
 - [x] 03-02-PLAN.md — Full-screen search overlay with recursive title/item matching
-- [ ] 03-03-PLAN.md — Sort by modified time, two-section pin layout, edit mode drag reorder, minimalist card redesign
+- [x] 03-03-PLAN.md — Sort by modified time, two-section pin layout, edit mode drag reorder, minimalist card redesign
 **UI hint**: yes
 
 ### Phase 4: Data Portability
@@ -79,8 +79,8 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 04-01: Implement CSV export with hierarchical structure encoding and wx.saveFileToDisk
-- [ ] 04-02: Implement CSV import parser that reconstructs checklist with nested items
+- [x] 04-01: Implement CSV export with hierarchical structure encoding and wx.saveFileToDisk
+- [x] 04-02: Implement CSV import parser that reconstructs checklist with nested items
 
 ## Progress
 
@@ -91,5 +91,5 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4
 |-------|----------------|--------|-----------|
 | 1. Setup + Auth | 2/2 | Complete | 2026-05-04 |
 | 2. Core Checklist | 3/3 | Complete | 2026-05-05 |
-| 3. Organization | 1/3 | In Progress|  |
-| 4. Data Portability | 0/2 | Not started | - |
+| 3. Organization | 3/3 | Complete    | 2026-05-07 |
+| 4. Data Portability | 2/2 | Complete | 2026-05-07 |
