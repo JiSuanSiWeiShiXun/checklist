@@ -14,6 +14,24 @@ page {
   background: #ffffff;
 }
 
+.header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.page-title {
+  font-size: 44rpx;
+  font-weight: 700;
+  color: #333333;
+}
+
+.search-icon {
+  padding: 12rpx;
+  font-size: 36rpx;
+  color: #666;
+}
+
 .user-info {
   display: flex;
   align-items: center;
@@ -31,13 +49,6 @@ page {
 .user-greeting {
   font-size: 28rpx;
   color: #666666;
-}
-
-.page-title {
-  font-size: 44rpx;
-  font-weight: 700;
-  color: #333333;
-  display: block;
 }
 
 /* Tab bar */
@@ -383,5 +394,56 @@ page {
 
 .picker-checkmark {
   color: #0052d9;
+  font-size: 28rpx;
+}
+
+/* Search overlay */
+.search-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: #fff;
+  z-index: 300;
+  display: flex;
+  flex-direction: column;
+}
+
+.search-input-bar {
+  display: flex;
+  align-items: center;
+  padding: 16rpx 24rpx;
+  background: #f5f5f5;
+  gap: 16rpx;
+}
+
+.search-input {
+  flex: 1;
+  height: 64rpx;
+  background: #fff;
+  border-radius: 8rpx;
+  padding: 0 16rpx;
+  font-size: 28rpx;
+}
+
+.search-cancel {
+  font-size: 28rpx;
+  color: #0052d9;
+}
+
+.search-results {
+  flex: 1;
+  padding: 16rpx;
+}
+
+.search-result-card {
+  margin-bottom: 16rpx;
+}
+
+.search-empty {
+  text-align: center;
+  padding: 160rpx 0;
+  color: #999;
   font-size: 28rpx;
 }

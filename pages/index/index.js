@@ -1,5 +1,6 @@
 const app = getApp();
 const { generateUUID } = require('../../utils/uuid');
+const { searchChecklists } = require('../../utils/search');
 
 Page({
   data: {
@@ -7,6 +8,9 @@ Page({
     checklists: [],
     filteredChecklists: [],
     searchKeyword: '',
+    isSearchOpen: false,
+    searchResults: [],
+    searchInputFocus: false,
     showCreateDialog: false,
     showEditDialog: false,
     newChecklistTitle: '',
@@ -88,6 +92,8 @@ Page({
   },
 
   onSearch(e) {
+    // Legacy handler — preserved for backward compatibility
+    // New search flow uses onSearchInput from overlay
     const keyword = e.detail.value || '';
     this.setData({ searchKeyword: keyword });
     this._filterChecklists(keyword);
@@ -379,5 +385,37 @@ Page({
     const mm = String(date.getMonth() + 1).padStart(2, '0');
     const dd = String(date.getDate()).padStart(2, '0');
     return `${mm}-${dd}`;
+  },
+
+  onSearchIconTap() {
+    this.setData({
+      isSearchOpen: true,
+      searchKeyword: '',
+      searchResults: [],
+      searchInputFocus: true,
+    });
+  },
+
+  onSearchInput(e) {
+    const keyword = e.detail.value || '';
+    this.setData({ searchKeyword: keyword });
+    const results = searchChecklists(this.data.checklists, keyword);
+    this.setData({ searchResults: results });
+  },
+
+  onSearchConfirm() {
+    const { searchResults } = this.data;
+    if (searchResults.length === 1) {
+      wx.navigateTo({ url: `/pages/detail/detail?id=${searchResults[0].id}` });
+    }
+  },
+
+  onSearchCancel() {
+    this.setData({
+      isSearchOpen: false,
+      searchKeyword: '',
+      searchResults: [],
+      searchInputFocus: false,
+    });
   },
 });

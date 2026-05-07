@@ -5,7 +5,12 @@
       <image class="avatar-circle" src="{{userInfo.avatarUrl || '/static/default-avatar.png'}}" mode="aspectFill" />
       <text class="user-greeting">你好，{{userInfo.nickName}}</text>
     </view>
-    <text class="page-title">我的清单</text>
+    <view class="header-row">
+      <text class="page-title">我的清单</text>
+      <view class="search-icon" bindtap="onSearchIconTap">
+        <text>🔍</text>
+      </view>
+    </view>
   </view>
 
   <!-- Category tabs -->
@@ -135,6 +140,44 @@
         <button class="modal-btn cancel" bind:tap="onCancelCreateCategory">取消</button>
         <button class="modal-btn confirm" bind:tap="onConfirmCreateCategory">创建</button>
       </view>
+    </view>
+  </view>
+
+  <!-- Search overlay -->
+  <view class="search-overlay" wx:if="{{isSearchOpen}}" catch:touchmove="stopPropagation">
+    <view class="search-input-bar">
+      <input class="search-input" placeholder="搜索清单标题或内容" value="{{searchKeyword}}" bindinput="onSearchInput" focus="{{searchInputFocus}}" bindconfirm="onSearchConfirm" />
+      <view class="search-cancel" bindtap="onSearchCancel">
+        <text>取消</text>
+      </view>
+    </view>
+    <scroll-view scroll-y class="search-results" wx:if="{{searchResults.length > 0}}">
+      <view wx:for="{{searchResults}}" wx:key="id" class="search-result-card checklist-card" bindtap="onChecklistTap" data-id="{{item.id}}">
+        <view class="card-row">
+          <view class="card-left">
+            <view class="card-title">{{item.title}}</view>
+            <view wx:if="{{item.description}}" class="card-desc">{{item.description}}</view>
+            <view class="card-footer">
+              <text class="card-time">{{item._formattedTime}}</text>
+              <view wx:if="{{item._total > 0}}" class="card-badge">{{item._checked}}/{{item._total}}</view>
+            </view>
+          </view>
+          <view class="card-right">
+            <view class="card-progress-ring" wx:if="{{item._total > 0}}">
+              <circle cx="24" cy="24" r="20" fill="none" stroke="#e8e8e8" stroke-width="4"></circle>
+              <circle cx="24" cy="24" r="20" fill="none" stroke="#0052d9" stroke-width="4"
+                stroke-dasharray="{{2 * 3.14159 * 20}}"
+                stroke-dashoffset="{{2 * 3.14159 * 20 * (1 - item._percent / 100)}}"
+                stroke-linecap="round" transform="rotate(-90 24 24)">
+              </circle>
+              <text class="ring-text" x="24" y="28">{{item._percent}}%</text>
+            </view>
+          </view>
+        </view>
+      </view>
+    </scroll-view>
+    <view class="search-empty" wx:elif="{{searchKeyword.length > 0}}">
+      <text>未找到匹配的清单</text>
     </view>
   </view>
 </view>
