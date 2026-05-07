@@ -64,8 +64,8 @@ Plans:
 **Plans**: 3 plans
 
 Plans:
-- [ ] 03-01-PLAN.md — Custom category system with tabs, management page, and category picker in dialogs
-- [ ] 03-02-PLAN.md — Full-screen search overlay with recursive title/item matching
+- [x] 03-01-PLAN.md — Custom category system with tabs, management page, and category picker in dialogs
+- [x] 03-02-PLAN.md — Full-screen search overlay with recursive title/item matching
 - [ ] 03-03-PLAN.md — Sort by modified time, two-section pin layout, edit mode drag reorder, minimalist card redesign
 **UI hint**: yes
 
@@ -91,5 +91,5 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4
 |-------|----------------|--------|-----------|
 | 1. Setup + Auth | 2/2 | Complete | 2026-05-04 |
 | 2. Core Checklist | 3/3 | Complete | 2026-05-05 |
-| 3. Organization | 0/3 | Planned | - |
+| 3. Organization | 1/3 | In Progress|  |
 | 4. Data Portability | 0/2 | Not started | - |
