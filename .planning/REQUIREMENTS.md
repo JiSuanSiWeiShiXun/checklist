@@ -71,6 +71,6 @@ date: 2026-04-23
 | FR-005: 搜索 | Phase 3 | Pending |
 | FR-006: 排序与置顶 | Phase 3 | Pending |
 | FR-007: CSV 导出 | Phase 4 | Pending |
-| FR-008: CSV 导入 | Phase 4 | Pending |
+| FR-008: CSV 导入 | Phase 4 | Complete |
 
 **Coverage:** 8/8 v1 requirements mapped

@@ -15,7 +15,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 1: Setup + Auth** - App scaffold and WeChat login
 - [ ] **Phase 2: Core Checklist** - Create, edit, nested items, check off
 - [x] **Phase 3: Organization** - Categories, search, sort, pin (completed 2026-05-07)
-- [ ] **Phase 4: Data Portability** - CSV export/import for backup
+- [x] **Phase 4: Data Portability** - CSV export/import for backup (completed 2026-05-07)
 
 ## Phase Details
 
