@@ -9,8 +9,9 @@
     <text class="profile-name">{{userInfo.nickName}}</text>
   </view>
 
-  <!-- Settings menu -->
+  <!-- Settings section -->
   <view class="settings-section">
+    <view class="import-btn" bindtap="onImportCSV">导入 CSV</view>
     <t-cell
       title="关于"
       description="清单工具 v1.0.0"

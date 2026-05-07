@@ -27,4 +27,15 @@
 
 .settings-section {
   background: #ffffff;
+  padding: 20rpx 0;
+}
+
+.import-btn {
+  padding: 20rpx 32rpx;
+  background: #0052d9;
+  color: #fff;
+  border-radius: 8rpx;
+  font-size: 28rpx;
+  text-align: center;
+  margin: 24rpx 32rpx 32rpx;
 }
