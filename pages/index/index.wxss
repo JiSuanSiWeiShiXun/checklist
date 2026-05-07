@@ -143,10 +143,15 @@ page {
 /* Checklist card */
 .checklist-card {
   background: #ffffff;
-  border-radius: 20rpx;
-  padding: 24rpx;
-  margin-bottom: 16rpx;
-  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.06);
+  border-radius: 16rpx;
+  padding: 24rpx 28rpx;
+  margin-bottom: 12rpx;
+  border: 1rpx solid #f0f0f0;
+}
+
+.checklist-card.pinned {
+  background: #fafbfc;
+  border-color: #e8eaed;
 }
 
 .card-row {
@@ -154,14 +159,74 @@ page {
   align-items: center;
 }
 
+.drag-handle {
+  padding: 8rpx 12rpx;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.drag-icon {
+  font-size: 32rpx;
+  color: #ccc;
+}
+
 .card-left {
   flex: 1;
+  min-width: 0;
+}
+
+/* Card title row: pin icon + title + category tag */
+.card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.pin-icon {
+  font-size: 24rpx;
+  color: #999;
+  flex-shrink: 0;
 }
 
 .card-title {
   font-size: 30rpx;
   font-weight: 600;
   color: #333333;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-category-tag {
+  font-size: 20rpx;
+  color: #666;
+  background: #f5f5f5;
+  padding: 4rpx 12rpx;
+  border-radius: 6rpx;
+  flex-shrink: 0;
+}
+
+/* Card meta row: time + progress badge */
+.card-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-top: 8rpx;
+}
+
+.card-time {
+  font-size: 22rpx;
+  color: #ccc;
+}
+
+.card-progress-badge {
+  font-size: 20rpx;
+  color: #0052d9;
+  background: #e8f0fe;
+  padding: 4rpx 12rpx;
+  border-radius: 8rpx;
 }
 
 .card-desc {
@@ -173,28 +238,15 @@ page {
   white-space: nowrap;
 }
 
+.card-right {
+  margin-left: 20rpx;
+}
+
 .card-footer {
   display: flex;
   align-items: center;
   margin-top: 12rpx;
   gap: 16rpx;
-}
-
-.card-time {
-  font-size: 22rpx;
-  color: #cccccc;
-}
-
-.card-badge {
-  font-size: 20rpx;
-  color: #0052d9;
-  background: #e8f0fe;
-  padding: 4rpx 12rpx;
-  border-radius: 8rpx;
-}
-
-.card-right {
-  margin-left: 20rpx;
 }
 
 .card-progress-ring {
@@ -207,6 +259,17 @@ page {
   fill: #333333;
   text-anchor: middle;
   font-weight: 600;
+}
+
+/* Section headers */
+.section-header {
+  padding: 16rpx 4rpx 8rpx;
+}
+
+.section-title {
+  font-size: 26rpx;
+  color: #999;
+  font-weight: 500;
 }
 
 /* FAB */

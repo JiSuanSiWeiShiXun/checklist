@@ -508,25 +508,28 @@ Page({
     });
     // Store source data for use in onDragEnd
     this._dragSource = { index, section, id };
+    this._dragLastY = null;
   },
 
   onDragMove(e) {
-    // Visual feedback handled by WXS; this method available for future extensions
+    // Track last touch Y for onDragEnd calculation
+    if (e.touches && e.touches[0]) {
+      this._dragLastY = e.touches[0].pageY;
+    }
   },
 
   onDragEnd(e) {
     const { index, section } = this._dragSource || {};
     if (index === undefined || !section) return;
 
-    const dropY = e.changedTouches ? e.changedTouches[0].pageY : null;
+    // Prefer WXS-passed dropY (more reliable), fall back to tracked value
+    const dropY = e.dropY || this._dragLastY || null;
     if (!dropY) {
       this.setData({ draggingIndex: -1, dragSection: '', dragSourceId: '' });
       return;
     }
 
     // Calculate target index based on drop position
-    // Each card is approximately 100rpx tall (~50px at 2x DPR)
-    // We use the WXS-passed dropY to determine which card we're over
     const listKey = section === 'pinned' ? 'pinnedChecklists' : 'normalChecklists';
     const list = this.data[listKey];
 
@@ -541,7 +544,7 @@ Page({
 
       const rect = res[0];
       const relativeY = dropY - rect.top;
-      // Estimate card height: ~100rpx = ~50px at 2x, adjust based on actual rendering
+      // Estimate card height: ~100rpx = ~50px at 2x DPR
       const cardHeightPx = 50;
       let targetIndex = Math.floor(relativeY / cardHeightPx);
       targetIndex = Math.max(0, Math.min(targetIndex, list.length - 1));
