@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Phase 3: Organization — Discussion Questions</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f7; color: #1d1d1f; padding: 24px; max-width: 1200px; margin: 0 auto; }
+  h1 { font-size: 28px; font-weight: 700; margin-bottom: 16px; }
+  .stats-bar { display: flex; align-items: center; gap: 24px; background: #fff; border-radius: 16px; padding: 20px 28px; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+  .stat { text-align: center; }
+  .stat-value { font-size: 28px; font-weight: 700; }
+  .stat-label { font-size: 13px; color: #86868b; margin-top: 2px; }
+  .stat-divider { width: 1px; height: 40px; background: #e5e5ea; }
+  .progress-container { flex: 1; }
+  .progress-label { font-size: 13px; color: #86868b; margin-bottom: 6px; }
+  .progress-track { height: 8px; background: #e5e5ea; border-radius: 4px; overflow: hidden; }
+  .progress-fill { height: 100%; background: #34c759; border-radius: 4px; transition: width 0.3s; }
+  .save-bar { display: flex; gap: 12px; margin-bottom: 24px; }
+  .btn { padding: 10px 24px; border-radius: 12px; font-size: 15px; font-weight: 600; cursor: pointer; border: none; }
+  .btn-primary { background: #0052d9; color: #fff; }
+  .btn-secondary { background: #e5e5ea; color: #1d1d1f; }
+  .section { background: #fff; border-radius: 16px; margin-bottom: 16px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+  .section-header { padding: 18px 24px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; user-select: none; }
+  .section-header:hover { background: #fafafa; }
+  .section-title { font-size: 18px; font-weight: 600; }
+  .section-count { font-size: 14px; color: #86868b; }
+  .section-arrow { font-size: 18px; color: #86868b; transition: transform 0.2s; }
+  .section-arrow.open { transform: rotate(90deg); }
+  .section-body { padding: 0 24px 20px; display: none; }
+  .section-body.open { display: block; }
+  .questions-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+  .question-card { border: 1px solid #e5e5ea; border-radius: 14px; padding: 20px; background: #fff; transition: all 0.2s; }
+  .question-card.answered { border-color: #34c759; background: #f0fdf4; }
+  .q-header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .q-badge { font-size: 11px; font-weight: 700; color: #0052d9; background: #e8f0fe; padding: 3px 8px; border-radius: 6px; }
+  .q-title { font-size: 15px; font-weight: 600; color: #1d1d1f; }
+  .q-context { font-size: 13px; color: #86868b; margin-bottom: 14px; font-style: italic; line-height: 1.5; }
+  .q-options { margin-bottom: 12px; }
+  .q-option { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 10px; cursor: pointer; }
+  .q-option input[type="radio"] { margin-top: 3px; accent-color: #0052d9; flex-shrink: 0; }
+  .q-option-label { font-size: 14px; font-weight: 600; }
+  .q-option-desc { font-size: 13px; color: #666; line-height: 1.5; }
+  .q-chat { width: 100%; border: 1px solid #e5e5ea; border-radius: 10px; padding: 10px 12px; font-size: 13px; font-family: inherit; resize: vertical; min-height: 50px; outline: none; transition: border-color 0.2s; }
+  .q-chat:focus { border-color: #f97316; }
+  .q-chat.has-content { border-color: #f97316; border-width: 2px; }
+  .toast { position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%) translateY(100px); background: #1d1d1f; color: #fff; padding: 14px 28px; border-radius: 12px; font-size: 14px; font-weight: 500; transition: transform 0.3s; z-index: 1000; }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<h1>Phase 3: Organization — Discussion Questions</h1>
+
+<div class="stats-bar">
+  <div class="stat"><div class="stat-value" id="stat-total">13</div><div class="stat-label">Total</div></div>
+  <div class="stat-divider"></div>
+  <div class="stat"><div class="stat-value" id="stat-answered" style="color:#34c759">0</div><div class="stat-label">Answered</div></div>
+  <div class="stat-divider"></div>
+  <div class="stat"><div class="stat-value" id="stat-remaining">13</div><div class="stat-label">Remaining</div></div>
+  <div class="progress-container">
+    <div class="progress-label">Progress</div>
+    <div class="progress-track"><div class="progress-fill" id="progress-fill" style="width:0%"></div></div>
+  </div>
+</div>
+
+<div class="save-bar">
+  <button class="btn btn-primary" onclick="saveAnswers()">💾 Save answers</button>
+  <button class="btn btn-secondary" onclick="downloadJSON()">📥 Download JSON</button>
+</div>
+
+<div id="sections-container"></div>
+
+<div class="toast" id="toast"></div>
+
+<script id="gsd-data" type="application/json">
+{"phase":"03-organization","generated_at":"2026-05-06T16:30:00.000Z","stats":{"total":13,"answered":0,"chat_more":0,"remaining":13},"sections":[{"id":"categories","title":"分类管理","questions":[{"id":"Q-01","title":"分类入口在哪里？","context":"首页顶部已有分类 tabs 区域，目前显示「默认分类」。Phase 1 设计预留了 + New Category 按钮位。用户需要能创建、重命名、删除分类。","options":[{"id":"a","label":"首页 tabs 区域管理","description":"在首页分类 tabs 右侧加「+」和「管理」按钮。点击「+」直接创建新分类，点击「管理」进入分类管理页（可重命名/删除）。"},{"id":"b","label":"「我的」页面管理","description":"在「我的」页面添加「分类管理」入口，进入专门页面管理所有分类。首页 tabs 仅用于筛选切换。"},{"id":"c","label":"自定义","description":""}]},{"id":"Q-02","title":"创建清单时如何选分类？","context":"当前创建清单弹窗只有「名称」和「描述」两个输入框。用户已决定：新建清单默认放入「默认分类」。","options":[{"id":"a","label":"创建弹窗加分类选择器","description":"在创建弹窗中加一个分类 picker（默认选中「默认分类」，可下拉选择其他分类）。"},{"id":"b","label":"创建后在卡片上改","description":"创建弹窗保持简洁（名称+描述），创建后用户可以在卡片上点编辑改分类。"},{"id":"c","label":"自定义","description":""}]},{"id":"Q-03","title":"如何将清单移到其他分类？","context":"用户需求：「清单可移动到其他分类」。需要在某个 UI 入口让用户改变清单的分类归属。","options":[{"id":"a","label":"编辑清单弹窗加分类字段","description":"在现有的编辑弹窗中加一个分类下拉选择器，用户编辑清单时可以顺便改分类。"},{"id":"b","label":"长按卡片弹出菜单","description":"长按清单卡片弹出操作菜单（移动到分类、删除等）。"},{"id":"c","label":"自定义","description":""}]}]},{"id":"search","title":"搜索功能","questions":[{"id":"Q-04","title":"搜索范围是什么？","context":"需求 FR-005：搜索清单标题 AND 清单内项目内容。","options":[{"id":"a","label":"搜索标题 + 项目内容，结果只显示匹配的清单卡片","description":"在首页搜索时，不仅匹配标题，还检查每个清单的 items。匹配到的清单显示在结果中。"},{"id":"b","label":"搜索标题 + 项目内容，进入详情页高亮匹配项","description":"搜索结果除了卡片列表，点击后进入详情页，匹配到的项目有特殊高亮样式。"},{"id":"c","label":"自定义","description":""}]},{"id":"Q-05","title":"搜索结果如何展示？","context":"搜索结果需要让用户快速找到目标清单。","options":[{"id":"a","label":"在首页卡片列表中过滤显示","description":"搜索结果直接在首页卡片列表区域展示，非匹配卡片隐藏。"},{"id":"b","label":"跳转到独立搜索结果页","description":"点击搜索后跳转到专用搜索结果页，展示所有匹配的清单和匹配的项目列表。"},{"id":"c","label":"自定义","description":""}]},{"id":"Q-06","title":"搜索触发方式？","context":"当前首页搜索框始终可见。用户可能更希望搜索是按需展开的。","options":[{"id":"a","label":"保持当前常驻搜索框","description":"搜索框始终在首页顶部可见。用户随时可以搜索。"},{"id":"b","label":"顶部图标触发，点击后展开全屏搜索","description":"首页顶部右侧放一个搜索图标，点击后展开全屏搜索页（类似微信搜索）。"},{"id":"c","label":"自定义","description":""}]}]},{"id":"sort-pin","title":"排序与置顶","questions":[{"id":"Q-07","title":"置顶清单的视觉标识？","context":"需求 FR-006：「置顶清单有明显的置顶标识」。","options":[{"id":"a","label":"卡片左上角加图钉图标 + 轻微背景色区分","description":"在置顶卡片左上角显示图钉图标，卡片背景色略微不同（如淡蓝色）。"},{"id":"b","label":"仅图钉图标，不改变背景色","description":"只在卡片标题旁显示小图钉图标，不改变卡片样式。"},{"id":"c","label":"自定义","description":""}]},{"id":"Q-08","title":"如何置顶/取消置顶清单？","context":"需求 FR-006：支持多个清单置顶。","options":[{"id":"a","label":"长按卡片弹出菜单（置顶/取消置顶）","description":"长按清单卡片弹出操作菜单，包含「置顶」选项。"},{"id":"b","label":"编辑弹窗中加置顶开关","description":"在编辑清单弹窗中加一个「置顶此清单」的 switch 开关。"},{"id":"c","label":"自定义","description":""}]},{"id":"Q-09","title":"拖拽排序的触发方式？","context":"需求 FR-006：支持手动拖拽调整顺序。微信小程序没有原生 drag-sort 组件。","options":[{"id":"a","label":"长按卡片进入拖拽模式，拖动时显示排序占位","description":"用户长按清单卡片后开始拖拽，其他卡片让出位置显示占位符，松手即完成排序。"},{"id":"b","label":"编辑模式下显示排序手柄（≡）","description":"首页加一个「编辑」按钮，点击后卡片左侧出现拖拽手柄，进入排序模式。"},{"id":"c","label":"自定义","description":""}]},{"id":"Q-10","title":"置顶清单在排序中的优先级？","context":"置顶和拖拽排序同时存在时，需要定义它们的优先级关系。","options":[{"id":"a","label":"置顶清单始终在最上方，拖拽只在同优先级内有效","description":"置顶区域固定在顶部，非置顶清单在下方。拖拽只能在各自区域内排序。"},{"id":"b","label":"置顶只是排序的一种方式，所有清单在一个可拖拽列表中","description":"不分区，所有清单在一个列表里。置顶通过拖拽到顶部实现，视觉上显示图钉。"},{"id":"c","label":"自定义","description":""}]}]},{"id":"visual","title":"视觉风格","questions":[{"id":"Q-11","title":"首页整体布局方向？","context":"用户反馈 Phase 2 的 UI「简陋和落后」，后续需要改进。","options":[{"id":"a","label":"保持当前结构，优化视觉细节","description":"保持现有布局框架，但优化间距、字体、圆角、阴影等细节。改动小，风险低。"},{"id":"b","label":"参考大厂最佳实践重新设计首页","description":"参考 Todoist、Apple Reminders、TickTick 等主流清单 App 的首页布局。改动大但体验提升明显。"},{"id":"c","label":"自定义","description":""}]},{"id":"Q-12","title":"分类 tabs 的视觉样式？","context":"当前分类 tabs 是蓝色圆角 pill 样式。","options":[{"id":"a","label":"保持当前 pill 样式","description":"蓝色圆角胶囊，选中态填充蓝色，未选中态白色背景灰色文字。"},{"id":"b","label":"TDesign tabs 组件样式","description":"使用 TDesign 的 t-tabs 组件，自带选中指示条（下划线或 pill）。"},{"id":"c","label":"自定义","description":""}]},{"id":"Q-13","title":"清单卡片的视觉层次？","context":"当前卡片：标题 + 描述 + 时间 + 进度徽章。Phase 3 需要加入分类标签和置顶标识。","options":[{"id":"a","label":"当前卡片样式，加分类标签和置顶图标","description":"保持当前卡片布局，在标题行加入分类标签文字和图钉图标。"},{"id":"b","label":"重新设计卡片布局，减少信息密度","description":"精简卡片内容，用更清晰的视觉层次：标题行（标题+图钉+分类标签），下方一行显示时间+进度。"},{"id":"c","label":"自定义","description":""}]}]}]}
+</script>
+
+<script>
+var data;
+try {
+  data = JSON.parse(document.getElementById('gsd-data').textContent);
+} catch(e) {
+  document.getElementById('sections-container').innerHTML = '<p style="color:red;padding:40px;">Failed to load questions data: ' + e.message + '</p>';
+}
+
+function renderSections(d) {
+  if (!d) return;
+  var container = document.getElementById('sections-container');
+  container.innerHTML = '';
+  d.sections.forEach(function(section, si) {
+    var answeredInSection = section.questions.filter(function(q) { return q.answer; }).length;
+    var totalInSection = section.questions.length;
+    var html = '<div class="section"><div class="section-header" onclick="toggleSection(this)"><div><span class="section-title">' + section.title + '</span> <span class="section-count">(' + answeredInSection + '/' + totalInSection + ' answered)</span></div><span class="section-arrow">›</span></div><div class="section-body' + (si === 0 ? ' open' : '') + '"><div class="questions-grid">';
+    section.questions.forEach(function(q) {
+      var isAnswered = !!q.answer;
+      html += '<div class="question-card' + (isAnswered ? ' answered' : '') + '" id="card-' + q.id + '"><div class="q-header"><span class="q-badge">' + q.id + '</span><span class="q-title">' + q.title + '</span></div><div class="q-context">' + q.context + '</div><div class="q-options">';
+      q.options.forEach(function(opt) {
+        var checked = q.answer === opt.id ? 'checked' : '';
+        html += '<label class="q-option"><input type="radio" name="' + q.id + '" value="' + opt.id + '" ' + checked + ' onchange="selectOption(\'' + q.id + '\',\'' + opt.id + '\')"><div><span class="q-option-label">' + opt.label + '</span><br><span class="q-option-desc">' + opt.description + '</span></div></label>';
+      });
+      html += '</div><textarea class="q-chat' + (q.chat_more ? ' has-content' : '') + '" placeholder="Add context, nuance, or clarification..." onchange="setChatMore(\'' + q.id + '\', this.value)">' + (q.chat_more || '') + '</textarea></div>';
+    });
+    html += '</div></div></div>';
+    container.innerHTML += html;
+  });
+  updateStats();
+}
+
+function toggleSection(header) {
+  var body = header.nextElementSibling;
+  var arrow = header.querySelector('.section-arrow');
+  body.classList.toggle('open');
+  arrow.classList.toggle('open');
+}
+
+function selectOption(qId, optId) {
+  var card = document.getElementById('card-' + qId);
+  if (card) card.classList.add('answered');
+  updateStats();
+}
+
+function setChatMore(qId, val) {
+  var ta = event.target;
+  if (val.trim()) ta.classList.add('has-content'); else ta.classList.remove('has-content');
+}
+
+function updateStats() {
+  var total = 0, answered = 0;
+  document.querySelectorAll('.question-card').forEach(function(card) {
+    total++;
+    if (card.querySelector('input[type="radio"]:checked')) answered++;
+  });
+  var remaining = total - answered;
+  document.getElementById('stat-total').textContent = total;
+  document.getElementById('stat-answered').textContent = answered;
+  document.getElementById('stat-remaining').textContent = remaining;
+  document.getElementById('progress-fill').style.width = (total > 0 ? (answered / total * 100) : 0) + '%';
+}
+
+function collectState() {
+  if (!data) return null;
+  data.sections.forEach(function(section) {
+    section.questions.forEach(function(q) {
+      var card = document.getElementById('card-' + q.id);
+      if (!card) return;
+      var checked = card.querySelector('input[type="radio"]:checked');
+      q.answer = checked ? checked.value : null;
+      q.status = q.answer ? 'answered' : 'unanswered';
+      var ta = card.querySelector('.q-chat');
+      q.chat_more = ta ? ta.value : '';
+    });
+  });
+  data.stats.answered = data.sections.reduce(function(s, sec) { return s + sec.questions.filter(function(q) { return q.answer; }).length; }, 0);
+  data.stats.chat_more = data.sections.reduce(function(s, sec) { return s + sec.questions.filter(function(q) { return q.chat_more && !q.answer; }).length; }, 0);
+  data.stats.remaining = data.stats.total - data.stats.answered;
+  return data;
+}
+
+function saveAnswers() {
+  var d = collectState();
+  if (!d) return;
+  showToast('Answers saved in page state. Click Download JSON to save to file.');
+}
+
+function downloadJSON() {
+  var d = collectState();
+  if (!d) return;
+  var blob = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  a.href = url;
+  a.download = '03-QUESTIONS.json';
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('JSON file downloaded. Replace the original 03-QUESTIONS.json.');
+}
+
+function showToast(msg) {
+  var t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(function() { t.classList.remove('show'); }, 3000);
+}
+
+if (data) {
+  window.__gsdData = data;
+  renderSections(data);
+}
+</script>
+</body>
+</html>

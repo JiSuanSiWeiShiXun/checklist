@@ -1,10 +1,5 @@
 {
   "navigationBarTitleText": "清单",
-  "usingComponents": {
-    "t-navbar": "tdesign-miniprogram/navbar/navbar",
-    "t-search": "tdesign-miniprogram/search/search",
-    "t-icon": "tdesign-miniprogram/icon/icon",
-    "t-button": "tdesign-miniprogram/button/button",
-    "t-cell": "tdesign-miniprogram/cell/cell"
-  }
+  "navigationStyle": "custom",
+  "usingComponents": {}
 }

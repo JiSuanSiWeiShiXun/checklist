@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Phase 02: Core Checklist — Discussion Questions</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif; background: #f5f5f5; color: #333; padding: 20px; max-width: 1200px; margin: 0 auto; }
+h1 { font-size: 24px; margin-bottom: 16px; color: #1a1a1a; }
+
+/* Stats bar */
+.stats-bar { display: flex; gap: 24px; align-items: center; background: #fff; border-radius: 8px; padding: 16px 24px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+.stat { font-size: 14px; color: #666; }
+.stat strong { color: #333; font-size: 18px; }
+.progress-track { flex: 1; height: 8px; background: #e5e7eb; border-radius: 4px; overflow: hidden; }
+.progress-fill { height: 100%; background: #22c55e; transition: width 0.3s; border-radius: 4px; }
+.save-btn { background: #0052d9; color: #fff; border: none; padding: 10px 24px; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 500; }
+.save-btn:hover { background: #003bb3; }
+
+/* Section */
+.section { margin-bottom: 20px; background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+.section-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; cursor: pointer; user-select: none; }
+.section-header:hover { background: #fafafa; }
+.section-title { font-size: 16px; font-weight: 600; }
+.section-count { font-size: 13px; color: #999; }
+.section-arrow { transition: transform 0.2s; }
+.section-arrow.collapsed { transform: rotate(-90deg); }
+.section-body { padding: 0 24px 20px; }
+.section-body.hidden { display: none; }
+
+/* Question grid */
+.question-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+.q-card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; background: #fff; transition: all 0.2s; }
+.q-card.answered { border-color: #22c55e; border-width: 2px; background: #f0fdf4; }
+.q-id { display: inline-block; background: #e8ecf4; color: #0052d9; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 4px; margin-right: 8px; }
+.q-title { font-size: 14px; font-weight: 600; display: inline; }
+.q-context { font-size: 12px; color: #999; font-style: italic; margin: 8px 0 12px; }
+
+/* Options */
+.options { list-style: none; }
+.option-item { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; }
+.option-item input[type="radio"] { margin-top: 3px; accent-color: #0052d9; }
+.option-label { font-size: 13px; font-weight: 500; }
+.option-desc { font-size: 12px; color: #666; margin-top: 2px; }
+
+/* Chat more */
+.chat-more { margin-top: 12px; }
+.chat-more label { font-size: 12px; color: #999; display: block; margin-bottom: 4px; }
+.chat-more textarea { width: 100%; border: 1px solid #e2e8f0; border-radius: 4px; padding: 8px; font-size: 12px; resize: vertical; min-height: 40px; font-family: inherit; transition: border-color 0.2s; }
+.chat-more textarea:focus { outline: none; border-color: #0052d9; }
+.chat-more textarea.has-content { border-color: #f97316; border-width: 2px; }
+
+/* Instructions */
+.instructions { background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 12px 16px; margin-bottom: 20px; font-size: 13px; color: #92400e; }
+</style>
+</head>
+<body>
+<h1>Phase 02: Core Checklist — Discussion Questions</h1>
+
+<div class="instructions">
+  回答问题后点击 "Save answers" 保存，返回 Claude 说 "refresh" 刷新状态，或说 "finalize" 生成 CONTEXT.md。
+</div>
+
+<div class="stats-bar">
+  <div class="stat"><strong id="stat-total">0</strong> total</div>
+  <div class="stat"><strong id="stat-answered" style="color:#22c55e">0</strong> answered</div>
+  <div class="stat"><strong id="stat-remaining" style="color:#f97316">0</strong> remaining</div>
+  <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+  <button class="save-btn" onclick="saveAnswers()">Save answers</button>
+</div>
+
+<div id="sections-container"></div>
+
+<script>
+const JSON_PATH = '02-QUESTIONS.json';
+let state = null;
+
+function init() {
+  // Inline the JSON data
+  state = {
+  "phase": "02-core-checklist",
+  "generated_at": "2026-05-04T12:30:00.000Z",
+  "stats": {
+    "total": 14,
+    "answered": 0,
+    "chat_more": 0,
+    "remaining": 14
+  },
+  "sections": [
+    {
+      "id": "data-model",
+      "title": "数据模型",
+      "questions": [
+        {
+          "id": "Q-01",
+          "title": "清单在 wx.setStorageSync 中如何存储？",
+          "context": "Phase 1 已建立 app.js 的 loginReady 模式，userInfo 存为 wx.setStorageSync('userInfo')。清单数据需要独立的 storage key。",
+          "options": [
+            {
+              "id": "a",
+              "label": "每个清单独立 key（checklist_1, checklist_2...）"
+            },
+            {
+              "id": "b",
+              "label": "统一数组（checklists: [...]）"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": null,
+          "chat_more": "",
+          "status": "unanswered"
+        },
+        {
+          "id": "Q-02",
+          "title": "清单 ID 如何生成？",
+          "context": "需要唯一标识符来引用、编辑、删除清单。小程序没有后端，不能用数据库自增 ID。",
+          "options": [
+            {
+              "id": "a",
+              "label": "时间戳 + 随机数（Date.now() + Math.random）"
+            },
+            {
+              "id": "b",
+              "label": "UUID（手写轻量实现）"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": null,
+          "chat_more": "",
+          "status": "unanswered"
+        },
+        {
+          "id": "Q-03",
+          "title": "嵌套分组的数据结构设计",
+          "context": "FR-003 要求任意深度的嵌套（如：客厅 > 家电 > 电视机）。需要决定用扁平结构（parentId 引用）还是树形结构（children 数组）。",
+          "options": [
+            {
+              "id": "a",
+              "label": "树形结构（items.children[] 递归）"
+            },
+            {
+              "id": "b",
+              "label": "扁平结构（每个 item 有 parentId，渲染时构建树）"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": null,
+          "chat_more": "",
+          "status": "unanswered"
+        }
+      ]
+    },
+    {
+      "id": "checklist-ui",
+      "title": "清单 UI 与交互",
+      "questions": [
+        {
+          "id": "Q-04",
+          "title": "创建清单的入口和流程？",
+          "context": "首页已有 FAB（+ 按钮），当前 bind:tap='onCreateChecklist' 只弹 '即将上线'。需要决定创建方式。",
+          "options": [
+            {
+              "id": "a",
+              "label": "弹窗表单（t-dialog 输入标题和描述）"
+            },
+            {
+              "id": "b",
+              "label": "新页面（/pages/create）填写后保存"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": null,
+          "chat_more": "",
+          "status": "unanswered"
+        },
+        {
+          "id": "Q-05",
+          "title": "清单详情页/编辑页的页面形态？",
+          "context": "用户点击首页的清单卡片后进入的页面。需要展示清单标题、描述、嵌套项目列表、勾选操作。",
+          "options": [
+            {
+              "id": "a",
+              "label": "独立页面（/pages/detail），完整编辑体验"
+            },
+            {
+              "id": "b",
+              "label": "底部弹出面板（popup），轻量编辑"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": null,
+          "chat_more": "",
+          "status": "unanswered"
+        },
+        {
+          "id": "Q-06",
+          "title": "清单卡片在首页如何展示？",
+          "context": "首页当前是空状态（暂无清单）。需要展示清单卡片列表，每张卡片显示什么信息。",
+          "options": [
+            {
+              "id": "a",
+              "label": "标题 + 完成进度条 + 最后修改时间"
+            },
+            {
+              "id": "b",
+              "label": "标题 + 已完成数/总数 + 最后修改时间"
+            },
+            {
+              "id": "c",
+              "label": "标题 + 进度条 + 分类标签 + 最后修改时间"
+            },
+            {
+              "id": "d",
+              "label": "自定义"
+            }
+          ],
+          "answer": null,
+          "chat_more": "",
+          "status": "unanswered"
+        },
+        {
+          "id": "Q-07",
+          "title": "清单内项目的渲染方式？",
+          "context": "清单详情页需要渲染嵌套项目列表，需要决定用哪些 TDesign 组件。",
+          "options": [
+            {
+              "id": "a",
+              "label": "t-cell + t-checkbox，缩进表示层级"
+            },
+            {
+              "id": "b",
+              "label": "手写列表项（自定义 checkbox + 缩进容器）"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": null,
+          "chat_more": "",
+          "status": "unanswered"
+        }
+      ]
+    },
+    {
+      "id": "interactions",
+      "title": "交互行为",
+      "questions": [
+        {
+          "id": "Q-08",
+          "title": "勾选/取消勾选的触发方式？",
+          "context": "FR-003 要求项目可勾选。需要决定触发交互的方式。",
+          "options": [
+            {
+              "id": "a",
+              "label": "点击 checkbox 组件勾选"
+            },
+            {
+              "id": "b",
+              "label": "点击整个项目行切换勾选"
+            },
+            {
+              "id": "c",
+              "label": "长按切换勾选状态"
+            },
+            {
+              "id": "d",
+              "label": "自定义"
+            }
+          ],
+          "answer": null,
+          "chat_more": "",
+          "status": "unanswered"
+        },
+        {
+          "id": "Q-09",
+          "title": "添加/删除项目的方式？",
+          "context": "清单详情页需要添加新项目和删除现有项目。",
+          "options": [
+            {
+              "id": "a",
+              "label": "底部固定输入框 + 长按删除"
+            },
+            {
+              "id": "b",
+              "label": "顶部添加按钮（弹窗输入）+ 左滑删除"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": null,
+          "chat_more": "",
+          "status": "unanswered"
+        },
+        {
+          "id": "Q-10",
+          "title": "折叠/展开分组的交互？",
+          "context": "FR-003 要求支持折叠/展开嵌套分组。需要决定触发方式。",
+          "options": [
+            {
+              "id": "a",
+              "label": "点击分组标题前的箭头图标"
+            },
+            {
+              "id": "b",
+              "label": "点击分组标题任意位置"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": null,
+          "chat_more": "",
+          "status": "unanswered"
+        },
+        {
+          "id": "Q-11",
+          "title": "删除清单的确认方式？",
+          "context": "FR-002 要求支持删除清单。防止误操作。",
+          "options": [
+            {
+              "id": "a",
+              "label": "wx.showModal 弹窗确认"
+            },
+            {
+              "id": "b",
+              "label": "左滑出现删除按钮"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": null,
+          "chat_more": "",
+          "status": "unanswered"
+        }
+      ]
+    },
+    {
+      "id": "empty-states",
+      "title": "空状态与边界情况",
+      "questions": [
+        {
+          "id": "Q-12",
+          "title": "清单内没有项目时的显示？",
+          "context": "用户创建了一个空清单但还没添加项目。",
+          "options": [
+            {
+              "id": "a",
+              "label": "友好空状态：\"还没有项目，点击下方 + 添加\""
+            },
+            {
+              "id": "b",
+              "label": "直接显示输入框，引导用户添加第一个项目"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": null,
+          "chat_more": "",
+          "status": "unanswered"
+        },
+        {
+          "id": "Q-13",
+          "title": "勾选全部完成时的视觉反馈？",
+          "context": "清单中所有项目都被勾选后的状态提示。",
+          "options": [
+            {
+              "id": "a",
+              "label": "进度条变满（100%），显示 \"全部完成\""
+            },
+            {
+              "id": "b",
+              "label": "进度条变满 + 庆祝动画（简短 toast）"
+            },
+            {
+              "id": "c",
+              "label": "无特殊提示，进度条填满即可"
+            },
+            {
+              "id": "d",
+              "label": "自定义"
+            }
+          ],
+          "answer": null,
+          "chat_more": "",
+          "status": "unanswered"
+        }
+      ]
+    },
+    {
+      "id": "architecture",
+      "title": "架构与复用",
+      "questions": [
+        {
+          "id": "Q-14",
+          "title": "是否提取清单数据管理为独立工具模块？",
+          "context": "Phase 2 需要多处读写清单数据（首页列表、详情页、删除等）。可以封装如 checklistStorage.js 统一管理 CRUD。",
+          "options": [
+            {
+              "id": "a",
+              "label": "提取到 utils/checklistStorage.js（推荐，便于后续 Phase 3/4 复用）"
+            },
+            {
+              "id": "b",
+              "label": "直接在各页面 wx.setStorageSync/wx.getStorageSync 操作"
+            },
+            {
+              "id": "c",
+              "label": "自定义"
+            }
+          ],
+          "answer": null,
+          "chat_more": "",
+          "status": "unanswered"
+        }
+      ]
+    }
+  ]
+}
+;
+  renderSections();
+  updateStats();
+}
+
+function renderSections() {
+  const container = document.getElementById('sections-container');
+  container.innerHTML = '';
+  state.sections.forEach(section => {
+    const answeredCount = section.questions.filter(q => q.answer && q.answer !== '').length;
+    const totalCount = section.questions.length;
+
+    const sectionEl = document.createElement('div');
+    sectionEl.className = 'section';
+    sectionEl.innerHTML = `
+      <div class="section-header" onclick="toggleSection(this)">
+        <span class="section-title">${section.title}</span>
+        <span class="section-count">${answeredCount}/${totalCount} answered</span>
+        <span class="section-arrow">&#9660;</span>
+      </div>
+      <div class="section-body">
+        <div class="question-grid">
+          ${section.questions.map(q => renderQuestion(q)).join('')}
+        </div>
+      </div>
+    `;
+    container.appendChild(sectionEl);
+  });
+}
+
+function renderQuestion(q) {
+  const isAnswered = q.answer && q.answer !== '';
+  return `
+    <div class="q-card ${isAnswered ? 'answered' : ''}" id="card-${q.id}">
+      <span class="q-id">${q.id}</span>
+      <span class="q-title">${q.title}</span>
+      <div class="q-context">${q.context}</div>
+      <ul class="options">
+        ${q.options.map(opt => `
+          <li class="option-item">
+            <input type="radio" name="${q.id}" value="${opt.id}"
+              ${q.answer === opt.id ? 'checked' : ''}
+              onchange="setAnswer('${q.id}', '${opt.id}')">
+            <div>
+              <span class="option-label">${opt.label}</span>
+              ${opt.description ? `<div class="option-desc">${opt.description}</div>` : ''}
+            </div>
+          </li>
+        `).join('')}
+      </ul>
+      <div class="chat-more">
+        <label>补充说明（可选）</label>
+        <textarea placeholder="Add context, nuance, or clarification..."
+          oninput="setChatMore('${q.id}', this)">${q.chat_more || ''}</textarea>
+      </div>
+    </div>
+  `;
+}
+
+function toggleSection(header) {
+  const body = header.nextElementSibling;
+  const arrow = header.querySelector('.section-arrow');
+  body.classList.toggle('hidden');
+  arrow.classList.toggle('collapsed');
+}
+
+function setAnswer(qId, optId) {
+  for (const section of state.sections) {
+    for (const q of section.questions) {
+      if (q.id === qId) {
+        q.answer = optId;
+        q.status = q.answer ? 'answered' : 'unanswered';
+        const card = document.getElementById('card-' + qId);
+        if (card) card.classList.toggle('answered', !!q.answer);
+        updateStats();
+        break;
+      }
+    }
+  }
+}
+
+function setChatMore(qId, textarea) {
+  for (const section of state.sections) {
+    for (const q of section.questions) {
+      if (q.id === qId) {
+        q.chat_more = textarea.value;
+        if (q.chat_more && !q.answer) q.status = 'chat-more';
+        else if (q.answer) q.status = 'answered';
+        else q.status = 'unanswered';
+        textarea.classList.toggle('has-content', !!q.chat_more);
+        updateStats();
+        break;
+      }
+    }
+  }
+}
+
+function updateStats() {
+  let total = 0, answered = 0, chatMore = 0;
+  for (const section of state.sections) {
+    for (const q of section.questions) {
+      total++;
+      if (q.answer && q.answer !== '') answered++;
+      if (q.chat_more && q.chat_more !== '' && !q.answer) chatMore++;
+    }
+  }
+  const remaining = total - answered;
+  state.stats.total = total;
+  state.stats.answered = answered;
+  state.stats.chat_more = chatMore;
+  state.stats.remaining = remaining;
+
+  document.getElementById('stat-total').textContent = total;
+  document.getElementById('stat-answered').textContent = answered;
+  document.getElementById('stat-remaining').textContent = remaining;
+  const pct = total > 0 ? (answered / total * 100) : 0;
+  document.getElementById('progress-fill').style.width = pct + '%';
+
+  // Update section counts
+  document.querySelectorAll('.section').forEach((el, i) => {
+    const section = state.sections[i];
+    const ac = section.questions.filter(q => q.answer && q.answer !== '').length;
+    el.querySelector('.section-count').textContent = ac + '/' + section.questions.length + ' answered';
+  });
+}
+
+function saveAnswers() {
+  updateStats();
+  const json = JSON.stringify(state, null, 2);
+
+  // Try File System Access API first
+  if (window.showSaveFilePicker) {
+    window.showSaveFilePicker({
+      suggestedName: '02-QUESTIONS.json',
+      types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }]
+    }).then(handle => handle.createWritable().then(w => w.write(json).then(() => w.close())))
+      .then(() => alert('Saved! Return to Claude and say "refresh" or "finalize".'))
+      .catch(() => fallbackDownload(json));
+  } else {
+    fallbackDownload(json);
+  }
+}
+
+function fallbackDownload(json) {
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '02-QUESTIONS.json';
+  a.click();
+  URL.revokeObjectURL(url);
+  alert('Downloaded 02-QUESTIONS.json — replace the original file, then tell Claude "refresh" or "finalize".');
+}
+
+init();
+</script>
+</body>
+</html>

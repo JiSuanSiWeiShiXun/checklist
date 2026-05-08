@@ -1,0 +1,6 @@
+{
+  "navigationStyle": "custom",
+  "usingComponents": {
+    "tree-item": "../../components/tree-item/tree-item"
+  }
+}

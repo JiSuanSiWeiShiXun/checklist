@@ -1,0 +1,206 @@
+{
+  "phase": "03-organization",
+  "generated_at": "2026-05-07T00:00:00.000Z",
+  "style": "Minimalism (极简主义)",
+  "stats": {
+    "total": 13,
+    "answered": 13,
+    "chat_more": 1,
+    "remaining": 0
+  },
+  "sections": [
+    {
+      "id": "categories",
+      "title": "分类管理",
+      "questions": [
+        {
+          "id": "Q-01",
+          "title": "分类入口在哪里？",
+          "context": "首页顶部已有分类 tabs 区域，目前显示「默认分类」。用户需要能创建、重命名、删除分类。",
+          "options": [
+            {"id": "a", "label": "首页 tabs 区域管理", "description": "在首页分类 tabs 右侧加「+」和「管理」按钮。点击「+」直接创建新分类，点击「管理」进入分类管理页（可重命名/删除）。"},
+            {"id": "b", "label": "「我的」页面管理", "description": "在「我的」页面添加「分类管理」入口，进入专门页面管理所有分类。首页 tabs 仅用于筛选切换。"},
+            {"id": "c", "label": "自定义", "description": ""}
+          ],
+          "answer": "a",
+          "chat_more": "",
+          "status": "answered"
+        },
+        {
+          "id": "Q-02",
+          "title": "创建清单时如何选分类？",
+          "context": "当前创建清单弹窗只有「名称」和「描述」两个输入框。新建清单默认放入「默认分类」，但用户可能想创建时就指定其他分类。",
+          "options": [
+            {"id": "a", "label": "创建弹窗加分类选择器", "description": "在创建弹窗中加一个分类 picker（默认选中「默认分类」，可下拉选择其他分类）。一次操作完成创建+分类，但弹窗变高。"},
+            {"id": "b", "label": "创建后在卡片上改", "description": "创建弹窗保持简洁（名称+描述），创建后用户可以在卡片上点编辑改分类。创建流程更快，但分类操作多一步。"},
+            {"id": "c", "label": "自定义", "description": ""}
+          ],
+          "answer": "a",
+          "chat_more": "",
+          "status": "answered"
+        },
+        {
+          "id": "Q-03",
+          "title": "如何将清单移到其他分类？",
+          "context": "用户需求：「清单可移动到其他分类」。需要在某个 UI 入口让用户改变清单的分类归属。",
+          "options": [
+            {"id": "a", "label": "编辑清单弹窗加分类字段", "description": "在现有的编辑弹窗中加一个分类下拉选择器，用户编辑清单时可以顺便改分类。与编辑标题/描述在同一入口，逻辑一致。"},
+            {"id": "b", "label": "长按卡片弹出菜单", "description": "长按清单卡片弹出操作菜单（移动到分类、删除等）。更直观但需要用户发现长按手势。"},
+            {"id": "c", "label": "自定义", "description": ""}
+          ],
+          "answer": "c",
+          "chat_more": "支持拖拽（首页长按拖拽到目标分类 tabs 区域）和下拉选择（编辑弹窗中分类选择器）两种方式",
+          "status": "answered"
+        }
+      ]
+    },
+    {
+      "id": "search",
+      "title": "搜索功能",
+      "questions": [
+        {
+          "id": "Q-04",
+          "title": "搜索范围是什么？",
+          "context": "需求 FR-005：搜索清单标题 AND 清单内项目内容。",
+          "options": [
+            {"id": "a", "label": "搜索标题 + 项目内容，结果只显示匹配的清单卡片", "description": "在首页搜索时，不仅匹配标题，还检查每个清单的 items（递归所有子项）。匹配到的清单显示在结果中，不进入清单内高亮。"},
+            {"id": "b", "label": "搜索标题 + 项目内容，进入详情页高亮匹配项", "description": "搜索结果除了卡片列表，点击后进入详情页，匹配到的项目有特殊高亮样式。更精确但实现复杂。"},
+            {"id": "c", "label": "自定义", "description": ""}
+          ],
+          "answer": "a",
+          "chat_more": "",
+          "status": "answered"
+        },
+        {
+          "id": "Q-05",
+          "title": "搜索结果如何展示？",
+          "context": "搜索结果需要让用户快速找到目标清单。",
+          "options": [
+            {"id": "a", "label": "在首页卡片列表中过滤显示", "description": "搜索结果直接在首页卡片列表区域展示，非匹配卡片隐藏。搜索框保持可见，清空即恢复。最简洁，不跳转页面。"},
+            {"id": "b", "label": "跳转到独立搜索结果页", "description": "点击搜索后跳转到专用搜索结果页，展示所有匹配的清单和匹配的项目列表。"},
+            {"id": "c", "label": "自定义", "description": ""}
+          ],
+          "answer": "a",
+          "chat_more": "",
+          "status": "answered"
+        },
+        {
+          "id": "Q-06",
+          "title": "搜索触发方式？",
+          "context": "当前首页搜索框（t-search）始终可见。用户可能更希望搜索是按需展开的。",
+          "options": [
+            {"id": "a", "label": "保持当前常驻搜索框", "description": "搜索框始终在首页顶部可见。用户随时可以搜索。"},
+            {"id": "b", "label": "顶部图标触发，点击后展开全屏搜索", "description": "首页顶部右侧放一个搜索图标，点击后展开全屏搜索页（类似微信搜索）。"},
+            {"id": "c", "label": "自定义", "description": ""}
+          ],
+          "answer": "b",
+          "chat_more": "",
+          "status": "answered"
+        }
+      ]
+    },
+    {
+      "id": "sort-pin",
+      "title": "排序与置顶",
+      "questions": [
+        {
+          "id": "Q-07",
+          "title": "置顶清单的视觉标识？",
+          "context": "需求 FR-006：「置顶清单有明显的置顶标识」。",
+          "options": [
+            {"id": "a", "label": "卡片左上角加图钉图标 + 轻微背景色区分", "description": "在置顶卡片左上角显示📌图标，卡片背景色略微不同（如淡蓝色）。"},
+            {"id": "b", "label": "仅图钉图标，不改变背景色", "description": "只在卡片标题旁显示小图钉图标，不改变卡片样式。"},
+            {"id": "c", "label": "自定义", "description": ""}
+          ],
+          "answer": "a",
+          "chat_more": "",
+          "status": "answered"
+        },
+        {
+          "id": "Q-08",
+          "title": "如何置顶/取消置顶清单？",
+          "context": "需求 FR-006：支持多个清单置顶。",
+          "options": [
+            {"id": "a", "label": "长按卡片弹出菜单（置顶/取消置顶）", "description": "长按清单卡片弹出操作菜单，包含「置顶」选项。已置顶的显示「取消置顶」。"},
+            {"id": "b", "label": "编辑弹窗中加置顶开关", "description": "在编辑清单弹窗中加一个「置顶此清单」的 switch 开关。"},
+            {"id": "c", "label": "自定义", "description": ""}
+          ],
+          "answer": "a",
+          "chat_more": "",
+          "status": "answered"
+        },
+        {
+          "id": "Q-09",
+          "title": "拖拽排序的触发方式？",
+          "context": "需求 FR-006：支持手动拖拽调整顺序。微信小程序没有原生 drag-sort 组件。",
+          "options": [
+            {"id": "a", "label": "长按卡片进入拖拽模式，拖动时显示排序占位", "description": "用户长按清单卡片后开始拖拽，其他卡片让出位置显示占位符。"},
+            {"id": "b", "label": "编辑模式下显示排序手柄（≡）", "description": "首页加一个「编辑」按钮，点击后卡片左侧出现拖拽手柄，进入排序模式。"},
+            {"id": "c", "label": "自定义", "description": ""}
+          ],
+          "answer": "b",
+          "chat_more": "",
+          "status": "answered"
+        },
+        {
+          "id": "Q-10",
+          "title": "置顶清单在排序中的优先级？",
+          "context": "置顶和拖拽排序同时存在时，需要定义它们的优先级关系。",
+          "options": [
+            {"id": "a", "label": "置顶清单始终在最上方，拖拽只在同优先级内有效", "description": "置顶区域固定在顶部，非置顶清单在下方。拖拽只能在各自区域内排序。"},
+            {"id": "b", "label": "置顶只是排序的一种方式，所有清单在一个可拖拽列表中", "description": "不分区，所有清单在一个列表里。置顶通过拖拽到顶部实现。"},
+            {"id": "c", "label": "自定义", "description": ""}
+          ],
+          "answer": "a",
+          "chat_more": "",
+          "status": "answered"
+        }
+      ]
+    },
+    {
+      "id": "visual",
+      "title": "视觉风格",
+      "questions": [
+        {
+          "id": "Q-11",
+          "title": "首页整体布局方向？",
+          "context": "用户反馈 Phase 2 的 UI「简陋和落后」，后续需要改进。",
+          "options": [
+            {"id": "a", "label": "保持当前结构，优化视觉细节", "description": "保持现有布局框架，但优化间距、字体、圆角、阴影等细节。"},
+            {"id": "b", "label": "参考大厂最佳实践重新设计首页", "description": "参考 Todoist、Apple Reminders、TickTick 等主流清单 App 的首页布局。"},
+            {"id": "c", "label": "自定义", "description": ""}
+          ],
+          "answer": "b",
+          "chat_more": "极简主义 (Minimalism) — 所有界面统一采用极简风格",
+          "status": "answered"
+        },
+        {
+          "id": "Q-12",
+          "title": "分类 tabs 的视觉样式？",
+          "context": "当前分类 tabs 是蓝色圆角 pill 样式。",
+          "options": [
+            {"id": "a", "label": "保持当前 pill 样式", "description": "蓝色圆角胶囊，选中态填充蓝色，未选中态白色背景灰色文字。"},
+            {"id": "b", "label": "TDesign tabs 组件样式", "description": "使用 TDesign 的 t-tabs 组件样式，自带选中指示条。"},
+            {"id": "c", "label": "自定义", "description": ""}
+          ],
+          "answer": "b",
+          "chat_more": "",
+          "status": "answered"
+        },
+        {
+          "id": "Q-13",
+          "title": "清单卡片的视觉层次？",
+          "context": "当前卡片：标题 + 描述 + 时间 + 进度徽章。Phase 3 需要加入分类标签和置顶标识。",
+          "options": [
+            {"id": "a", "label": "当前卡片样式，加分类标签和置顶图标", "description": "保持当前卡片布局，在标题行加入分类标签文字和图钉图标。"},
+            {"id": "b", "label": "重新设计卡片布局，减少信息密度", "description": "精简卡片内容：标题行（标题+图钉+分类标签），下方一行显示时间+进度。"},
+            {"id": "c", "label": "自定义", "description": ""}
+          ],
+          "answer": "b",
+          "chat_more": "",
+          "status": "answered"
+        }
+      ]
+    }
+  ]
+}

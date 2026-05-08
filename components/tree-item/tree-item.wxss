@@ -1,0 +1,79 @@
+.tree-item {
+  width: 100%;
+}
+
+.tree-row {
+  display: flex;
+  align-items: center;
+  padding: 16rpx 0;
+  min-height: 64rpx;
+}
+
+.tree-icon {
+  width: 36rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 4rpx;
+}
+
+.chevron {
+  font-size: 32rpx;
+  color: #999999;
+  font-weight: 300;
+  transition: transform 0.2s;
+}
+
+.chevron.collapsed {
+  color: #cccccc;
+}
+
+.tree-spacer {
+  width: 36rpx;
+  margin-right: 4rpx;
+}
+
+.checkbox-wrapper {
+  display: flex;
+  align-items: center;
+  flex: 1;
+}
+
+.checkbox-box {
+  width: 40rpx;
+  height: 40rpx;
+  border-radius: 10rpx;
+  border: 3rpx solid #cccccc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 12rpx;
+  flex-shrink: 0;
+  background: #ffffff;
+}
+
+.checkbox-box.checked {
+  background: #0052d9;
+  border-color: #0052d9;
+}
+
+.checkbox-box.indeterminate {
+  background: #0052d9;
+  border-color: #0052d9;
+}
+
+.check-mark {
+  font-size: 24rpx;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.tree-label {
+  font-size: 30rpx;
+  color: #333333;
+  flex: 1;
+}
+
+.tree-children {
+  width: 100%;
+}

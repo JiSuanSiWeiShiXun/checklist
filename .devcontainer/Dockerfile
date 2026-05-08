@@ -57,6 +57,8 @@ RUN go install google.golang.org/protobuf/cmd/protoc-gen-go@latest && \
 # Install Claude Code globally
 RUN npm install -g @anthropic-ai/claude-code
 
+RUN npm install -g @openai/codex
+
 # Install uv (Python package manager) as root
 RUN curl -LsSf https://astral.sh/uv/install.sh | sh && \
     cp /root/.local/bin/uv /usr/local/bin/uv && \

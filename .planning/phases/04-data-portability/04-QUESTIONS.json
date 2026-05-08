@@ -1,0 +1,135 @@
+{
+  "phase": "04-data-portability",
+  "generated_at": "2026-05-07T00:00:00.000Z",
+  "style": "Minimalism (极简主义)",
+  "stats": {
+    "total": 8,
+    "answered": 8,
+    "chat_more": 0,
+    "remaining": 0
+  },
+  "sections": [
+    {
+      "id": "export",
+      "title": "CSV 导出",
+      "questions": [
+        {
+          "id": "Q-01",
+          "title": "CSV 编码格式？",
+          "context": "微信用户主要使用中文数据（清单标题、项目内容）。CSV 文件需要正确处理中文编码，否则导出后打开会乱码。",
+          "options": [
+            {"id": "a", "label": "UTF-8 + BOM", "description": "在 CSV 文件开头写入 BOM（\\uFEFF），Excel 和 Numbers 等主流表格软件能自动识别 UTF-8 编码，正确显示中文。最广泛兼容。"},
+            {"id": "b", "label": "纯 UTF-8（无 BOM）", "description": "标准 UTF-8 编码，符合 CSV 规范。但 Windows Excel 默认用 GBK 打开可能乱码，需要手动选择编码打开。"},
+            {"id": "c", "label": "自定义", "description": ""}
+          ],
+          "answer": "b",
+          "chat_more": "",
+          "status": "answered"
+        },
+        {
+          "id": "Q-02",
+          "title": "如何导出清单的层级结构？",
+          "context": "当前清单数据是嵌套的树形结构（items.children[]）。CSV 是平面格式，需要一种方式编码层级关系，使得导入时能重建。",
+          "options": [
+            {"id": "a", "label": "缩进列（缩进深度）", "description": "增加一个 indent 列，根项目为 0，一级子项为 1，以此类推。导入时根据缩进值重建父子关系。类似 Markdown 的列表格式，人类可读。"},
+            {"id": "b", "label": "分组 ID 列（parent_id）", "description": "每个项目增加 parent_id 列，根项目的 parent_id 为空，子项指向父项的 ID。导入时根据 parent_id 关系重建。更精确但不可读。"},
+            {"id": "c", "label": "路径列（full_path）", "description": "每个项目保存完整路径，如「客厅 > 家电 > 电视机」。导入时需要解析路径重建层级。可读性好，但路径中有 > 符号时会有歧义。"},
+            {"id": "d", "label": "自定义", "description": ""}
+          ],
+          "answer": "a",
+          "chat_more": "推荐缩进列方案 — 人类可读、解析简单、导入导出一致性高",
+          "status": "answered"
+        },
+        {
+          "id": "Q-03",
+          "title": "导出入口在哪里？",
+          "context": "用户需要能触发单个清单的 CSV 导出。FR-007 指定导出单个清单。",
+          "options": [
+            {"id": "a", "label": "详情页操作菜单", "description": "在清单详情页的右上角操作菜单（...）中加入「导出 CSV」选项。用户进入详情页后导出。"},
+            {"id": "b", "label": "首页长按菜单", "description": "在首页长按清单卡片的操作菜单中加入「导出 CSV」。更快捷，不需要进入详情页。"},
+            {"id": "c", "label": "两者都加", "description": "首页长按菜单和详情页菜单都加导出入口。给用户更多发现机会。"}
+          ],
+          "answer": "c",
+          "chat_more": "",
+          "status": "answered"
+        },
+        {
+          "id": "Q-04",
+          "title": "导出哪些字段？",
+          "context": "清单数据包含很多字段：id、title、description、items（含 checked、children）、createdAt、updatedAt、categoryId、pinned 等。需要定义导出的字段范围。",
+          "options": [
+            {"id": "a", "label": "导出标题 + 描述 + 项目结构", "description": "CSV 包含清单标题、描述，以及项目的层级结构（标题、是否勾选、缩进/分组）。这是用户关心的核心内容，适合打印或分享。"},
+            {"id": "b", "label": "全量导出（含元数据）", "description": "导出所有字段（id、createdAt、updatedAt、categoryId、pinned 等）。适合完整备份/恢复，但 CSV 对用户不友好。"},
+            {"id": "c", "label": "自定义", "description": ""}
+          ],
+          "answer": "b",
+          "chat_more": "",
+          "status": "answered"
+        }
+      ]
+    },
+    {
+      "id": "import",
+      "title": "CSV 导入",
+      "questions": [
+        {
+          "id": "Q-05",
+          "title": "如何触发导入？",
+          "context": "FR-008：导入 CSV 文件恢复清单。微信小程序没有文件选择器，只能通过 wx.chooseMessageFile 从微信聊天中选择文件。",
+          "options": [
+            {"id": "a", "label": "首页「我的」页面加导入按钮", "description": "在「我的」页面添加「导入 CSV」按钮，点击后调用 wx.chooseMessageFile 选择 CSV 文件。用户需要先进入「我的」页面。"},
+            {"id": "b", "label": "首页添加导入入口", "description": "在首页顶部或 FAB 长按菜单中添加导入入口。更直接但首页空间有限。"},
+            {"id": "c", "label": "自定义", "description": ""}
+          ],
+          "answer": "a",
+          "chat_more": "",
+          "status": "answered"
+        },
+        {
+          "id": "Q-06",
+          "title": "导入冲突处理？",
+          "context": "用户导入的 CSV 可能包含与现有清单同名的标题。需要定义冲突解决策略。",
+          "options": [
+            {"id": "a", "label": "始终创建新清单", "description": "不论是否重名，都创建新清单（导入后标题不变）。最简单，用户手动处理重复。"},
+            {"id": "b", "label": "检测重名，弹窗询问用户", "description": "检测到同名清单时，弹窗让用户选择：覆盖现有清单 / 创建新清单（自动添加后缀）/ 跳过。更智能但交互复杂。"},
+            {"id": "c", "label": "自定义", "description": ""}
+          ],
+          "answer": "c",
+          "chat_more": "始终创建新清单，但加上重名后缀（如「买菜清单 (1)」）",
+          "status": "answered"
+        },
+        {
+          "id": "Q-07",
+          "title": "导入时如何重建层级结构？",
+          "context": "依赖于 Q-02 的导出编码方式。导入时需要解析 CSV 并重建嵌套的 items.children[] 树。",
+          "options": [
+            {"id": "a", "label": "与导出方式一致（自动）", "description": "根据导出选择的编码方式（缩进列 / parent_id / 路径）对应的解析器重建。导出和导入使用相同的编码/解析方案。"},
+            {"id": "b", "label": "自定义", "description": ""}
+          ],
+          "answer": "a",
+          "chat_more": "与导出方式一致",
+          "status": "answered"
+        }
+      ]
+    },
+    {
+      "id": "format",
+      "title": "CSV 格式与兼容性",
+      "questions": [
+        {
+          "id": "Q-08",
+          "title": "CSV 列定义？",
+          "context": "需要定义 CSV 文件的列头和内容格式。",
+          "options": [
+            {"id": "a", "label": "清单元数据行 + 项目行", "description": "CSV 结构：第一行为列头（type, indent, title, checked），后续行为项目数据。清单元数据（标题、描述）作为前两行特殊标记行（type=checklist_title, type=checklist_desc），项目行 type=item。"},
+            {"id": "b", "label": "仅项目行，清单标题放文件名", "description": "CSV 只包含项目数据（indent, title, checked）。清单标题从文件名提取（如「买菜清单.csv」）。更简洁，但文件名可能被修改。"},
+            {"id": "c", "label": "自定义", "description": ""}
+          ],
+          "answer": "a",
+          "chat_more": "",
+          "status": "answered"
+        }
+      ]
+    }
+  ]
+}
