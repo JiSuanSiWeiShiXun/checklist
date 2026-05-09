@@ -13,9 +13,10 @@ Build a pure-frontend WeChat Mini Program for checklist management. Users create
 Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Setup + Auth** - App scaffold and WeChat login
-- [ ] **Phase 2: Core Checklist** - Create, edit, nested items, check off
+- [x] **Phase 2: Core Checklist** - Create, edit, nested items, check off
 - [x] **Phase 3: Organization** - Categories, search, sort, pin (completed 2026-05-07)
 - [x] **Phase 4: Data Portability** - CSV export/import for backup (completed 2026-05-07)
+- [ ] **Phase 5: 纸与像素 UI Redesign** - Replace TDesign/web style with Qingdan Design System
 
 ## Phase Details
 
@@ -46,9 +47,9 @@ Plans:
 **Plans**: 3 plans
 
 Plans:
-- [ ] 02-01: Checklist data model, UUID utility, home screen CRUD (create via dialog, card list, delete with confirmation), storage layer
-- [ ] 02-02: Recursive tree-item component, detail page scaffold, tree rendering with check/uncheck and 3-state parent checkboxes
-- [ ] 02-03: Bottom fixed input for adding items, long-press delete, all-complete banner
+- [x] 02-01: Checklist data model, UUID utility, home screen CRUD (create via dialog, card list, delete with confirmation), storage layer
+- [x] 02-02: Recursive tree-item component, detail page scaffold, tree rendering with check/uncheck and 3-state parent checkboxes
+- [x] 02-03: Bottom fixed input for adding items, long-press delete, all-complete banner
 **UI hint**: yes
 
 ### Phase 3: Organization
@@ -82,10 +83,34 @@ Plans:
 - [x] 04-01: Implement CSV export with hierarchical structure encoding and wx.saveFileToDisk
 - [x] 04-02: Implement CSV import parser that reconstructs checklist with nested items
 
+### Phase 5: 纸与像素 UI Redesign
+**Goal**: Replace all page visuals with the Qingdan Design System — cream paper, terracotta accent, Lucide icons, Qīngdān voice
+**Depends on**: Phase 2 (uses existing data model, tree structure, categories, CSV)
+**Requirements**: TOKEN-01 to COPY-05 (37 requirements)
+**Success Criteria** (what must be TRUE):
+  1. All pages render on cream `#F8F4EC` background with PingFang SC font stack
+  2. All emoji replaced with Lucide monoline SVG icons (1.5px stroke)
+  3. FAB, buttons, checkboxes use terracotta `#D6492A` accent color
+  4. Cards use white background + `--hairline` border + `--shadow-1` on cream paper
+  5. Empty states show SVG icons (not emoji) with Qīngdān voice microcopy
+  6. All UI chrome contains zero emoji (user-typed content emoji preserved)
+  7. Checkbox component uses terracotta fill, 6px radius, inset shadow on checked state
+  8. Login page shows brand mark "清单" + "把要做的事，列清楚。"
+  9. Search overlay uses pill-shaped input on paper-deep background
+  10. All transitions use 220ms standard easing
+**Plans**: 5 plans
+
+Plans:
+- [ ] 05-01: Global design tokens, font stack, color system, app.json config, SVG icon assets
+- [ ] 05-02: Home page — cream background, terracotta FAB, pill category chips, SVG card icons, section headers
+- [ ] 05-03: Detail page — MPHeader nav, custom checkbox, group cards, progress hairline, pill input
+- [ ] 05-04: Login page + Mine page — brand mark, avatar letter fallback, settings rows, danger button
+- [ ] 05-05: Microcopy audit — replace all wxml/toast/empty-state copy with Qīngdān voice, remove emoji from chrome
+
 ## Progress
 
 **Execution Order:**
-Phases execute in numeric order: 1 -> 2 -> 3 -> 4
+Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
@@ -93,3 +118,4 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4
 | 2. Core Checklist | 3/3 | Complete | 2026-05-05 |
 | 3. Organization | 3/3 | Complete    | 2026-05-07 |
 | 4. Data Portability | 2/2 | Complete | 2026-05-07 |
+| 5. 纸与像素 UI Redesign | 0/5 | Planned | — |

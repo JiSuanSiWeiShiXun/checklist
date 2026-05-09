@@ -73,4 +73,17 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-04-23 after initialization*
+
+*Last updated: 2026-05-09 — Milestone v1.2 Qingdan Design System 替换*
+
+## Current Milestone: v1.2 纸与像素 — Qingdan Design System 替换
+
+**Goal:** 将现有 TDesign/web 风格 UI 完整替换为"清单 Qingdan"设计系统的纸与像素风格
+
+**Target features:**
+- 全局设计 tokens（奶油色 `#F8F4EC`、赤陶色 `#D6492A`、暖墨色系、圆角 12px/24rpx、柔和阴影）
+- Lucide SVG 图标系统（25 个 1.5px monoline 图标）替代 emoji
+- 首页、详情页、登录页、我的页视觉重设计
+- 自定义 Checkbox 组件（赤陶色 fill，3 态：未勾选/已勾选/部分勾选）
+- 微文案替换为 Qīngdān voice（冷静、无 emoji、中文优先）
+- **不改变**业务逻辑（数据模型、CSV 导入导出、分类管理、搜索、拖拽排序）
