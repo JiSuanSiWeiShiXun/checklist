@@ -5,6 +5,7 @@ const { generateUUID } = require('../../utils/uuid');
 Page({
   data: {
     userInfo: null,
+    avatarLetterColor: '#D6492A',
   },
 
   async onLoad() {
@@ -14,12 +15,29 @@ Page({
       return;
     }
     this.setData({ userInfo: app.globalData.userInfo });
+    this.updateAvatarLetterColor();
   },
 
   onShow() {
     if (app.globalData.userInfo) {
       this.setData({ userInfo: app.globalData.userInfo });
+      this.updateAvatarLetterColor();
     }
+  },
+
+  updateAvatarLetterColor() {
+    if (this.data.userInfo && this.data.userInfo.nickName) {
+      const color = this.getAvatarLetterColor(this.data.userInfo.nickName);
+      this.setData({ avatarLetterColor: color });
+    }
+  },
+
+  // Letter fallback color cycling (based on first char of nickName)
+  getAvatarLetterColor(nickName) {
+    const colors = ['#D6492A', '#7A8B6E', '#3A6EA5', '#C2862C'];
+    const firstChar = nickName ? nickName.charAt(0).toUpperCase() : 'A';
+    const index = firstChar.charCodeAt(0) % colors.length;
+    return colors[index];
   },
 
   onClearLogin() {
@@ -44,6 +62,10 @@ Page({
       extension: ['csv'],
       success: function(res) {
         var file = res.tempFiles[0];
+        if (!file) {
+          wx.showToast({ title: '未选择文件', icon: 'none' });
+          return;
+        }
         var filePath = file.path;
 
         // File size guard (1MB)
