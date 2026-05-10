@@ -1,59 +1,73 @@
+/* Category manage page — Qingdan Design System */
+
 page {
-  background-color: #f5f5f5;
+  background: var(--paper);
 }
 
 .page-container {
   min-height: 100vh;
-  background: #f5f5f5;
+  background: var(--paper);
 }
 
 .category-list {
-  padding: 16rpx;
+  padding: 16px;
 }
 
 .category-row {
+  background: var(--surface);
+  border-radius: var(--radius-3);
+  padding: 16px;
+  margin-bottom: 12px;
+  box-shadow: var(--shadow-1);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 24rpx;
-  background: #ffffff;
-  border-radius: 12rpx;
-  margin-bottom: 12rpx;
 }
 
 .category-info {
   display: flex;
   align-items: center;
-  gap: 12rpx;
+  gap: 8px;
   flex: 1;
 }
 
+.category-icon {
+  width: 18px;
+  height: 18px;
+  opacity: 0.6;
+}
+
 .category-name {
-  font-size: 28rpx;
-  color: #333;
+  font-size: 15px;
+  color: var(--ink);
 }
 
 .category-badge {
-  font-size: 20rpx;
-  color: #0052d9;
-  background: #e8f0fe;
-  padding: 2rpx 8rpx;
-  border-radius: 6rpx;
+  background: var(--accent-soft);
+  color: var(--accent);
+  padding: 2px 8px;
+  border-radius: var(--radius-1);
+  font-size: 12px;
 }
 
 .category-actions {
   display: flex;
   align-items: center;
-  gap: 24rpx;
+  gap: 16px;
 }
 
 .action-btn {
-  font-size: 26rpx;
-  color: #0052d9;
+  font-size: 14px;
+  color: var(--accent);
 }
 
 .action-btn.delete-btn {
-  color: #e34d59;
+  color: var(--danger);
+}
+
+.action-icon {
+  width: 18px;
+  height: 18px;
 }
 
 .empty-state {
@@ -64,6 +78,6 @@ page {
 }
 
 .empty-text {
-  font-size: 28rpx;
-  color: #999;
+  font-size: 15px;
+  color: var(--ink-3);
 }

@@ -2,12 +2,17 @@
   <view class="category-list">
     <view wx:for="{{categories}}" wx:key="id" class="category-row">
       <view class="category-info">
+        <image src="/static/icons/tag.svg" class="category-icon" />
         <text class="category-name">{{item.name}}</text>
         <text wx:if="{{item.id === 'default'}}" class="category-badge">默认</text>
       </view>
       <view class="category-actions">
-        <text class="action-btn" bindtap="onRenameCategory" data-id="{{item.id}}">重命名</text>
-        <text class="action-btn delete-btn" wx:if="{{item.id !== 'default'}}" bindtap="onDeleteCategory" data-id="{{item.id}}">删除</text>
+        <view class="action-btn" bindtap="onRenameCategory" data-id="{{item.id}}">
+          <image src="/static/icons/edit-3.svg" class="action-icon" />
+        </view>
+        <view wx:if="{{item.id !== 'default'}}" class="action-btn delete-btn" bindtap="onDeleteCategory" data-id="{{item.id}}">
+          <image src="/static/icons/trash-2.svg" class="action-icon" />
+        </view>
       </view>
     </view>
   </view>
