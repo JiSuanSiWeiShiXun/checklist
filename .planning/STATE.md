@@ -1,17 +1,17 @@
 ---
 gsd_state_version: 1.0
 milestone: v1.2
-milestone_name: "纸与像素 — Qingdan Design System 替换"
-status: planning
-stopped_at: Defining requirements
-last_updated: "2026-05-09T17:00:00.000Z"
-last_activity: 2026-05-09
+milestone_name: 纸与像素 — Qingdan Design System 替换
+status: Defining requirements
+stopped_at: Milestone v1.2 纸与像素 — Qingdan Design System 替换 started
+last_updated: "2026-05-10T17:57:03.082Z"
+last_activity: 2026-05-09 — Milestone v1.2 started
 progress:
-  total_phases: 0
-  completed_phases: 0
-  total_plans: 0
-  completed_plans: 0
-  percent: 0
+  total_phases: 5
+  completed_phases: 3
+  total_plans: 15
+  completed_plans: 11
+  percent: 73
 ---
 
 # Project State

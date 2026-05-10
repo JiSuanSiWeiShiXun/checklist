@@ -80,14 +80,14 @@ date: 2026-04-23
 # Milestone v1.2 Requirements: 纸与像素 — Qingdan Design System 替换
 
 ## UI-TOKENS — 设计系统基础设施
-- [ ] **TOKEN-01**: `app.wxss` 注入全部设计 tokens（颜色、字体、间距、圆角、阴影）为 CSS 自定义属性
-- [ ] **TOKEN-02**: 全局背景色替换为 `--paper #F8F4EC`，所有页面容器使用设计系统背景
-- [ ] **TOKEN-03**: `app.json` 更新 navBar/tabBar 颜色为设计系统色值
-- [ ] **TOKEN-04**: 全局字体栈设置为 `PingFang SC → Noto Sans SC → sans-serif`（中文）和 `Inter → sans-serif`（拉丁）
+- [x] **TOKEN-01**: `app.wxss` 注入全部设计 tokens（颜色、字体、间距、圆角、阴影）为 CSS 自定义属性
+- [x] **TOKEN-02**: 全局背景色替换为 `--paper #F8F4EC`，所有页面容器使用设计系统背景
+- [x] **TOKEN-03**: `app.json` 更新 navBar/tabBar 颜色为设计系统色值
+- [x] **TOKEN-04**: 全局字体栈设置为 `PingFang SC → Noto Sans SC → sans-serif`（中文）和 `Inter → sans-serif`（拉丁）
 
 ## ICONS — Lucide 图标系统
-- [ ] **ICON-01**: 复制全部 25 个 Lucide SVG 图标到 `static/icons/` 目录
-- [ ] **ICON-02**: 首页 emoji（🔍、📌、≡、+）替换为 Lucide SVG 图标
+- [x] **ICON-01**: 复制全部 25 个 Lucide SVG 图标到 `static/icons/` 目录
+- [x] **ICON-02**: 首页 emoji（🔍、📌、≡、+）替换为 Lucide SVG 图标
 - [ ] **ICON-03**: 详情页 emoji（返回箭头、编辑/导出文字旁的装饰、✓）替换为 Lucide SVG 图标
 - [ ] **ICON-04**: 空状态 emoji 替换为 SVG 图标（56px 居中）
 - [ ] **ICON-05**: 登录页、我的页 emoji 替换为 Lucide SVG 图标
@@ -145,12 +145,12 @@ date: 2026-04-23
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| TOKEN-01 | Phase 5 | Pending |
-| TOKEN-02 | Phase 5 | Pending |
-| TOKEN-03 | Phase 5 | Pending |
-| TOKEN-04 | Phase 5 | Pending |
-| ICON-01 | Phase 5 | Pending |
-| ICON-02 | Phase 5 | Pending |
+| TOKEN-01 | Phase 5 | Complete |
+| TOKEN-02 | Phase 5 | Complete |
+| TOKEN-03 | Phase 5 | Complete |
+| TOKEN-04 | Phase 5 | Complete |
+| ICON-01 | Phase 5 | Complete |
+| ICON-02 | Phase 5 | Complete |
 | ICON-03 | Phase 5 | Pending |
 | ICON-04 | Phase 5 | Pending |
 | ICON-05 | Phase 5 | Pending |
