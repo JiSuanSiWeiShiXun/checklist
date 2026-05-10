@@ -6,8 +6,8 @@
 
 /* Global page styles */
 page {
-  background-color: #F8F4EC;
-  font-family: "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", -apple-system, sans-serif;
+  background-color: var(--paper); /* #F8F4EC */
+  font-family: var(--font-sans); /* PingFang SC */
 }
 
 :root {
