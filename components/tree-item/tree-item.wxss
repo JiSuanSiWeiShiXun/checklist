@@ -7,6 +7,7 @@
   align-items: center;
   padding: 16rpx 0;
   min-height: 64rpx;
+  background: transparent;
 }
 
 .tree-icon {
@@ -17,15 +18,15 @@
   margin-right: 4rpx;
 }
 
-.chevron {
-  font-size: 32rpx;
-  color: #999999;
-  font-weight: 300;
-  transition: transform 0.2s;
+.chevron-svg {
+  width: 18px;
+  height: 18px;
+  transition: transform 200ms;
+  tintColor: var(--ink-3);
 }
 
-.chevron.collapsed {
-  color: #cccccc;
+.chevron-svg.collapsed {
+  transform: rotate(90deg);
 }
 
 .tree-spacer {
@@ -39,38 +40,47 @@
   flex: 1;
 }
 
+/* Qingdan checkbox: 22px, 6px radius, terracotta checked */
 .checkbox-box {
-  width: 40rpx;
-  height: 40rpx;
-  border-radius: 10rpx;
-  border: 3rpx solid #cccccc;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1.5px solid var(--ink-3);
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
   margin-right: 12rpx;
   flex-shrink: 0;
-  background: #ffffff;
+  transition: background 140ms, border-color 140ms;
 }
 
 .checkbox-box.checked {
-  background: #0052d9;
-  border-color: #0052d9;
+  background: var(--accent);
+  border: none;
+  box-shadow: var(--shadow-inset);
 }
 
 .checkbox-box.indeterminate {
-  background: #0052d9;
-  border-color: #0052d9;
+  background: var(--accent-soft);
+  border: 1.5px solid var(--accent);
 }
 
-.check-mark {
-  font-size: 24rpx;
-  color: #ffffff;
-  font-weight: 700;
+.check-svg {
+  width: 14px;
+  height: 14px;
+}
+
+.indeterminate-mark {
+  width: 10px;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 1px;
 }
 
 .tree-label {
   font-size: 30rpx;
-  color: #333333;
+  color: var(--ink);
   flex: 1;
 }
 

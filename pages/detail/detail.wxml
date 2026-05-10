@@ -1,8 +1,8 @@
 <view class="page-container">
   <!-- Detail header -->
-  <view class="detail-header">
+  <view class="detail-header" style="padding-top: {{statusBarHeight + 20}}px">
     <view class="header-back" bind:tap="onBack">
-      <text class="back-icon">‹</text>
+      <image src="/static/icons/chevron-left.svg" class="back-icon-svg" />
     </view>
     <text class="header-title">{{checklist.title}}</text>
     <view class="header-actions-group">
@@ -22,13 +22,13 @@
 
   <!-- All complete banner -->
   <view wx:if="{{allComplete}}" class="all-complete-banner">
-    <text class="complete-icon">✓</text>
+    <image src="/static/icons/check.svg" class="complete-icon-svg" />
     <text class="complete-text">全部完成</text>
   </view>
 
   <!-- Empty state -->
   <view wx:if="{{checklist.items.length === 0}}" class="empty-state">
-    <view class="empty-icon">📝</view>
+    <image src="/static/icons/file-text.svg" class="empty-icon-svg" />
     <text class="empty-text">暂无项目</text>
     <text class="empty-hint">在下方添加你的第一个项目</text>
   </view>
@@ -57,7 +57,7 @@
       bind:confirm="onAddItem"
     />
     <view class="add-btn" bind:tap="onAddItem">
-      <text class="add-text">+</text>
+      <image src="/static/icons/plus.svg" class="add-icon-svg" />
     </view>
   </view>
 
@@ -66,7 +66,7 @@
     <view class="modal">
       <view class="modal-header">
         <text class="modal-title">编辑清单</text>
-        <text class="modal-close" bind:tap="onCloseEditDialog">×</text>
+        <image src="/static/icons/x.svg" class="modal-close-svg" bind:tap="onCloseEditDialog" />
       </view>
       <view class="modal-body">
         <input class="modal-input" placeholder="清单名称" value="{{editTitle}}" bind:input="onEditTitleInput" />

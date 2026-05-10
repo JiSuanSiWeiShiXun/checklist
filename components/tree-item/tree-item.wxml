@@ -1,12 +1,13 @@
 <view class="tree-item" style="padding-left: {{depth * 40}}rpx;">
   <view class="tree-row" bind:tap="onToggle" bind:longpress="onDelete">
     <view class="tree-icon" bind:tap="onCollapse" catch:tap="onCollapse" wx:if="{{node.children && node.children.length > 0}}">
-      <text class="chevron {{node.collapsed ? 'collapsed' : ''}}">›</text>
+      <image src="/static/icons/chevron-right.svg" class="chevron-svg {{node.collapsed ? 'collapsed' : ''}}" />
     </view>
     <view wx:if="{{!node.children || node.children.length === 0}}" class="tree-spacer"></view>
     <view class="checkbox-wrapper">
       <view class="checkbox-box {{node.checked ? 'checked' : ''}} {{node.indeterminate ? 'indeterminate' : ''}}" bind:tap="onToggle" catch:tap="onToggle">
-        <text wx:if="{{node.checked || node.indeterminate}}" class="check-mark">{{node.indeterminate ? '−' : '✓'}}</text>
+        <image wx:if="{{node.checked}}" src="/static/icons/check.svg" class="check-svg" />
+        <view wx:elif="{{node.indeterminate}}" class="indeterminate-mark"></view>
       </view>
       <text class="tree-label">{{node.title}}</text>
     </view>
