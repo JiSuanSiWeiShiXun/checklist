@@ -95,6 +95,12 @@ page {
   border-radius: var(--radius-pill);
 }
 
+.tab-plus-svg {
+  width: 16px;
+  height: 16px;
+  opacity: 0.5;
+}
+
 /* Checklist area */
 .checklist-area {
   padding: 16rpx 16rpx;
@@ -490,10 +496,20 @@ page {
 }
 
 .search-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
   padding: 160rpx 0;
   color: var(--ink-3);
   font-size: 28rpx;
+}
+
+.search-empty-icon {
+  width: 32px;
+  height: 32px;
+  opacity: 0.3;
+  margin-bottom: 8px;
 }
 
 /* SVG icon sizing */

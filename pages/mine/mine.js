@@ -42,8 +42,8 @@ Page({
 
   onClearLogin() {
     wx.showModal({
-      title: '确认',
-      content: '确定要清除登录信息吗？',
+      title: '清除登录',
+      content: '清除登录信息？之后需要重新登录。',
       success: (res) => {
         if (res.confirm) {
           wx.removeStorageSync('userInfo');
@@ -77,7 +77,7 @@ Page({
         try {
           var csvContent = wx.getFileSystemManager().readFileSync(filePath, 'utf8');
         } catch (e) {
-          wx.showToast({ title: '读取文件失败', icon: 'error' });
+          wx.showToast({ title: '读取失败', icon: 'error' });
           return;
         }
 
@@ -99,10 +99,10 @@ Page({
         checklists.push(result);
         wx.setStorageSync('checklists', checklists);
 
-        wx.showToast({ title: '导入成功', icon: 'success' });
+        wx.showToast({ title: '已导入', icon: 'success' });
       },
       fail: function() {
-        wx.showToast({ title: '取消选择', icon: 'none' });
+        wx.showToast({ title: '已取消', icon: 'none' });
       }
     });
   },

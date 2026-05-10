@@ -28,8 +28,8 @@ Component({
     onDelete() {
       const { node } = this.data;
       wx.showModal({
-        title: '确认删除',
-        content: `确定要删除"${node.title}"吗？`,
+        title: '删除项目',
+        content: `删除"${node.title}"？`,
         success: (res) => {
           if (res.confirm) {
             this.triggerEvent('delete', { id: node.id });

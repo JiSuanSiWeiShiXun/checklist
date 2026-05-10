@@ -29,8 +29,7 @@
   <!-- Empty state -->
   <view wx:if="{{checklist.items.length === 0}}" class="empty-state">
     <image src="/static/icons/file-text.svg" class="empty-icon-svg" />
-    <text class="empty-text">暂无项目</text>
-    <text class="empty-hint">在下方添加你的第一个项目</text>
+    <text class="empty-text">还没有项目。在下方添加。</text>
   </view>
 
   <!-- Tree -->

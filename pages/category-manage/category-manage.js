@@ -21,8 +21,7 @@ Page({
 
     const self = this;
     wx.showModal({
-      title: '重命名分类',
-      content: '请输入新的分类名称',
+      title: '重命名',
       editable: true,
       placeholderText: category.name,
       success(res) {
@@ -33,7 +32,7 @@ Page({
             return;
           }
           if (newName.length > 20) {
-            wx.showToast({ title: '分类名称不能超过20个字符', icon: 'none' });
+            wx.showToast({ title: '名称不能超过20字', icon: 'none' });
             return;
           }
           self._updateCategoryName(id, newName);
@@ -68,8 +67,8 @@ Page({
 
     const self = this;
     wx.showModal({
-      title: '确认删除',
-      content: `删除「${category.name}」后，该分类下的所有清单将移至「默认分类」`,
+      title: '删除分类',
+      content: `删除「${category.name}」？其下清单将移至默认分类。`,
       success(res) {
         if (res.confirm) {
           self._deleteCategory(id);

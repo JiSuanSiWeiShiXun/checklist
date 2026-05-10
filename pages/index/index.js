@@ -32,6 +32,8 @@ Page({
     editMode: false,
     pinnedChecklists: [],
     normalChecklists: [],
+    // safe area
+    statusBarHeight: 0,
     // drag state
     draggingIndex: -1,
     dragSection: '',
@@ -39,6 +41,9 @@ Page({
   },
 
   async onLoad() {
+    const systemInfo = wx.getSystemInfoSync();
+    this.setData({ statusBarHeight: systemInfo.statusBarHeight });
+
     const isLoggedIn = await app.loginReady;
     if (!isLoggedIn) {
       // In devtools without real device, skip login and show empty state
@@ -214,8 +219,8 @@ Page({
   onDeleteChecklist(e) {
     const { id } = e.currentTarget.dataset;
     wx.showModal({
-      title: '确认删除',
-      content: '删除后无法恢复，确定要删除此清单吗？',
+      title: '删除清单',
+      content: '删除这份清单？删除后无法恢复。',
       success: (res) => {
         if (res.confirm) {
           this._deleteChecklist(id);
@@ -282,8 +287,7 @@ Page({
 
   _saveChecklists(checklists) {
     wx.setStorageSync('checklists', checklists);
-    this.setData({ checklists });
-    this._filterChecklists(this.data.searchKeyword);
+    this._loadChecklists();
   },
 
   _filterChecklists(keyword) {
@@ -343,7 +347,7 @@ Page({
       return;
     }
     if (name.length > 20) {
-      wx.showToast({ title: '分类名称不能超过20个字符', icon: 'none' });
+      wx.showToast({ title: '名称不能超过20字', icon: 'none' });
       return;
     }
     const { generateUUID } = require('../../utils/uuid');
@@ -358,7 +362,7 @@ Page({
       showCategoryCreateModal: false,
       newCategoryName: '',
     });
-    wx.showToast({ title: '分类已创建', icon: 'success' });
+    wx.showToast({ title: '已创建', icon: 'success' });
   },
 
   onCancelCreateCategory() {
@@ -428,7 +432,7 @@ Page({
       .map(c => c.name);
 
     if (options.length === 0) {
-      wx.showToast({ title: '没有其他分类可移动', icon: 'none' });
+      wx.showToast({ title: '没有其他分类', icon: 'none' });
       return;
     }
 
@@ -464,19 +468,19 @@ Page({
     const checklist = checklists.find(c => c.id === id);
     if (!checklist) return;
     const csvContent = exportChecklistToCSV(checklist);
-    const fileName = checklist.title + '.csv';
+    const fileName = checklist.title.replace(/[/\\:*?"<>|]/g, '_').replace(/\.\./g, '_') + '.csv';
     const fs = wx.getFileSystemManager();
     const tempPath = wx.env.USER_DATA_PATH + '/' + fileName;
     fs.writeFileSync(tempPath, csvContent, 'utf8');
     wx.saveFileToDisk({
       filePath: tempPath,
       success: () => {
-        wx.showToast({ title: '导出成功', icon: 'success' });
-        try { fs.unlinkSync(tempPath); } catch(e) {}
+        wx.showToast({ title: '已保存到手机。', icon: 'success' });
+        try { fs.unlinkSync(tempPath); } catch(e) { console.warn('Failed to cleanup temp file:', tempPath, e); }
       },
       fail: () => {
-        wx.showToast({ title: '导出失败', icon: 'none' });
-        try { fs.unlinkSync(tempPath); } catch(e) {}
+        wx.showToast({ title: '保存失败', icon: 'none' });
+        try { fs.unlinkSync(tempPath); } catch(e) { console.warn('Failed to cleanup temp file:', tempPath, e); }
       }
     });
   },

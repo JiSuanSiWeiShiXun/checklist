@@ -6,12 +6,15 @@ Page({
     checklist: null,
     newItemTitle: '',
     allComplete: false,
+    statusBarHeight: 0,
     showEditDialog: false,
     editTitle: '',
     editDescription: '',
   },
 
   onLoad(options) {
+    const systemInfo = wx.getSystemInfoSync();
+    this.setData({ statusBarHeight: systemInfo.statusBarHeight });
     const { id } = options;
     const checklists = wx.getStorageSync('checklists') || [];
     const checklist = checklists.find((c) => c.id === id);
@@ -260,19 +263,19 @@ Page({
     const { checklist } = this.data;
     if (!checklist) return;
     const csvContent = exportChecklistToCSV(checklist);
-    const fileName = checklist.title + '.csv';
+    const fileName = checklist.title.replace(/[/\\:*?"<>|]/g, '_').replace(/\.\./g, '_') + '.csv';
     const fs = wx.getFileSystemManager();
     const tempPath = wx.env.USER_DATA_PATH + '/' + fileName;
     fs.writeFileSync(tempPath, csvContent, 'utf8');
     wx.saveFileToDisk({
       filePath: tempPath,
       success: () => {
-        wx.showToast({ title: '导出成功', icon: 'success' });
-        try { fs.unlinkSync(tempPath); } catch(e) {}
+        wx.showToast({ title: '已保存到手机。', icon: 'success' });
+        try { fs.unlinkSync(tempPath); } catch(e) { console.warn('Failed to cleanup temp file:', tempPath, e); }
       },
       fail: () => {
-        wx.showToast({ title: '导出失败', icon: 'none' });
-        try { fs.unlinkSync(tempPath); } catch(e) {}
+        wx.showToast({ title: '保存失败', icon: 'none' });
+        try { fs.unlinkSync(tempPath); } catch(e) { console.warn('Failed to cleanup temp file:', tempPath, e); }
       }
     });
   },

@@ -18,6 +18,7 @@
   </view>
 
   <view wx:if="{{categories.length === 0}}" class="empty-state">
-    <text class="empty-text">暂无分类</text>
+    <image src="/static/icons/tag.svg" class="empty-icon-svg" />
+    <text class="empty-text">还没有分类。</text>
   </view>
 </view>

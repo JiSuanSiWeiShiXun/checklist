@@ -36,11 +36,11 @@ Page({
     try {
       wx.setStorageSync('userInfo', userInfo);
     } catch (e) {
-      wx.showToast({ title: '存储失败', icon: 'none' });
+      wx.showToast({ title: '保存失败', icon: 'none' });
       return;
     }
 
-    wx.showToast({ title: '登录成功', icon: 'success' });
+    wx.showToast({ title: '已登录', icon: 'success' });
     wx.switchTab({ url: '/pages/index/index' });
   },
 });

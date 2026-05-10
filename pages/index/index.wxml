@@ -69,7 +69,7 @@
       <text>{{item.name}}</text>
     </view>
     <view class="tab-add" bindtap="onCreateCategory">
-      <text>+</text>
+      <image src="/static/icons/plus.svg" class="tab-plus-svg" />
     </view>
     <view class="tab-manage" bindtap="onManageCategories">
       <text>管理</text>
@@ -253,7 +253,8 @@
       </view>
     </scroll-view>
     <view class="search-empty" wx:elif="{{searchKeyword.length > 0}}">
-      <text>未找到匹配的清单</text>
+      <image src="/static/icons/search.svg" class="search-empty-icon" />
+      <text>没找到。换个词试试。</text>
     </view>
   </view>
 </view>
