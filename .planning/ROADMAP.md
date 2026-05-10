@@ -16,7 +16,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 2: Core Checklist** - Create, edit, nested items, check off
 - [x] **Phase 3: Organization** - Categories, search, sort, pin (completed 2026-05-07)
 - [x] **Phase 4: Data Portability** - CSV export/import for backup (completed 2026-05-07)
-- [ ] **Phase 5: 纸与像素 UI Redesign** - Replace TDesign/web style with Qingdan Design System
+- [x] **Phase 5: 纸与像素 UI Redesign** — Replace TDesign/web style with Qingdan Design System
 
 ## Phase Details
 
@@ -104,8 +104,8 @@ Plans:
 - [x] 05-01: Global design tokens, font stack, color system, app.json config, SVG icon assets
 - [x] 05-02: Home page — cream background, terracotta FAB, pill category chips, SVG card icons, section headers
 - [x] 05-03: Detail page — MPHeader nav, custom checkbox, group cards, progress hairline, pill input
-- [ ] 05-04: Login page + Mine page — brand mark, avatar letter fallback, settings rows, danger button
-- [ ] 05-05: Microcopy audit — replace all wxml/toast/empty-state copy with Qīngdān voice, remove emoji from chrome
+ - [x] 05-04: Login page + Mine page — brand mark, avatar letter fallback, settings rows, danger button
+- [x] 05-05: Microcopy audit — replace all wxml/toast/empty-state copy with Qīngdān voice, remove emoji from chrome
 
 ## Progress
 
@@ -118,4 +118,4 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5
 | 2. Core Checklist | 3/3 | Complete | 2026-05-05 |
 | 3. Organization | 3/3 | Complete    | 2026-05-07 |
 | 4. Data Portability | 2/2 | Complete | 2026-05-07 |
-| 5. 纸与像素 UI Redesign | 3/5 | In Progress|  |
+| 5. 纸与像素 UI Redesign | 5/5 | Complete    | 2026-05-11 |

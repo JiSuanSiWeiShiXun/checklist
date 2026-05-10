@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: 纸与像素 — Qingdan Design System 替换
-status: Defining requirements
-stopped_at: Completed 05-ui-redesign-05-02-PLAN.md — home page redesign with Qingdan Design System
-last_updated: "2026-05-10T18:05:18.927Z"
+status: Complete
+stopped_at: Completed 05-ui-redesign-05-05-PLAN.md — microcopy audit, emoji sweep, TDesign removal
+last_updated: "2026-05-11T00:00:00.000Z"
 last_activity: 2026-05-09 — Milestone v1.2 started
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 15
-  completed_plans: 11
-  percent: 73
+  completed_plans: 12
+  percent: 80
 ---
 
 # Project State
@@ -38,7 +38,7 @@ Last activity: 2026-05-09 — Milestone v1.2 started
 | 2 | Core Checklist | 3/3 | Complete | 2026-05-05 |
 | 3 | Organization | 3/3 | Complete | 2026-05-07 |
 | 4 | Data Portability | 2/2 | Complete | 2026-05-07 |
-| 5 | UI Redesign | 1/5 | In Progress | — |
+| 5 | UI Redesign | 5/5 | Complete | 2026-05-11 |
 
 ## Accumulated Context
 
@@ -68,6 +68,7 @@ Last activity: 2026-05-09 — Milestone v1.2 started
 - [Phase 04-data-portability]: Mine page import button placed above settings cells for visibility
 - [Phase 05-ui-redesign]: Global design tokens injected into app.wxss (05-01) — all pages use var(--paper) background, var(--ink) text, var(--accent) CTAs
 - [Phase 05-ui-redesign]: Home page index.wxss fully converted to design tokens; index.wxml emoji replaced with Lucide SVG icons (05-02)
+- [Phase 05-ui-redesign]: All toast/modal messages use Qīngdān voice; emoji swept from chrome; TDesign npm dependency removed (05-05)
 
 ### Pending Todos
 
@@ -79,6 +80,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-05-10T18:05:18.922Z
-Stopped at: Completed 05-ui-redesign-05-02-PLAN.md — home page redesign with Qingdan Design System
+Last session: 2026-05-11T00:00:00.000Z
+Stopped at: Completed 05-ui-redesign-05-05-PLAN.md — microcopy audit, emoji sweep, TDesign removal
 Resume file: None

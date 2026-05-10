@@ -88,8 +88,8 @@ date: 2026-04-23
 ## ICONS — Lucide 图标系统
 - [x] **ICON-01**: 复制全部 25 个 Lucide SVG 图标到 `static/icons/` 目录
 - [x] **ICON-02**: 首页 emoji（🔍、📌、≡、+）替换为 Lucide SVG 图标
-- [ ] **ICON-03**: 详情页 emoji（返回箭头、编辑/导出文字旁的装饰、✓）替换为 Lucide SVG 图标
-- [ ] **ICON-04**: 空状态 emoji 替换为 SVG 图标（56px 居中）
+- [x] **ICON-03**: 详情页 emoji（返回箭头、编辑/导出文字旁的装饰、✓）替换为 Lucide SVG 图标
+- [x] **ICON-04**: 空状态 emoji 替换为 SVG 图标（56px 居中）
 - [ ] **ICON-05**: 登录页、我的页 emoji 替换为 Lucide SVG 图标
 
 ## HOME-PAGE — 首页视觉重设计
@@ -102,14 +102,14 @@ date: 2026-04-23
 - [ ] **HOME-07**: 搜索栏改为药丸形状（pill search），paper-deep 背景
 
 ## DETAIL-PAGE — 详情页视觉重设计
-- [ ] **DETAIL-01**: MPHeader 风格导航栏（白色 + 滚动变奶油色半透明）
+- [x] **DETAIL-01**: MPHeader 风格导航栏（白色 + 滚动变奶油色半透明）
 - [ ] **DETAIL-02**: 标题区块：大标题 + 进度文字（赤陶色数字）+ 3px 发丝进度条
-- [ ] **DETAIL-03**: 自定义 Checkbox 组件：22x22px、6px 圆角、赤陶色 fill、inset shadow
+- [x] **DETAIL-03**: 自定义 Checkbox 组件：22x22px、6px 圆角、赤陶色 fill、inset shadow
 - [ ] **DETAIL-04**: 分组卡片：白色圆角卡片 + `--hairline` 边框，group header 用 `--surface-alt`
 - [ ] **DETAIL-05**: 嵌套子组：缩进 + 上分隔线 + 折叠箭头
 - [ ] **DETAIL-06**: 已勾选项目：`--done #7A8B6E` 删除线
-- [ ] **DETAIL-07**: 底部输入栏重构：搜索式 pill input，赤陶色 FAB 添加按钮
-- [ ] **DETAIL-08**: Modal/对话框改为设计系统风格（12px 圆角按钮、`--paper` 背景 input）
+- [x] **DETAIL-07**: 底部输入栏重构：搜索式 pill input，赤陶色 FAB 添加按钮
+- [x] **DETAIL-08**: Modal/对话框改为设计系统风格（12px 圆角按钮、`--paper` 背景 input）
 
 ## LOGIN-PAGE — 登录页视觉重设计
 - [ ] **LOGIN-01**: 移除渐变，使用纯奶油色背景
@@ -125,11 +125,11 @@ date: 2026-04-23
 - [ ] **MINE-04**: 退出登录按钮：`--danger` 红色文字 + hairline 边框
 
 ## MICROCOPY — 微文案替换
-- [ ] **COPY-01**: 空状态文案：首页 "还没有清单。点右下角加一个。" / 搜索 "没找到。换个词试试。"
-- [ ] **COPY-02**: 删除确认："删除这份清单？删除后无法恢复。"
-- [ ] **COPY-03**: 全部完成文案："全部完成"（不使用感叹号）
-- [ ] **COPY-04**: toast 消息："已保存到手机"、"已添加到清单"
-- [ ] **COPY-05**: 移除所有 UI chrome 中的 emoji（保留用户输入的内容中的 emoji）
+- [x] **COPY-01**: 空状态文案：首页 "还没有清单。点右下角加一个。" / 搜索 "没找到。换个词试试。"
+- [x] **COPY-02**: 删除确认："删除这份清单？删除后无法恢复。"
+- [x] **COPY-03**: 全部完成文案："全部完成"（不使用感叹号）
+- [x] **COPY-04**: toast 消息："已保存到手机"、"已添加到清单"
+- [x] **COPY-05**: 移除所有 UI chrome 中的 emoji（保留用户输入的内容中的 emoji）
 
 ## Future Requirements（本里程碑不处理）
 
@@ -151,8 +151,8 @@ date: 2026-04-23
 | TOKEN-04 | Phase 5 | Complete |
 | ICON-01 | Phase 5 | Complete |
 | ICON-02 | Phase 5 | Complete |
-| ICON-03 | Phase 5 | Pending |
-| ICON-04 | Phase 5 | Pending |
+| ICON-03 | Phase 5 | Complete |
+| ICON-04 | Phase 5 | Complete |
 | ICON-05 | Phase 5 | Pending |
 | HOME-01 | Phase 5 | Pending |
 | HOME-02 | Phase 5 | Pending |
@@ -161,14 +161,14 @@ date: 2026-04-23
 | HOME-05 | Phase 5 | Pending |
 | HOME-06 | Phase 5 | Pending |
 | HOME-07 | Phase 5 | Pending |
-| DETAIL-01 | Phase 5 | Pending |
+| DETAIL-01 | Phase 5 | Complete |
 | DETAIL-02 | Phase 5 | Pending |
-| DETAIL-03 | Phase 5 | Pending |
+| DETAIL-03 | Phase 5 | Complete |
 | DETAIL-04 | Phase 5 | Pending |
 | DETAIL-05 | Phase 5 | Pending |
 | DETAIL-06 | Phase 5 | Pending |
-| DETAIL-07 | Phase 5 | Pending |
-| DETAIL-08 | Phase 5 | Pending |
+| DETAIL-07 | Phase 5 | Complete |
+| DETAIL-08 | Phase 5 | Complete |
 | LOGIN-01 | Phase 5 | Pending |
 | LOGIN-02 | Phase 5 | Pending |
 | LOGIN-03 | Phase 5 | Pending |
