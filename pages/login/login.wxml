@@ -1,8 +1,10 @@
 <view class="login-container">
   <view class="branding">
-    <image class="app-logo" src="/static/default-avatar.png" mode="aspectFit" />
-    <text class="app-title">清单工具</text>
-    <text class="app-desc">管理你的分层清单，逐一确认不遗漏</text>
+    <view class="brand-mark">
+      <image src="/static/logo-mark.svg" class="brand-mark-img" />
+    </view>
+    <text class="app-title">清单</text>
+    <text class="app-desc">把要做的事，列清楚。</text>
   </view>
 
   <view class="form-section">
@@ -19,15 +21,8 @@
       value="{{nickName}}"
     />
 
-    <t-button
-      theme="primary"
-      size="large"
-      block
-      bind:tap="onLogin"
-      disabled="{{!canLogin}}"
-      class="login-btn"
-    >
-      完成
-    </t-button>
+    <button class="login-btn" bindtap="onLogin" disabled="{{!canLogin}}">
+      用微信登录
+    </button>
   </view>
 </view>
