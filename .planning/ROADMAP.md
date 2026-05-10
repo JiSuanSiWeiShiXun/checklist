@@ -101,9 +101,9 @@ Plans:
 **Plans**: 5 plans
 
 Plans:
-- [ ] 05-01: Global design tokens, font stack, color system, app.json config, SVG icon assets
-- [ ] 05-02: Home page — cream background, terracotta FAB, pill category chips, SVG card icons, section headers
-- [ ] 05-03: Detail page — MPHeader nav, custom checkbox, group cards, progress hairline, pill input
+- [x] 05-01: Global design tokens, font stack, color system, app.json config, SVG icon assets
+- [x] 05-02: Home page — cream background, terracotta FAB, pill category chips, SVG card icons, section headers
+- [x] 05-03: Detail page — MPHeader nav, custom checkbox, group cards, progress hairline, pill input
 - [ ] 05-04: Login page + Mine page — brand mark, avatar letter fallback, settings rows, danger button
 - [ ] 05-05: Microcopy audit — replace all wxml/toast/empty-state copy with Qīngdān voice, remove emoji from chrome
 
@@ -118,4 +118,4 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5
 | 2. Core Checklist | 3/3 | Complete | 2026-05-05 |
 | 3. Organization | 3/3 | Complete    | 2026-05-07 |
 | 4. Data Portability | 2/2 | Complete | 2026-05-07 |
-| 5. 纸与像素 UI Redesign | 1/5 | In Progress | 2026-05-11 |
+| 5. 纸与像素 UI Redesign | 3/5 | In Progress|  |

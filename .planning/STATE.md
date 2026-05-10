@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: 纸与像素 — Qingdan Design System 替换
 status: Defining requirements
-stopped_at: Milestone v1.2 纸与像素 — Qingdan Design System 替换 started
-last_updated: "2026-05-10T17:57:03.082Z"
+stopped_at: Completed 05-ui-redesign-05-02-PLAN.md — home page redesign with Qingdan Design System
+last_updated: "2026-05-10T18:05:18.927Z"
 last_activity: 2026-05-09 — Milestone v1.2 started
 progress:
   total_phases: 5
@@ -38,6 +38,7 @@ Last activity: 2026-05-09 — Milestone v1.2 started
 | 2 | Core Checklist | 3/3 | Complete | 2026-05-05 |
 | 3 | Organization | 3/3 | Complete | 2026-05-07 |
 | 4 | Data Portability | 2/2 | Complete | 2026-05-07 |
+| 5 | UI Redesign | 1/5 | In Progress | — |
 
 ## Accumulated Context
 
@@ -65,6 +66,8 @@ Last activity: 2026-05-09 — Milestone v1.2 started
 - [Phase 04-data-portability]: Export accessible from both detail page and homepage long-press menu
 - [Phase 04-data-portability]: CSV import utility inlined generateUUID for self-containment (mine page uses separate import from utils/uuid.js)
 - [Phase 04-data-portability]: Mine page import button placed above settings cells for visibility
+- [Phase 05-ui-redesign]: Global design tokens injected into app.wxss (05-01) — all pages use var(--paper) background, var(--ink) text, var(--accent) CTAs
+- [Phase 05-ui-redesign]: Home page index.wxss fully converted to design tokens; index.wxml emoji replaced with Lucide SVG icons (05-02)
 
 ### Pending Todos
 
@@ -76,6 +79,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-05-09T17:00:00.000Z
-Stopped at: Milestone v1.2 纸与像素 — Qingdan Design System 替换 started
+Last session: 2026-05-10T18:05:18.922Z
+Stopped at: Completed 05-ui-redesign-05-02-PLAN.md — home page redesign with Qingdan Design System
 Resume file: None
