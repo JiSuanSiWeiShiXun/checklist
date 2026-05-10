@@ -45,7 +45,7 @@
   </wxs>
 
   <!-- Header -->
-  <view class="header">
+  <view class="header" style="padding-top: {{statusBarHeight + 20}}px">
     <view class="user-info" wx:if="{{userInfo}}">
       <image class="avatar-circle" src="{{userInfo.avatarUrl || '/static/default-avatar.png'}}" mode="aspectFill" />
       <text class="user-greeting">你好，{{userInfo.nickName}}</text>
@@ -57,7 +57,7 @@
           <text>{{editMode ? '完成' : '编辑'}}</text>
         </view>
         <view class="action-icon" bindtap="onSearchIconTap">
-          <text>🔍</text>
+          <image src="/static/icons/search.svg" class="search-icon-svg" />
         </view>
       </view>
     </view>
@@ -80,9 +80,8 @@
   <view class="checklist-area">
     <!-- Empty state -->
     <view wx:if="{{filteredChecklists.length === 0}}" class="empty-state">
-      <view class="empty-icon"></view>
-      <text class="empty-text">还没有清单</text>
-      <text class="empty-hint">点击右下角按钮，创建第一个清单</text>
+      <image src="/static/icons/file-text.svg" class="empty-icon-svg" />
+      <text class="empty-text">还没有清单。点右下角加一个。</text>
     </view>
 
     <!-- Pinned section -->
@@ -93,11 +92,11 @@
       <view wx:for="{{pinnedChecklists}}" wx:key="id" class="checklist-card pinned" bindlongpress="onCardLongPress" bindtap="onChecklistTap" data-id="{{item.id}}" data-pinned="{{true}}">
         <view class="card-row">
           <view class="drag-handle" wx:if="{{editMode}}" bindtouchstart="{{dragModule.onTouchStart}}" bindtouchmove="{{dragModule.onTouchMove}}" bindtouchend="{{dragModule.onTouchEnd}}" data-index="{{index}}" data-section="pinned" data-id="{{item.id}}">
-            <text class="drag-icon">≡</text>
+            <image src="/static/icons/grip-vertical.svg" class="drag-icon-svg" />
           </view>
           <view class="card-left">
             <view class="card-title-row">
-              <text class="pin-icon" wx:if="{{item.pinned}}">📌</text>
+              <image src="/static/icons/pin.svg" class="icon-pin" wx:if="{{item.pinned}}" />
               <text class="card-title">{{item.title}}</text>
               <text class="card-category-tag">{{item._categoryName}}</text>
             </view>
@@ -118,11 +117,11 @@
       <view wx:for="{{normalChecklists}}" wx:key="id" class="checklist-card" bindlongpress="onCardLongPress" bindtap="onChecklistTap" data-id="{{item.id}}" data-pinned="{{false}}">
         <view class="card-row">
           <view class="drag-handle" wx:if="{{editMode}}" bindtouchstart="{{dragModule.onTouchStart}}" bindtouchmove="{{dragModule.onTouchMove}}" bindtouchend="{{dragModule.onTouchEnd}}" data-index="{{index}}" data-section="normal" data-id="{{item.id}}">
-            <text class="drag-icon">≡</text>
+            <image src="/static/icons/grip-vertical.svg" class="drag-icon-svg" />
           </view>
           <view class="card-left">
             <view class="card-title-row">
-              <text class="pin-icon" wx:if="{{item.pinned}}">📌</text>
+              <image src="/static/icons/pin.svg" class="icon-pin" wx:if="{{item.pinned}}" />
               <text class="card-title">{{item.title}}</text>
               <text class="card-category-tag">{{item._categoryName}}</text>
             </view>
@@ -138,7 +137,7 @@
 
   <!-- FAB -->
   <view class="fab" bind:tap="onCreateChecklist">
-    <text class="fab-icon">+</text>
+    <image src="/static/icons/plus.svg" class="fab-icon-svg" />
   </view>
 
   <!-- Create dialog overlay -->
@@ -222,7 +221,7 @@
 
   <!-- Search overlay -->
   <view class="search-overlay" wx:if="{{isSearchOpen}}" catch:touchmove="stopPropagation">
-    <view class="search-input-bar">
+    <view class="search-input-bar" style="padding-top: {{statusBarHeight + 16}}px">
       <input class="search-input" placeholder="搜索清单标题或内容" value="{{searchKeyword}}" bindinput="onSearchInput" focus="{{searchInputFocus}}" bindconfirm="onSearchConfirm" />
       <view class="search-cancel" bindtap="onSearchCancel">
         <text>取消</text>
@@ -242,7 +241,7 @@
           <view class="card-right">
             <view class="card-progress-ring" wx:if="{{item._total > 0}}">
               <circle cx="24" cy="24" r="20" fill="none" stroke="#e8e8e8" stroke-width="4"></circle>
-              <circle cx="24" cy="24" r="20" fill="none" stroke="#0052d9" stroke-width="4"
+              <circle cx="24" cy="24" r="20" fill="none" stroke="var(--accent)" stroke-width="4"
                 stroke-dasharray="{{2 * 3.14159 * 20}}"
                 stroke-dashoffset="{{2 * 3.14159 * 20 * (1 - item._percent / 100)}}"
                 stroke-linecap="round" transform="rotate(-90 24 24)">
