@@ -10,12 +10,12 @@
     "navigationBarTitleText": "清单",
     "navigationBarBackgroundColor": "#ffffff",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#f5f5f5",
+    "backgroundColor": "#F8F4EC",
     "backgroundTextStyle": "light"
   },
   "tabBar": {
-    "color": "#999999",
-    "selectedColor": "#0052d9",
+    "color": "#9A9088",
+    "selectedColor": "#D6492A",
     "backgroundColor": "#ffffff",
     "borderStyle": "white",
     "list": [
