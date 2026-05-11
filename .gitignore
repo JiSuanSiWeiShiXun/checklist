@@ -1,6 +1,7 @@
 miniprogram_npm/
 node_modules/
 .DS_Store
+*.zip
 
 # Local configuration and credentials (never publish)
 /.claude.json

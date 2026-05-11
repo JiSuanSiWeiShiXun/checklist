@@ -58,7 +58,7 @@ function exportChecklistToCSV(checklist) {
  * Parse a CSV field respecting quoted fields (CSV escaping reversal).
  */
 function parseCSVField(raw) {
-  var str = raw.trim();
+  var str = raw;
   if (str.length >= 2 && str[0] === '"' && str[str.length - 1] === '"') {
     str = str.slice(1, -1).replace(/""/g, '"');
   }
