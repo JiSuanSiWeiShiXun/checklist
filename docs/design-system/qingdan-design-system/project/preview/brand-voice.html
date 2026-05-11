@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--paper);
+    padding: 24px 28px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 32px;
+  }
+  .label {
+    font-family: var(--font-latin);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--ink-3);
+    grid-column: 1 / -1;
+  }
+  .pair {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .tag {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+  }
+  .yes { color: var(--done); }
+  .no { color: var(--danger); }
+  .text {
+    font-family: var(--font-cn);
+    font-size: 15px;
+    line-height: 1.5;
+    color: var(--ink);
+  }
+  .strike { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-4); }
+</style>
+</head>
+<body>
+  <div class="label">VOICE — INFORMAL "你", NO EXCLAMATIONS, NO EMOJI</div>
+
+  <div class="pair">
+    <div class="tag yes">YES · 空状态</div>
+    <div class="text">还没有清单。点右下角加一个。</div>
+  </div>
+  <div class="pair">
+    <div class="tag no">NO</div>
+    <div class="text strike">让我们一起开始你的清单之旅！🚀</div>
+  </div>
+
+  <div class="pair">
+    <div class="tag yes">YES · 删除确认</div>
+    <div class="text">删除这份清单？删除后无法恢复。</div>
+  </div>
+  <div class="pair">
+    <div class="tag no">NO</div>
+    <div class="text strike">您确定要永久删除此清单吗？</div>
+  </div>
+
+  <div class="pair">
+    <div class="tag yes">YES · 导出成功</div>
+    <div class="text">已保存到手机。</div>
+  </div>
+  <div class="pair">
+    <div class="tag no">NO</div>
+    <div class="text strike">🎉 导出成功！文件已保存！</div>
+  </div>
+</body>
+</html>

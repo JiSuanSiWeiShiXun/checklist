@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--paper);
+    padding: 32px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 32px;
+  }
+  .panel { display: flex; flex-direction: column; gap: 6px; }
+  .label {
+    font-family: var(--font-latin);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--ink-3);
+    margin-bottom: 6px;
+  }
+  .specimen { color: var(--ink); }
+  .cn-sample { font-family: var(--font-cn); font-size: 18px; font-weight: 500; line-height: 1.55; }
+  .latin-sample { font-family: var(--font-latin); font-size: 18px; font-weight: 500; line-height: 1.4; }
+  .meta { font-family: var(--font-latin); font-size: 11px; color: var(--ink-3); margin-top: 4px; }
+  .glyph-row { display: flex; gap: 16px; align-items: baseline; margin-top: 4px; }
+  .glyph { font-size: 36px; line-height: 1; }
+  .glyph-cn { font-family: var(--font-cn); font-weight: 600; }
+  .glyph-latin { font-family: var(--font-latin); font-weight: 600; }
+</style>
+</head>
+<body>
+  <div class="panel">
+    <div class="label">CN — NOTO SANS SC / PINGFANG SC</div>
+    <div class="glyph-row">
+      <span class="glyph glyph-cn">清</span>
+      <span class="glyph glyph-cn" style="font-weight:400">单</span>
+      <span class="glyph glyph-cn" style="font-weight:300">买</span>
+      <span class="glyph glyph-cn" style="font-weight:700">菜</span>
+    </div>
+    <div class="cn-sample specimen">完成、置顶、删除、移动、导出</div>
+    <div class="meta">300 · 400 · 500 · 600 · 700</div>
+  </div>
+  <div class="panel">
+    <div class="label">LATIN — INTER</div>
+    <div class="glyph-row">
+      <span class="glyph glyph-latin">Aa</span>
+      <span class="glyph glyph-latin" style="font-weight:400">Rg</span>
+      <span class="glyph glyph-latin" style="font-weight:500">42</span>
+      <span class="glyph glyph-latin" style="font-weight:700">CSV</span>
+    </div>
+    <div class="latin-sample specimen">Save to disk · 10 MB · v1</div>
+    <div class="meta">400 · 500 · 600 · 700</div>
+  </div>
+</body>
+</html>

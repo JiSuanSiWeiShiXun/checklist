@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+<head>
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--paper);
+    padding: 28px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .row { display: flex; gap: 12px; }
+  .swatch {
+    flex: 1;
+    height: 96px;
+    border-radius: var(--radius-3);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    box-shadow: var(--shadow-1);
+  }
+  .name { font-family: var(--font-latin); font-size: 12px; font-weight: 600; }
+  .hex { font-family: var(--font-mono); font-size: 11px; opacity: 0.7; margin-top: 2px; }
+  .label {
+    font-family: var(--font-latin);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--ink-3);
+  }
+</style>
+</head>
+<body>
+  <div class="label">SURFACES — WARM PAPER, NEVER PURE GREY</div>
+  <div class="row">
+    <div class="swatch" style="background:#F8F4EC;color:var(--ink)"><div class="name">paper</div><div class="hex">#F8F4EC</div></div>
+    <div class="swatch" style="background:#F0EADC;color:var(--ink)"><div class="name">paper-deep</div><div class="hex">#F0EADC</div></div>
+    <div class="swatch" style="background:#FFFFFF;color:var(--ink);border:1px solid var(--hairline)"><div class="name">surface</div><div class="hex">#FFFFFF</div></div>
+    <div class="swatch" style="background:#FAF7F1;color:var(--ink)"><div class="name">surface-alt</div><div class="hex">#FAF7F1</div></div>
+  </div>
+</body>
+</html>

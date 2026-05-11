@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--paper);
+    padding: 28px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .label {
+    font-family: var(--font-latin);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--ink-3);
+  }
+  .row { display: flex; gap: 12px; }
+  .pair {
+    flex: 1;
+    background: var(--surface);
+    border-radius: var(--radius-3);
+    border: 1px solid var(--hairline);
+    overflow: hidden;
+    display: flex;
+    height: 88px;
+  }
+  .solid {
+    width: 56px;
+    flex-shrink: 0;
+  }
+  .info {
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+  }
+  .role { font-family: var(--font-cn); font-size: 14px; font-weight: 500; }
+  .name { font-family: var(--font-latin); font-size: 11px; font-weight: 600; color: var(--ink-2); }
+  .hex { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); }
+</style>
+</head>
+<body>
+  <div class="label">SEMANTIC — STATUS, FEEDBACK, PLATFORM</div>
+  <div class="row">
+    <div class="pair">
+      <div class="solid" style="background:#7A8B6E"></div>
+      <div class="info"><div class="role">已完成</div><div class="name">done · #7A8B6E</div><div class="hex">soft #EBEEDE</div></div>
+    </div>
+    <div class="pair">
+      <div class="solid" style="background:#C2862C"></div>
+      <div class="info"><div class="role">注意</div><div class="name">warn · #C2862C</div><div class="hex">soft #FBF1DC</div></div>
+    </div>
+    <div class="pair">
+      <div class="solid" style="background:#C0392B"></div>
+      <div class="info"><div class="role">删除</div><div class="name">danger · #C0392B</div><div class="hex">soft #FBE3DF</div></div>
+    </div>
+  </div>
+  <div class="row">
+    <div class="pair">
+      <div class="solid" style="background:#3A6EA5"></div>
+      <div class="info"><div class="role">链接</div><div class="name">info · #3A6EA5</div><div class="hex">soft #E1ECF7</div></div>
+    </div>
+    <div class="pair">
+      <div class="solid" style="background:#07C160"></div>
+      <div class="info"><div class="role">微信登录</div><div class="name">wechat · #07C160</div><div class="hex">platform only</div></div>
+    </div>
+    <div class="pair">
+      <div class="solid" style="background:#D6492A"></div>
+      <div class="info"><div class="role">操作</div><div class="name">accent · #D6492A</div><div class="hex">primary cta</div></div>
+    </div>
+  </div>
+</body>
+</html>
