@@ -191,6 +191,7 @@ page {
   background: var(--surface);
   border-radius: 24rpx;
   overflow: hidden;
+  box-shadow: 0 20rpx 60rpx rgba(0, 0, 0, 0.15), 0 0 0 1rpx rgba(0, 0, 0, 0.05);
 }
 
 .modal-header {
