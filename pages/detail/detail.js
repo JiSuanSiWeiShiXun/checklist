@@ -289,6 +289,56 @@ Page({
     });
   },
 
+  // Mark all items as complete
+  onCheckAll() {
+    const { checklist } = this.data;
+    if (!checklist || !checklist.items || checklist.items.length === 0) {
+      wx.showToast({ title: '没有可操作的项目', icon: 'none' });
+      return;
+    }
+    const checkAll = (nodes) => {
+      return nodes.map(node => {
+        const updated = { ...node };
+        if (node.children && node.children.length > 0) {
+          updated.children = checkAll(node.children);
+        }
+        updated.checked = true;
+        updated.indeterminate = false;
+        return updated;
+      });
+    };
+    checklist.items = checkAll(checklist.items);
+    checklist.updatedAt = Date.now();
+    this._saveChecklist(checklist);
+    this._updateAllComplete(checklist.items);
+    wx.showToast({ title: '已全部勾选', icon: 'success' });
+  },
+
+  // Reset all items to incomplete
+  onResetAll() {
+    const { checklist } = this.data;
+    if (!checklist || !checklist.items || checklist.items.length === 0) {
+      wx.showToast({ title: '没有可操作的项目', icon: 'none' });
+      return;
+    }
+    const resetAll = (nodes) => {
+      return nodes.map(node => {
+        const updated = { ...node };
+        if (node.children && node.children.length > 0) {
+          updated.children = resetAll(node.children);
+        }
+        updated.checked = false;
+        updated.indeterminate = false;
+        return updated;
+      });
+    };
+    checklist.items = resetAll(checklist.items);
+    checklist.updatedAt = Date.now();
+    this._saveChecklist(checklist);
+    this._updateAllComplete(checklist.items);
+    wx.showToast({ title: '已全部重置', icon: 'success' });
+  },
+
   onCloseEditDialog() {
     this.setData({ showEditDialog: false });
   },

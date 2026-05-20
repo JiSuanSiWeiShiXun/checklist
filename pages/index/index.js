@@ -38,6 +38,9 @@ Page({
     draggingIndex: -1,
     dragSection: '',
     dragSourceId: '',
+    // visibility toggle
+    showCompletedChecklists: true,
+    completedCount: 0,
   },
 
   async onLoad() {
@@ -49,9 +52,8 @@ Page({
     const isLoggedIn = userInfo && userInfo.nickName && userInfo.nickName.trim() !== '';
 
     if (!isLoggedIn) {
-      // In devtools without real device, skip login and show empty state
-      wx.setStorageSync('userInfo', { avatarUrl: '', nickName: '开发者' });
-      this.setData({ userInfo: { avatarUrl: '', nickName: '开发者' } });
+      // Not logged in: show guest state
+      this.setData({ userInfo: null });
       return;
     }
 
@@ -68,6 +70,14 @@ Page({
     if (isLoggedIn) {
       app.globalData.userInfo = userInfo;
       this.setData({ userInfo });
+    } else {
+      this.setData({ userInfo: null });
+    }
+
+    // Load toggle preference from storage
+    const showCompleted = wx.getStorageSync('showCompletedChecklists');
+    if (showCompleted !== undefined && showCompleted !== '') {
+      this.setData({ showCompletedChecklists: showCompleted });
     }
 
     this._ensureDefaultCategory();
@@ -174,6 +184,13 @@ Page({
     // prevent dialog from closing when tapping content
   },
 
+  onToggleShowCompleted() {
+    const newVal = !this.data.showCompletedChecklists;
+    this.setData({ showCompletedChecklists: newVal });
+    wx.setStorageSync('showCompletedChecklists', newVal);
+    this._loadChecklists();
+  },
+
   onEditChecklist(e) {
     const { id } = e.currentTarget.dataset;
     const checklist = this.data.checklists.find((c) => c.id === id);
@@ -268,19 +285,29 @@ Page({
         pinned: c.pinned || false,
       };
     });
-    // Filter by active category
+
+    // Count completed checklists in active category
     const activeId = this.data.activeCategoryId;
     const allFiltered = enriched.filter(function (c) {
       return c.categoryId === activeId;
     });
+    const completedCount = allFiltered.filter(c => c._percent === 100 && c._total > 0).length;
+
+    // Filter by showCompletedChecklists toggle
+    let displayChecklists = allFiltered;
+    if (!this.data.showCompletedChecklists) {
+      displayChecklists = allFiltered.filter(c => c._percent !== 100 || c._total === 0);
+    }
+
     // Split into pinned and normal sections
-    const pinnedChecklists = allFiltered.filter(c => c.pinned);
-    const normalChecklists = allFiltered.filter(c => !c.pinned);
+    const pinnedChecklists = displayChecklists.filter(c => c.pinned);
+    const normalChecklists = displayChecklists.filter(c => !c.pinned);
     this.setData({
       checklists: enriched,
       pinnedChecklists,
       normalChecklists,
       filteredChecklists: allFiltered,
+      completedCount,
     });
   },
 

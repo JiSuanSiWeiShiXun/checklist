@@ -286,12 +286,35 @@ page {
 /* Section headers */
 .section-header {
   padding: 16rpx 4rpx 8rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .section-title {
   font-size: 26rpx;
   color: var(--ink-3);
   font-weight: var(--fw-medium);
+}
+
+.toggle-completed {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+}
+
+.toggle-text {
+  font-size: 22rpx;
+  color: var(--accent);
+  font-weight: var(--fw-medium);
+}
+
+.toggle-count {
+  font-size: 20rpx;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 2rpx 8rpx;
+  border-radius: var(--radius-pill);
 }
 
 /* FAB */

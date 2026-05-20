@@ -88,6 +88,10 @@
     <view class="pinned-section" wx:if="{{pinnedChecklists.length > 0}}">
       <view class="section-header">
         <text class="section-title">置顶</text>
+        <view class="toggle-completed" bindtap="onToggleShowCompleted">
+          <text class="toggle-text">{{showCompletedChecklists ? '隐藏已完成' : '显示全部'}}</text>
+          <text class="toggle-count" wx:if="{{completedCount > 0 && !showCompletedChecklists}}">{{completedCount}}</text>
+        </view>
       </view>
       <view wx:for="{{pinnedChecklists}}" wx:key="id" class="checklist-card pinned" bindlongpress="onCardLongPress" bindtap="onChecklistTap" data-id="{{item.id}}" data-pinned="{{true}}">
         <view class="card-row">
@@ -111,8 +115,12 @@
 
     <!-- Normal section -->
     <view class="normal-section">
-      <view class="section-header" wx:if="{{pinnedChecklists.length > 0}}">
+      <view class="section-header" wx:if="{{pinnedChecklists.length > 0 || (showCompletedChecklists && pinnedChecklists.length === 0 && normalChecklists.length > 0 && completedCount > 0)}}">
         <text class="section-title">全部清单</text>
+        <view class="toggle-completed" bindtap="onToggleShowCompleted">
+          <text class="toggle-text">{{showCompletedChecklists ? '隐藏已完成' : '显示全部'}}</text>
+          <text class="toggle-count" wx:if="{{completedCount > 0 && !showCompletedChecklists}}">{{completedCount}}</text>
+        </view>
       </view>
       <view wx:for="{{normalChecklists}}" wx:key="id" class="checklist-card" bindlongpress="onCardLongPress" bindtap="onChecklistTap" data-id="{{item.id}}" data-pinned="{{false}}">
         <view class="card-row">

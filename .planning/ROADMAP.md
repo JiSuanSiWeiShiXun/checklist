@@ -18,6 +18,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 4: Data Portability** - CSV export/import for backup (completed 2026-05-07)
 - [x] **Phase 5: 纸与像素 UI Redesign** — Replace TDesign/web style with Qingdan Design System
 - [ ] **Phase 5.1: iOS CSV Export Fix** — Fix CSV export on iOS using openDocument as fallback (INSERTED)
+- [ ] **Phase 6: Checklist Visibility + Bulk Actions** — Show/hide completed checklists, check-all and reset actions (INSERTED)
 
 ## Phase Details
 
@@ -84,6 +85,22 @@ Plans:
 - [x] 04-01: Implement CSV export with hierarchical structure encoding and wx.saveFileToDisk
 - [x] 04-02: Implement CSV import parser that reconstructs checklist with nested items
 
+### Phase 6: Checklist Visibility + Bulk Actions (INSERTED)
+**Goal**: Add toggle to show/hide completed checklists and bulk actions to check-all and reset-all checklists
+**Depends on**: Phase 3
+**Requirements**: FR-009, FR-010
+**Success Criteria** (what must be TRUE):
+  1. Home page has a show/hide completed toggle placed alongside section headers (pinned/normal groups)
+  2. Toggle state persists across sessions (via wx.setStorage)
+  3. Detail page has "全部勾选" button to mark all items complete
+  4. Detail page has "重置" button to reset all items to incomplete
+  5. Search continues to find all checklists regardless of toggle state
+**Mode**: mvp
+**Plans**: 1 plan
+
+Plans:
+- [x] 06-01: Implement toggle, bulk actions, and persistence
+
 ### Phase 5.1: iOS CSV Export Fix (INSERTED)
 **Goal**: Fix CSV export functionality on iOS devices where wx.saveFileToDisk is not supported
 **Depends on**: Phase 4
@@ -133,5 +150,6 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5
 | 2. Core Checklist | 3/3 | Complete | 2026-05-05 |
 | 3. Organization | 3/3 | Complete    | 2026-05-07 |
 | 4. Data Portability | 2/2 | Complete | 2026-05-07 |
+| 6. Visibility + Bulk Actions | 1/1 | Complete | 2026-05-21 |
 | 5.1. iOS CSV Export Fix | 1/1 | Complete | 2026-05-21 |
 | 5. 纸与像素 UI Redesign | 5/5 | Complete    | 2026-05-11 |

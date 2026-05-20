@@ -9,6 +9,12 @@
       <view class="header-action" bindtap="onEditChecklist">
         <text class="action-text">编辑</text>
       </view>
+      <view class="header-action" bindtap="onCheckAll">
+        <text class="action-text">全选</text>
+      </view>
+      <view class="header-action" bindtap="onResetAll">
+        <text class="action-text">重置</text>
+      </view>
       <view class="export-btn" bindtap="onExportCSV">
         <text class="export-text">导出</text>
       </view>
