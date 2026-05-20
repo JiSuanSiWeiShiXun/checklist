@@ -81,6 +81,16 @@ Page({
     }
 
     this._ensureDefaultCategory();
+
+    // Ensure activeCategoryId is valid after categories are loaded
+    const categories = this.data.categories;
+    if (categories && categories.length > 0) {
+      const validIds = categories.map(c => c.id);
+      if (!validIds.includes(this.data.activeCategoryId)) {
+        this.setData({ activeCategoryId: 'default' });
+      }
+    }
+
     this._loadChecklists();
   },
 
