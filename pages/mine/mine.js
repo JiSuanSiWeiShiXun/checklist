@@ -9,20 +9,35 @@ Page({
   },
 
   async onLoad() {
-    const isLoggedIn = await app.loginReady;
+    // Check login status from storage directly (not just the startup promise)
+    const userInfo = wx.getStorageSync('userInfo');
+    const isLoggedIn = userInfo && userInfo.nickName && userInfo.nickName.trim() !== '';
+
     if (!isLoggedIn) {
       wx.redirectTo({ url: '/pages/login/login' });
       return;
     }
-    this.setData({ userInfo: app.globalData.userInfo });
+
+    // Update app global data to stay in sync
+    app.globalData.userInfo = userInfo;
+    this.setData({ userInfo });
     this.updateAvatarLetterColor();
   },
 
   onShow() {
-    if (app.globalData.userInfo) {
-      this.setData({ userInfo: app.globalData.userInfo });
-      this.updateAvatarLetterColor();
+    // Re-check login status from storage on every show
+    const userInfo = wx.getStorageSync('userInfo');
+    const isLoggedIn = userInfo && userInfo.nickName && userInfo.nickName.trim() !== '';
+
+    if (!isLoggedIn) {
+      wx.redirectTo({ url: '/pages/login/login' });
+      return;
     }
+
+    // Update app global data and page data
+    app.globalData.userInfo = userInfo;
+    this.setData({ userInfo });
+    this.updateAvatarLetterColor();
   },
 
   updateAvatarLetterColor() {
