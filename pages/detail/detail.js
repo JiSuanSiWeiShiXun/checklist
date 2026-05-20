@@ -312,17 +312,30 @@ Page({
     const platform = systemInfo.platform;
 
     if (platform === 'ios') {
-      // iOS: use openDocument as fallback
-      wx.openDocument({
+      // iOS: use shareFileMessage as fallback (openDocument doesn't support CSV)
+      wx.shareFileMessage({
         filePath: tempPath,
-        fileType: 'csv',
-        showMenu: true,
+        fileName: fileName,
         success: () => {
-          wx.showToast({ title: '已打开，可分享保存', icon: 'success' });
+          wx.showToast({ title: '请选择「存储到文件」', icon: 'success' });
         },
         fail: (err) => {
-          console.error('openDocument failed:', err);
-          wx.showToast({ title: '打开失败: ' + (err.errMsg || err.message || '未知'), icon: 'none', duration: 3000 });
+          console.error('shareFileMessage failed:', err);
+          // Fallback to clipboard
+          wx.showModal({
+            title: '导出 CSV',
+            content: '分享失败，是否复制到剪贴板？',
+            confirmText: '复制内容',
+            cancelText: '取消',
+            success: (res) => {
+              if (res.confirm) {
+                wx.setClipboardData({
+                  data: csvContent,
+                  success: () => wx.showToast({ title: '已复制到剪贴板', icon: 'success' })
+                });
+              }
+            }
+          });
           try { fs.unlinkSync(tempPath); } catch(e) { console.warn('Failed to cleanup temp file:', tempPath, e); }
         }
       });
