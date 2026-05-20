@@ -44,27 +44,32 @@ Page({
     const systemInfo = wx.getSystemInfoSync();
     this.setData({ statusBarHeight: systemInfo.statusBarHeight });
 
-    try {
-      const isLoggedIn = await app.loginReady;
-      if (!isLoggedIn) {
-        // In devtools without real device, skip login and show empty state
-        wx.setStorageSync('userInfo', { avatarUrl: '', nickName: '开发者' });
-        this.setData({ userInfo: { avatarUrl: '', nickName: '开发者' } });
-        return;
-      }
-      this.setData({ userInfo: app.globalData.userInfo });
-    } catch (e) {
-      console.error('Login check failed:', e);
-      // Fallback to dev mode
+    // Check login status from storage directly
+    const userInfo = wx.getStorageSync('userInfo');
+    const isLoggedIn = userInfo && userInfo.nickName && userInfo.nickName.trim() !== '';
+
+    if (!isLoggedIn) {
+      // In devtools without real device, skip login and show empty state
       wx.setStorageSync('userInfo', { avatarUrl: '', nickName: '开发者' });
       this.setData({ userInfo: { avatarUrl: '', nickName: '开发者' } });
+      return;
     }
+
+    // Update app global data and page data
+    app.globalData.userInfo = userInfo;
+    this.setData({ userInfo });
   },
 
   onShow() {
-    if (app.globalData.userInfo) {
-      this.setData({ userInfo: app.globalData.userInfo });
+    // Re-check login status from storage on every show
+    const userInfo = wx.getStorageSync('userInfo');
+    const isLoggedIn = userInfo && userInfo.nickName && userInfo.nickName.trim() !== '';
+
+    if (isLoggedIn) {
+      app.globalData.userInfo = userInfo;
+      this.setData({ userInfo });
     }
+
     this._ensureDefaultCategory();
     this._loadChecklists();
   },
