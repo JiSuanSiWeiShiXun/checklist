@@ -41,6 +41,8 @@ Page({
     // visibility toggle
     showCompletedChecklists: true,
     completedCount: 0,
+    pinnedCompletedCount: 0,
+    normalCompletedCount: 0,
   },
 
   async onLoad() {
@@ -312,12 +314,19 @@ Page({
     // Split into pinned and normal sections
     const pinnedChecklists = displayChecklists.filter(c => c.pinned);
     const normalChecklists = displayChecklists.filter(c => !c.pinned);
+
+    // Per-section completed counts (always from full set, not filtered)
+    const pinnedCompletedCount = allFiltered.filter(c => c.pinned && c._percent === 100 && c._total > 0).length;
+    const normalCompletedCount = allFiltered.filter(c => !c.pinned && c._percent === 100 && c._total > 0).length;
+
     this.setData({
       checklists: enriched,
       pinnedChecklists,
       normalChecklists,
       filteredChecklists: allFiltered,
       completedCount,
+      pinnedCompletedCount,
+      normalCompletedCount,
     });
   },
 

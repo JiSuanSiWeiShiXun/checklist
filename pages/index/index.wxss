@@ -317,6 +317,18 @@ page {
   border-radius: var(--radius-pill);
 }
 
+.all-completed-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40rpx 0;
+}
+
+.hint-text {
+  font-size: 24rpx;
+  color: var(--ink-3);
+}
+
 /* FAB */
 .fab {
   position: fixed;

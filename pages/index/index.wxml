@@ -85,7 +85,7 @@
     </view>
 
     <!-- Pinned section -->
-    <view class="pinned-section" wx:if="{{pinnedChecklists.length > 0}}">
+    <view class="pinned-section" wx:if="{{pinnedChecklists.length > 0 || (completedCount > 0 && !showCompletedChecklists && pinnedCompletedCount > 0)}}">
       <view class="section-header">
         <text class="section-title">置顶</text>
         <view class="toggle-completed" bindtap="onToggleShowCompleted">
@@ -111,11 +111,14 @@
           </view>
         </view>
       </view>
+      <view wx:if="{{pinnedChecklists.length === 0 && pinnedCompletedCount > 0 && !showCompletedChecklists}}" class="all-completed-hint">
+        <text class="hint-text">全部已完成</text>
+      </view>
     </view>
 
     <!-- Normal section -->
     <view class="normal-section">
-      <view class="section-header" wx:if="{{pinnedChecklists.length > 0 || (showCompletedChecklists && pinnedChecklists.length === 0 && normalChecklists.length > 0 && completedCount > 0)}}">
+      <view class="section-header" wx:if="{{pinnedChecklists.length > 0 || normalChecklists.length > 0 || (completedCount > 0 && normalCompletedCount > 0 && !showCompletedChecklists)}}">
         <text class="section-title">全部清单</text>
         <view class="toggle-completed" bindtap="onToggleShowCompleted">
           <text class="toggle-text">{{showCompletedChecklists ? '隐藏已完成' : '显示全部'}}</text>
@@ -139,6 +142,9 @@
             </view>
           </view>
         </view>
+      </view>
+      <view wx:if="{{normalChecklists.length === 0 && normalCompletedCount > 0 && !showCompletedChecklists}}" class="all-completed-hint">
+        <text class="hint-text">全部已完成</text>
       </view>
     </view>
   </view>
