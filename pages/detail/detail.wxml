@@ -1,15 +1,15 @@
 <view class="page-container">
   <!-- Detail header -->
   <view class="detail-header" style="padding-top: {{statusBarHeight + 20}}px">
-    <view class="header-back" bind:tap="onBack">
+    <view class="header-back" bindtap="onBack">
       <image src="/static/icons/chevron-left.svg" class="back-icon-svg" />
     </view>
     <text class="header-title">{{checklist.title}}</text>
     <view class="header-actions-group">
-      <view class="header-action" bind:tap="onEditChecklist">
+      <view class="header-action" bindtap="onEditChecklist">
         <text class="action-text">编辑</text>
       </view>
-      <view class="export-btn" bind:tap="onExportCSV">
+      <view class="export-btn" bindtap="onExportCSV">
         <text class="export-text">导出</text>
       </view>
     </view>
@@ -55,7 +55,7 @@
       bind:input="onNewItemInput"
       bind:confirm="onAddItem"
     />
-    <view class="add-btn" bind:tap="onAddItem">
+    <view class="add-btn" bindtap="onAddItem">
       <image src="/static/icons/plus.svg" class="add-icon-svg" />
     </view>
   </view>
@@ -65,15 +65,15 @@
     <view class="modal">
       <view class="modal-header">
         <text class="modal-title">编辑清单</text>
-        <image src="/static/icons/x.svg" class="modal-close-svg" bind:tap="onCloseEditDialog" />
+        <image src="/static/icons/x.svg" class="modal-close-svg" bindtap="onCloseEditDialog" />
       </view>
       <view class="modal-body">
         <input class="modal-input" placeholder="清单名称" value="{{editTitle}}" bind:input="onEditTitleInput" />
         <input class="modal-input" placeholder="描述（可选）" value="{{editDescription}}" bind:input="onEditDescInput" />
       </view>
       <view class="modal-footer">
-        <button class="modal-btn cancel" bind:tap="onCloseEditDialog">取消</button>
-        <button class="modal-btn confirm" bind:tap="onConfirmEdit">保存</button>
+        <button class="modal-btn cancel" bindtap="onCloseEditDialog">取消</button>
+        <button class="modal-btn confirm" bindtap="onConfirmEdit">保存</button>
       </view>
     </view>
   </view>

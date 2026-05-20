@@ -136,7 +136,7 @@
   </view>
 
   <!-- FAB -->
-  <view class="fab" bind:tap="onCreateChecklist">
+  <view class="fab" bindtap="onCreateChecklist">
     <image src="/static/icons/plus.svg" class="fab-icon-svg" />
   </view>
 
@@ -145,7 +145,7 @@
     <view class="modal">
       <view class="modal-header">
         <text class="modal-title">创建清单</text>
-        <text class="modal-close" bind:tap="onCloseCreateDialog"></text>
+        <text class="modal-close" bindtap="onCloseCreateDialog"></text>
       </view>
       <view class="modal-body">
         <input class="modal-input" placeholder="清单名称" value="{{newChecklistTitle}}" bind:input="onNewTitleInput" />
@@ -157,8 +157,8 @@
         </view>
       </view>
       <view class="modal-footer">
-        <button class="modal-btn cancel" bind:tap="onCloseCreateDialog">取消</button>
-        <button class="modal-btn confirm" bind:tap="onConfirmCreate">创建</button>
+        <button class="modal-btn cancel" bindtap="onCloseCreateDialog">取消</button>
+        <button class="modal-btn confirm" bindtap="onConfirmCreate">创建</button>
       </view>
     </view>
   </view>
@@ -168,7 +168,7 @@
     <view class="modal">
       <view class="modal-header">
         <text class="modal-title">编辑清单</text>
-        <text class="modal-close" bind:tap="onCloseEditDialog"></text>
+        <text class="modal-close" bindtap="onCloseEditDialog"></text>
       </view>
       <view class="modal-body">
         <input class="modal-input" placeholder="清单名称" value="{{editTitle}}" bind:input="onEditTitleInput" />
@@ -180,8 +180,8 @@
         </view>
       </view>
       <view class="modal-footer">
-        <button class="modal-btn cancel" bind:tap="onCloseEditDialog">取消</button>
-        <button class="modal-btn confirm" bind:tap="onConfirmEdit">保存</button>
+        <button class="modal-btn cancel" bindtap="onCloseEditDialog">取消</button>
+        <button class="modal-btn confirm" bindtap="onConfirmEdit">保存</button>
       </view>
     </view>
   </view>
@@ -213,8 +213,8 @@
         <input class="modal-input" placeholder="分类名称" value="{{newCategoryName}}" bind:input="onCategoryNameInput" maxlength="20" />
       </view>
       <view class="modal-footer">
-        <button class="modal-btn cancel" bind:tap="onCancelCreateCategory">取消</button>
-        <button class="modal-btn confirm" bind:tap="onConfirmCreateCategory">创建</button>
+        <button class="modal-btn cancel" bindtap="onCancelCreateCategory">取消</button>
+        <button class="modal-btn confirm" bindtap="onConfirmCreateCategory">创建</button>
       </view>
     </view>
   </view>
