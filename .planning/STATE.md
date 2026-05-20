@@ -3,9 +3,9 @@ gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: 纸与像素 — Qingdan Design System 替换
 status: Complete
-stopped_at: Completed 05-ui-redesign-05-05-PLAN.md — microcopy audit, emoji sweep, TDesign removal
-last_updated: "2026-05-11T00:00:00.000Z"
-last_activity: 2026-05-09 — Milestone v1.2 started
+stopped_at: Completed — Phase 5 UI Redesign verified and shipped
+last_updated: "2026-05-20T13:30:00.000Z"
+last_activity: 2026-05-20 — Phase 5 verified, committed, shipped
 progress:
   total_phases: 5
   completed_phases: 5
@@ -21,14 +21,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-05-09)
 
 **Core value:** 让用户快速创建和管理分层清单，在需要时逐一确认，防止遗漏
-**Current focus**: Defining requirements for Milestone v1.2 纸与像素 — Qingdan Design System 替换
+**Current focus**: Milestone v1.2 完成 — 准备发布
 
 ## Current Position
 
-Phase: Not started (defining requirements)
+Phase: Complete
 Plan: —
-Status: Defining requirements
-Last activity: 2026-05-09 — Milestone v1.2 started
+Status: Complete
+Last activity: 2026-05-20 — Phase 5 verified, committed, shipped
 
 ## Phase History
 
@@ -38,7 +38,7 @@ Last activity: 2026-05-09 — Milestone v1.2 started
 | 2 | Core Checklist | 3/3 | Complete | 2026-05-05 |
 | 3 | Organization | 3/3 | Complete | 2026-05-07 |
 | 4 | Data Portability | 2/2 | Complete | 2026-05-07 |
-| 5 | UI Redesign | 5/5 | Complete | 2026-05-11 |
+| 5 | UI Redesign | 5/5 | Complete | 2026-05-20 |
 
 ## Accumulated Context
 
@@ -69,17 +69,18 @@ Last activity: 2026-05-09 — Milestone v1.2 started
 - [Phase 05-ui-redesign]: Global design tokens injected into app.wxss (05-01) — all pages use var(--paper) background, var(--ink) text, var(--accent) CTAs
 - [Phase 05-ui-redesign]: Home page index.wxss fully converted to design tokens; index.wxml emoji replaced with Lucide SVG icons (05-02)
 - [Phase 05-ui-redesign]: All toast/modal messages use Qīngdān voice; emoji swept from chrome; TDesign npm dependency removed (05-05)
+- [Phase 05-ui-redesign-verified]: Modal buttons fixed, search layout adjusted, category active state enhanced, duplicate category check added
 
 ### Pending Todos
 
-- Phase 3 planning: Organization (categories, drag reorder, pin)
+None — Milestone v1.2 complete
 
 ### Blockers/Concerns
 
-None yet.
+None.
 
 ## Session Continuity
 
-Last session: 2026-05-11T00:00:00.000Z
-Stopped at: Completed 05-ui-redesign-05-05-PLAN.md — microcopy audit, emoji sweep, TDesign removal
+Last session: 2026-05-20T13:30:00.000Z
+Stopped at: Milestone v1.2 complete — ready to ship
 Resume file: None
