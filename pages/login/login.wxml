@@ -10,7 +10,6 @@
   <view class="form-section">
     <button open-type="chooseAvatar" bind:chooseavatar="onChooseAvatar" class="avatar-btn">
       <image src="{{avatarUrl || '/static/default-avatar.png'}}" class="avatar" mode="aspectFill" />
-      <text class="avatar-hint">点击选择头像</text>
     </button>
 
     <input
@@ -24,5 +23,8 @@
     <button class="login-btn" bindtap="onLogin" disabled="{{!canLogin}}">
       用微信登录
     </button>
+
+    <text class="login-hint" wx:if="{{!canLogin}}">请选择头像并输入昵称</text>
+    <text class="login-hint ready" wx:if="{{canLogin}}">点击上方按钮登录</text>
   </view>
 </view>

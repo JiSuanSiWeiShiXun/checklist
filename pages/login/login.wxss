@@ -8,10 +8,11 @@ page {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   min-height: 100vh;
-  padding: 60rpx 40rpx;
+  padding: 120rpx 40rpx 60rpx;
   background: var(--paper);
+  box-sizing: border-box;
 }
 
 .branding {
@@ -72,7 +73,19 @@ page {
   border: 4rpx dashed var(--ink-3);
   background: var(--surface);
   padding: 0;
-  margin-bottom: 40rpx;
+  margin-bottom: 60rpx;
+  position: relative;
+}
+
+.avatar-btn::after {
+  content: '点击选择头像';
+  position: absolute;
+  bottom: -40rpx;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 22rpx;
+  color: var(--ink-3);
+  white-space: nowrap;
 }
 
 .avatar {
@@ -82,10 +95,7 @@ page {
 }
 
 .avatar-hint {
-  position: absolute;
-  font-size: 20rpx;
-  color: #999999;
-  bottom: -40rpx;
+  display: none;
 }
 
 .nickname-input {
@@ -96,7 +106,7 @@ page {
   border: 1px solid var(--hairline);
   padding: 0 24rpx;
   font-size: 30rpx;
-  margin-bottom: 40rpx;
+  margin-bottom: 60rpx;
   box-sizing: border-box;
 }
 
@@ -109,6 +119,7 @@ page {
   font-weight: 500;
   font-size: 30rpx;
   border: none;
+  margin-bottom: 24rpx;
 }
 
 .login-btn[disabled] {
@@ -118,4 +129,14 @@ page {
 
 .login-btn::after {
   border: none;
+}
+
+.login-hint {
+  font-size: 24rpx;
+  color: var(--ink-3);
+  text-align: center;
+}
+
+.login-hint.ready {
+  color: var(--accent);
 }
