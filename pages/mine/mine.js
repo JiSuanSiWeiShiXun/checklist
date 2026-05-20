@@ -64,6 +64,10 @@ Page({
           wx.removeStorageSync('userInfo');
           app.globalData.userInfo = null;
           wx.showToast({ title: '已清除', icon: 'success' });
+          // Redirect to login page after clearing
+          setTimeout(() => {
+            wx.redirectTo({ url: '/pages/login/login' });
+          }, 500);
         }
       },
     });
