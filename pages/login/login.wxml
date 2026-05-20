@@ -20,8 +20,8 @@
       value="{{nickName}}"
     />
 
-    <button class="login-btn" bindtap="onLogin" disabled="{{!canLogin}}">
-      用微信登录
+    <button class="login-btn {{canLogin ? 'active' : ''}}" bindtap="onLogin" disabled="{{!canLogin}}">
+      {{canLogin ? '用微信登录' : '请完善信息'}}
     </button>
 
     <text class="login-hint" wx:if="{{!canLogin}}">请选择头像并输入昵称</text>
