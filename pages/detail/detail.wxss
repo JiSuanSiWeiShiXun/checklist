@@ -188,10 +188,11 @@ page {
 
 .modal {
   width: 580rpx;
-  background: var(--surface);
+  background: #FFFFFF;
   border-radius: 24rpx;
   overflow: hidden;
-  box-shadow: 0 20rpx 60rpx rgba(0, 0, 0, 0.15), 0 0 0 1rpx rgba(0, 0, 0, 0.05);
+  box-shadow: 0 20rpx 60rpx rgba(0, 0, 0, 0.2), 0 0 0 2rpx rgba(255, 255, 255, 0.1);
+  border: 2rpx solid #E8E2D5;
 }
 
 .modal-header {
