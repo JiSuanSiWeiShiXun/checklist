@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--paper);
+    padding: 24px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .label {
+    font-family: var(--font-latin);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--ink-3);
+  }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .state {
+    background: var(--surface);
+    border-radius: var(--radius-3);
+    border: 1px solid var(--hairline);
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 56px;
+    box-sizing: border-box;
+  }
+  .check {
+    width: 22px; height: 22px;
+    border-radius: 6px;
+    flex-shrink: 0;
+    display: grid; place-items: center;
+  }
+  .c-empty { border: 1.5px solid var(--ink-3); background: transparent; }
+  .c-checked { background: var(--accent); box-shadow: var(--shadow-inset); }
+  .c-checked svg { stroke: #fff; }
+  .c-mixed { border: 1.5px solid var(--accent); background: var(--accent-soft); display: grid; place-items: center; }
+  .c-mixed::after { content: ""; width: 10px; height: 2px; background: var(--accent); border-radius: 1px; }
+  .c-disabled { border: 1.5px solid var(--ink-4); background: var(--paper-deep); }
+  .text { font-family: var(--font-cn); font-size: 15px; color: var(--ink); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .text.done { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-4); }
+  .text.disabled { color: var(--ink-4); }
+  .meta { font-family: var(--font-mono); font-size: 10px; color: var(--ink-3); }
+</style>
+</head>
+<body>
+  <div class="label">CHECKBOX — STATES</div>
+  <div class="grid">
+    <div class="state">
+      <div class="check c-empty"></div>
+      <div class="text">买番茄</div>
+    </div>
+    <div class="state">
+      <div class="check c-checked">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      </div>
+      <div class="text done">买番茄</div>
+    </div>
+    <div class="state">
+      <div class="check c-mixed"></div>
+      <div class="text">家电（部分）</div>
+    </div>
+    <div class="state">
+      <div class="check c-disabled"></div>
+      <div class="text disabled">无法编辑</div>
+    </div>
+  </div>
+  <div class="grid" style="grid-template-columns: 1fr 1fr 1fr 1fr;">
+    <div class="meta">未勾选</div>
+    <div class="meta">已勾选 + 删除线</div>
+    <div class="meta">部分勾选</div>
+    <div class="meta">禁用</div>
+  </div>
+</body>
+</html>

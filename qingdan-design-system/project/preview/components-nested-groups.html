@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--paper);
+    padding: 24px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .label {
+    font-family: var(--font-latin);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--ink-3);
+  }
+  .group {
+    background: var(--surface);
+    border-radius: var(--radius-3);
+    border: 1px solid var(--hairline);
+    overflow: hidden;
+  }
+  .group-header {
+    height: 44px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--surface-alt);
+    border-bottom: 1px solid var(--hairline);
+    cursor: pointer;
+  }
+  .group-header.collapsed { border-bottom: none; }
+  .chev { transition: transform 0.2s; color: var(--ink-2); display: grid; place-items: center; }
+  .chev.collapsed { transform: rotate(-90deg); }
+  .group-title { font-family: var(--font-cn); font-size: 15px; font-weight: 600; color: var(--ink); }
+  .group-meta { margin-left: auto; font-family: var(--font-cn); font-size: 12px; color: var(--ink-3); }
+  .group-meta b { font-family: var(--font-mono); color: var(--accent); font-weight: 600; }
+  .nested-row {
+    height: 48px;
+    padding: 0 16px 0 32px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .nested-row:last-child { border-bottom: none; }
+  .nested-row.deep { padding-left: 56px; }
+  .check {
+    width: 20px; height: 20px;
+    border-radius: 5px;
+    flex-shrink: 0;
+    display: grid; place-items: center;
+  }
+  .c-empty { border: 1.5px solid var(--ink-3); background: transparent; }
+  .c-checked { background: var(--accent); }
+  .c-checked svg { stroke: #fff; }
+  .text { font-family: var(--font-cn); font-size: 14px; color: var(--ink); }
+  .text.done { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-4); }
+</style>
+</head>
+<body>
+  <div class="label">NESTED GROUPS — COLLAPSE / EXPAND</div>
+  <div class="group">
+    <div class="group-header">
+      <span class="chev"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
+      <span class="group-title">客厅</span>
+      <span class="group-meta"><b>5</b> / 12</span>
+    </div>
+    <div class="nested-row">
+      <div class="check c-checked"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
+      <div class="text done">家电</div>
+    </div>
+    <div class="nested-row deep">
+      <div class="check c-empty"></div>
+      <div class="text">电视机 · 65 寸</div>
+    </div>
+    <div class="nested-row deep">
+      <div class="check c-checked"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
+      <div class="text done">音响</div>
+    </div>
+    <div class="group-header collapsed" style="border-top:1px solid var(--hairline)">
+      <span class="chev collapsed"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
+      <span class="group-title">卧室</span>
+      <span class="group-meta"><b>3</b> / 8</span>
+    </div>
+  </div>
+</body>
+</html>

@@ -110,3 +110,12 @@ page {
   font-size: 30rpx;
   border: none;
 }
+
+.login-btn[disabled] {
+  background: #c0c0c0;
+  color: #fff;
+}
+
+.login-btn::after {
+  border: none;
+}

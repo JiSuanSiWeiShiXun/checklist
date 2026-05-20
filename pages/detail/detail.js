@@ -16,7 +16,20 @@ Page({
     const systemInfo = wx.getSystemInfoSync();
     this.setData({ statusBarHeight: systemInfo.statusBarHeight });
     const { id } = options;
-    const checklists = wx.getStorageSync('checklists') || [];
+    if (!id) {
+      wx.showToast({ title: '无效的清单ID', icon: 'none' });
+      setTimeout(() => wx.navigateBack(), 1500);
+      return;
+    }
+    let checklists = [];
+    try {
+      checklists = wx.getStorageSync('checklists') || [];
+    } catch (e) {
+      console.error('Failed to load checklists:', e);
+      wx.showToast({ title: '加载失败', icon: 'none' });
+      setTimeout(() => wx.navigateBack(), 1500);
+      return;
+    }
     const checklist = checklists.find((c) => c.id === id);
     if (!checklist) {
       wx.showToast({ title: '清单不存在', icon: 'none' });
@@ -198,10 +211,31 @@ Page({
   },
 
   _saveChecklist(checklist) {
-    const checklists = wx.getStorageSync('checklists') || [];
-    const updated = checklists.map((c) => (c.id === checklist.id ? checklist : c));
-    wx.setStorageSync('checklists', updated);
-    this.setData({ checklist });
+    try {
+      const checklists = wx.getStorageSync('checklists') || [];
+      const index = checklists.findIndex((c) => c.id === checklist.id);
+      if (index === -1) {
+        wx.showToast({ title: '清单未找到', icon: 'none' });
+        return;
+      }
+      checklists[index] = checklist;
+      wx.setStorageSync('checklists', checklists);
+    } catch (e) {
+      console.error('Storage save failed:', e);
+      wx.showToast({ title: '存储失败: ' + (e.errMsg || e.message || '未知'), icon: 'none', duration: 3000 });
+      return;
+    }
+
+    // Use minimal setData to avoid exceeding the 1024KB limit
+    this.setData({
+      checklist: {
+        id: checklist.id,
+        title: checklist.title,
+        description: checklist.description,
+        items: checklist.items,
+        updatedAt: checklist.updatedAt,
+      }
+    });
   },
 
   onShow() {
@@ -266,15 +300,40 @@ Page({
     const fileName = checklist.title.replace(/[/\\:*?"<>|]/g, '_').replace(/\.\./g, '_') + '.csv';
     const fs = wx.getFileSystemManager();
     const tempPath = wx.env.USER_DATA_PATH + '/' + fileName;
-    fs.writeFileSync(tempPath, csvContent, 'utf8');
+    try {
+      fs.writeFileSync(tempPath, csvContent, 'utf8');
+    } catch (e) {
+      console.error('Write temp file failed:', e);
+      wx.showToast({ title: '写入失败: ' + (e.errMsg || e.message || '未知'), icon: 'none', duration: 3000 });
+      return;
+    }
     wx.saveFileToDisk({
       filePath: tempPath,
       success: () => {
         wx.showToast({ title: '已保存到手机。', icon: 'success' });
         try { fs.unlinkSync(tempPath); } catch(e) { console.warn('Failed to cleanup temp file:', tempPath, e); }
       },
-      fail: () => {
-        wx.showToast({ title: '保存失败', icon: 'none' });
+      fail: (err) => {
+        console.error('saveFileToDisk failed:', err);
+        // Developer tools doesn't support saveFileToDisk, provide fallback
+        if (err.errMsg && err.errMsg.includes('开发者工具')) {
+          wx.showModal({
+            title: '导出 CSV',
+            content: '开发者工具不支持直接保存文件。请在真机上测试此功能，或使用「复制到剪贴板」功能。',
+            confirmText: '复制内容',
+            cancelText: '取消',
+            success: (res) => {
+              if (res.confirm) {
+                wx.setClipboardData({
+                  data: csvContent,
+                  success: () => wx.showToast({ title: '已复制到剪贴板', icon: 'success' })
+                });
+              }
+            }
+          });
+        } else {
+          wx.showToast({ title: '保存失败: ' + (err.errMsg || err.message || '未知'), icon: 'none', duration: 3000 });
+        }
         try { fs.unlinkSync(tempPath); } catch(e) { console.warn('Failed to cleanup temp file:', tempPath, e); }
       }
     });

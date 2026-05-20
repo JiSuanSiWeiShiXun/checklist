@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--paper);
+    padding: 28px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .row { display: flex; align-items: baseline; gap: 16px; }
+  .label {
+    font-family: var(--font-latin);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--ink-3);
+    width: 80px;
+    flex-shrink: 0;
+    letter-spacing: 0.04em;
+  }
+  .meta {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-3);
+  }
+</style>
+</head>
+<body>
+  <div class="row"><div class="label">DISPLAY</div><div class="qd-display">把要做的事</div><div class="meta">40 / 700 / 1.25</div></div>
+  <div class="row"><div class="label">H1</div><div class="qd-h1">本周买菜清单</div><div class="meta">30 / 600 / 1.25</div></div>
+  <div class="row"><div class="label">H2</div><div class="qd-h2">客厅 · 家电</div><div class="meta">24 / 600 / 1.4</div></div>
+  <div class="row"><div class="label">TITLE</div><div class="qd-title">还没有清单</div><div class="meta">20 / 600 / 1.4</div></div>
+  <div class="row"><div class="label">BODY EM</div><div class="qd-body-em">电视机 · 65 寸</div><div class="meta">17 / 500 / 1.4</div></div>
+  <div class="row"><div class="label">BODY</div><div class="qd-body">点右下角加一个</div><div class="meta">15 / 400 / 1.55</div></div>
+  <div class="row"><div class="label">SMALL</div><div class="qd-small">3 分钟前更新</div><div class="meta">13 / 400 / 1.4</div></div>
+  <div class="row"><div class="label">MICRO</div><div class="qd-micro">3.2 MB / 10 MB</div><div class="meta">11 / 500 / 1.4</div></div>
+  <div class="row"><div class="label">MONO</div><div class="qd-mono">客厅,家电,电视机,1</div><div class="meta">13 / 400 · CSV</div></div>
+</body>
+</html>

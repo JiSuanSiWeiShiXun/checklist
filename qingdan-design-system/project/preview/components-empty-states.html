@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--paper);
+    padding: 32px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+  }
+  .label {
+    font-family: var(--font-latin);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--ink-3);
+    margin-bottom: 12px;
+  }
+  .empty {
+    background: var(--surface);
+    border-radius: var(--radius-3);
+    border: 1px solid var(--hairline);
+    padding: 32px 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    text-align: center;
+  }
+  .icon {
+    width: 56px; height: 56px;
+    color: var(--ink-3);
+    display: grid; place-items: center;
+  }
+  .icon svg { width: 56px; height: 56px; }
+  .title { font-family: var(--font-cn); font-size: 17px; font-weight: 500; color: var(--ink-2); }
+  .hint { font-family: var(--font-cn); font-size: 13px; color: var(--ink-3); line-height: 1.55; }
+</style>
+</head>
+<body>
+  <div>
+    <div class="label">EMPTY — NO LISTS YET</div>
+    <div class="empty">
+      <div class="icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 11-1 9"/><path d="m19 11-4-7"/><path d="M2 11h20"/><path d="m3.5 11 1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.7-7.4"/><path d="m5 11 4-7"/><path d="m9 11 1 9"/></svg>
+      </div>
+      <div class="title">还没有清单</div>
+      <div class="hint">点右下角加一个。</div>
+    </div>
+  </div>
+  <div>
+    <div class="label">EMPTY — SEARCH NO RESULTS</div>
+    <div class="empty">
+      <div class="icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      </div>
+      <div class="title">没找到</div>
+      <div class="hint">换个词试试。</div>
+    </div>
+  </div>
+</body>
+</html>

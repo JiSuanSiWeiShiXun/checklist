@@ -41,6 +41,6 @@ Page({
     }
 
     wx.showToast({ title: '已登录', icon: 'success' });
-    wx.switchTab({ url: '/pages/index/index' });
+    wx.redirectTo({ url: '/pages/index/index' });
   },
 });

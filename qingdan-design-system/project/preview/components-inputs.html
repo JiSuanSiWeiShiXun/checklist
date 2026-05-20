@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--paper);
+    padding: 24px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .label {
+    font-family: var(--font-latin);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--ink-3);
+  }
+  .field {
+    height: 44px;
+    border-radius: var(--radius-2);
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--font-cn);
+    font-size: 15px;
+    color: var(--ink);
+  }
+  .field.focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .field.search { background: var(--paper-deep); border: none; border-radius: var(--radius-pill); }
+  .field svg { color: var(--ink-3); flex-shrink: 0; }
+  .field.focus svg.search-i { color: var(--accent); }
+  .placeholder { color: var(--ink-3); }
+  .clear { color: var(--ink-3); }
+  .row { display: flex; gap: 12px; }
+  .grow { flex: 1; }
+</style>
+</head>
+<body>
+  <div class="label">INPUTS &amp; SEARCH</div>
+  <div class="field">
+    <span>本周买菜清单</span>
+  </div>
+  <div class="field focus">
+    <svg class="search-i" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+    <span>番茄</span>
+  </div>
+  <div class="field search">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+    <span class="placeholder">搜清单或项目</span>
+  </div>
+</body>
+</html>

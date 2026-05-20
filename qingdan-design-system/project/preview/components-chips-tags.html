@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--paper);
+    padding: 24px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .label {
+    font-family: var(--font-latin);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--ink-3);
+  }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .chip {
+    height: 32px;
+    padding: 0 14px;
+    border-radius: var(--radius-pill);
+    font-family: var(--font-cn);
+    font-size: 13px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    color: var(--ink-2);
+  }
+  .chip.active { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+  .tag {
+    height: 22px;
+    padding: 0 8px;
+    border-radius: var(--radius-1);
+    font-family: var(--font-cn);
+    font-size: 12px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    background: var(--paper-deep);
+    color: var(--ink-2);
+  }
+  .tag.accent { background: var(--accent-soft); color: var(--accent); }
+  .tag.done { background: var(--done-soft); color: var(--done); }
+  .tag.warn { background: var(--warn-soft); color: var(--warn); }
+  .tag.info { background: var(--info-soft); color: var(--info); }
+  .count {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: inherit;
+    opacity: 0.6;
+    margin-left: 4px;
+  }
+</style>
+</head>
+<body>
+  <div class="label">CATEGORY CHIPS — PILL, FILTER BAR ABOVE LISTS</div>
+  <div class="row">
+    <div class="chip active">全部</div>
+    <div class="chip">默认<span class="count">8</span></div>
+    <div class="chip">买菜<span class="count">3</span></div>
+    <div class="chip">搬家<span class="count">12</span></div>
+    <div class="chip">工作<span class="count">5</span></div>
+    <div class="chip">+ 新分类</div>
+  </div>
+  <div class="label">TAGS — STATUS BADGES INSIDE ROWS</div>
+  <div class="row">
+    <div class="tag accent">置顶</div>
+    <div class="tag done">已完成</div>
+    <div class="tag warn">将满</div>
+    <div class="tag info">新</div>
+    <div class="tag">默认分类</div>
+  </div>
+</body>
+</html>

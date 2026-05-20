@@ -221,8 +221,11 @@
 
   <!-- Search overlay -->
   <view class="search-overlay" wx:if="{{isSearchOpen}}" catch:touchmove="stopPropagation">
-    <view class="search-input-bar" style="padding-top: {{statusBarHeight + 16}}px">
-      <input class="search-input" placeholder="搜索清单标题或内容" value="{{searchKeyword}}" bindinput="onSearchInput" focus="{{searchInputFocus}}" bindconfirm="onSearchConfirm" />
+    <view class="search-header" style="padding-top: {{statusBarHeight + 20}}px">
+      <view class="search-input-wrapper">
+        <image src="/static/icons/search.svg" class="search-input-icon" />
+        <input class="search-input" placeholder="搜索清单标题或内容" value="{{searchKeyword}}" bindinput="onSearchInput" focus="{{searchInputFocus}}" bindconfirm="onSearchConfirm" />
+      </view>
       <view class="search-cancel" bindtap="onSearchCancel">
         <text>取消</text>
       </view>

@@ -1,12 +1,18 @@
 {
   "name": "todo",
   "version": "1.0.0",
-  "description": "",
+  "description": "微信小程序清单工具",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node test/run-all-tests.js",
+    "test:csv": "node test/test-csv.js",
+    "test:search": "node test/test-search.js",
+    "test:uuid": "node test/test-uuid.js",
+    "test:progress": "node test/test-progress.js",
+    "test:storage": "node test/test-storage.js",
+    "test:microcopy": "node test/test-modal-microcopy.js && node test/test-toast-microcopy.js"
   },
-  "keywords": [],
+  "keywords": ["wechat", "miniprogram", "checklist"],
   "author": "",
   "license": "ISC",
   "type": "commonjs"

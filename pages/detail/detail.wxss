@@ -13,6 +13,8 @@ page {
   display: flex;
   align-items: center;
   padding: 20rpx 24rpx;
+  /* IOS_MENU_CAPSULE_RESERVE: Leave room for WeChat menu capsule on iOS real device */
+  padding-right: 192rpx;
   background: var(--surface);
   border-bottom: none;
 }

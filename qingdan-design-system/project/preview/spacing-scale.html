@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html>
+<head>
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--paper);
+    padding: 28px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .label {
+    font-family: var(--font-latin);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--ink-3);
+    margin-bottom: 8px;
+  }
+  .step { display: flex; align-items: center; gap: 12px; height: 22px; }
+  .name { font-family: var(--font-mono); font-size: 11px; color: var(--ink-2); width: 36px; }
+  .px { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); width: 40px; }
+  .bar { background: var(--accent); height: 14px; border-radius: 2px; }
+  .note { font-family: var(--font-cn); font-size: 13px; color: var(--ink-2); }
+</style>
+</head>
+<body>
+  <div class="label">SPACING — 4PX BASE, 16PX GUTTER</div>
+  <div class="step"><div class="name">s-1</div><div class="px">4</div><div class="bar" style="width:4px"></div></div>
+  <div class="step"><div class="name">s-2</div><div class="px">8</div><div class="bar" style="width:8px"></div></div>
+  <div class="step"><div class="name">s-3</div><div class="px">12</div><div class="bar" style="width:12px"></div></div>
+  <div class="step"><div class="name">s-4</div><div class="px">16</div><div class="bar" style="width:16px"></div><div class="note">页面 / 卡片留白</div></div>
+  <div class="step"><div class="name">s-5</div><div class="px">20</div><div class="bar" style="width:20px"></div></div>
+  <div class="step"><div class="name">s-6</div><div class="px">24</div><div class="bar" style="width:24px"></div><div class="note">分组之间</div></div>
+  <div class="step"><div class="name">s-7</div><div class="px">32</div><div class="bar" style="width:32px"></div></div>
+  <div class="step"><div class="name">s-8</div><div class="px">40</div><div class="bar" style="width:40px"></div></div>
+  <div class="step"><div class="name">s-9</div><div class="px">56</div><div class="bar" style="width:56px"></div><div class="note">列表行高度</div></div>
+  <div class="step"><div class="name">s-10</div><div class="px">72</div><div class="bar" style="width:72px"></div></div>
+</body>
+</html>

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html>
+<head>
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--paper);
+    padding: 28px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .row { display: flex; gap: 12px; }
+  .swatch {
+    flex: 1;
+    height: 96px;
+    border-radius: var(--radius-3);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    color: white;
+  }
+  .name { font-family: var(--font-latin); font-size: 12px; font-weight: 600; }
+  .hex { font-family: var(--font-mono); font-size: 11px; opacity: 0.7; }
+  .glyph-cn { font-family: var(--font-cn); font-weight: 500; font-size: 18px; align-self: flex-end; }
+  .glyph-cn.muted { color: rgba(255,255,255,0.6); }
+  .label {
+    font-family: var(--font-latin);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--ink-3);
+  }
+</style>
+</head>
+<body>
+  <div class="label">INK — ONE WARM-NEUTRAL FAMILY, NO PURE BLACK</div>
+  <div class="row">
+    <div class="swatch" style="background:#1A1714"><div class="name">ink</div><div class="hex">#1A1714</div></div>
+    <div class="swatch" style="background:#5C544C"><div class="name">ink-2</div><div class="hex">#5C544C</div></div>
+    <div class="swatch" style="background:#9A9088"><div class="name">ink-3</div><div class="hex">#9A9088</div></div>
+    <div class="swatch" style="background:#C7BFB3;color:var(--ink)"><div class="name">ink-4</div><div class="hex">#C7BFB3</div></div>
+    <div class="swatch" style="background:#E8E2D5;color:var(--ink)"><div class="name">hairline</div><div class="hex">#E8E2D5</div></div>
+  </div>
+</body>
+</html>

@@ -44,14 +44,21 @@ Page({
     const systemInfo = wx.getSystemInfoSync();
     this.setData({ statusBarHeight: systemInfo.statusBarHeight });
 
-    const isLoggedIn = await app.loginReady;
-    if (!isLoggedIn) {
-      // In devtools without real device, skip login and show empty state
+    try {
+      const isLoggedIn = await app.loginReady;
+      if (!isLoggedIn) {
+        // In devtools without real device, skip login and show empty state
+        wx.setStorageSync('userInfo', { avatarUrl: '', nickName: '开发者' });
+        this.setData({ userInfo: { avatarUrl: '', nickName: '开发者' } });
+        return;
+      }
+      this.setData({ userInfo: app.globalData.userInfo });
+    } catch (e) {
+      console.error('Login check failed:', e);
+      // Fallback to dev mode
       wx.setStorageSync('userInfo', { avatarUrl: '', nickName: '开发者' });
       this.setData({ userInfo: { avatarUrl: '', nickName: '开发者' } });
-      return;
     }
-    this.setData({ userInfo: app.globalData.userInfo });
   },
 
   onShow() {
@@ -348,6 +355,12 @@ Page({
     }
     if (name.length > 20) {
       wx.showToast({ title: '名称不能超过20字', icon: 'none' });
+      return;
+    }
+    // Check for duplicate category name
+    const existingCategory = this.data.categories.find(c => c.name === name);
+    if (existingCategory) {
+      wx.showToast({ title: '该分类名称已存在', icon: 'none' });
       return;
     }
     const { generateUUID } = require('../../utils/uuid');

@@ -22,13 +22,7 @@
       "disablePlugins": [],
       "outputPath": ""
     },
-    "packNpmManually": true,
-    "packNpmRelationList": [
-      {
-        "packageJsonPath": "./package.json",
-        "miniprogramNpmDistDir": "./"
-      }
-    ],
+    "packNpmManually": false,
     "compileWorklet": false,
     "uglifyFileName": false,
     "minifyWXSS": true,
@@ -38,11 +32,12 @@
     "useCompilerPlugins": false,
     "condition": false,
     "swc": false,
-    "disableSWC": true
+    "disableSWC": true,
+    "lazyCodeLoading": "requiredComponents"
   },
-  "appid": "wx69768997e4e86cd7",
+  "appid": "wx94604a85e6ce229d",
   "projectname": "checklist-tool",
-  "libVersion": "latest",
+  "libVersion": "2.32.0",
   "condition": {},
   "simulatorPluginLibVersion": {},
   "packOptions": {

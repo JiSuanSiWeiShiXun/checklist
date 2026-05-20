@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--paper);
+    padding: 24px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .label {
+    font-family: var(--font-latin);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--ink-3);
+  }
+  .card {
+    background: var(--surface);
+    border-radius: var(--radius-3);
+    border: 1px solid var(--hairline);
+    overflow: hidden;
+  }
+  .row {
+    height: 56px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .row:last-child { border-bottom: none; }
+  .row.hover { background: var(--paper-deep); }
+  .check {
+    width: 22px; height: 22px;
+    border-radius: 6px;
+    flex-shrink: 0;
+    display: grid; place-items: center;
+  }
+  .c-empty { border: 1.5px solid var(--ink-3); background: transparent; }
+  .c-checked { background: var(--accent); box-shadow: var(--shadow-inset); }
+  .c-checked svg { stroke: #fff; }
+  .text-block { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .text { font-family: var(--font-cn); font-size: 15px; color: var(--ink); }
+  .text.done { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-4); }
+  .meta { font-family: var(--font-cn); font-size: 12px; color: var(--ink-3); }
+  .pin {
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--accent-soft);
+    padding: 3px 8px;
+    border-radius: 4px;
+  }
+  .grip svg { color: var(--ink-3); }
+  .more { color: var(--ink-3); }
+</style>
+</head>
+<body>
+  <div class="label">LIST ROWS — 56PX, HAIRLINE DIVIDERS, PRESS = PAPER-DEEP</div>
+  <div class="card">
+    <div class="row">
+      <div class="check c-empty"></div>
+      <div class="text-block">
+        <div class="text">番茄 · 2 个</div>
+      </div>
+      <div class="more">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+      </div>
+    </div>
+    <div class="row hover">
+      <div class="check c-checked">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      </div>
+      <div class="text-block">
+        <div class="text done">小葱 · 一把</div>
+      </div>
+    </div>
+    <div class="row">
+      <div class="check c-empty"></div>
+      <div class="text-block">
+        <div class="text">客厅 · 家电</div>
+        <div class="meta">12 项 · 8 已勾选</div>
+      </div>
+      <span class="pin">置顶</span>
+      <div class="grip">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/></svg>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

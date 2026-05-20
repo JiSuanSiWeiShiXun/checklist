@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--paper);
+    padding: 28px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .label {
+    font-family: var(--font-latin);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--ink-3);
+  }
+  .row {
+    display: flex;
+    gap: 8px;
+  }
+  .btn {
+    height: 44px;
+    padding: 0 18px;
+    border-radius: var(--radius-3);
+    font-family: var(--font-cn);
+    font-size: 15px;
+    font-weight: 500;
+    border: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary.press { background: var(--accent-press); box-shadow: var(--shadow-inset); }
+  .btn-secondary { background: var(--surface); color: var(--ink); border: 1px solid var(--hairline); }
+  .btn-ghost { background: transparent; color: var(--accent); }
+  .btn-danger { background: var(--surface); color: var(--danger); border: 1px solid var(--hairline); }
+  .btn-disabled { background: var(--paper-deep); color: var(--ink-4); cursor: not-allowed; }
+  .btn-wechat { background: var(--wechat); color: #fff; }
+  .btn-wechat svg { width: 18px; height: 18px; }
+  .btn-fab {
+    width: 56px; height: 56px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #fff;
+    display: grid; place-items: center;
+    box-shadow: var(--shadow-3);
+    border: none;
+  }
+  .btn-fab svg { width: 22px; height: 22px; stroke: #fff; }
+</style>
+</head>
+<body>
+  <div class="label">BUTTONS — 44PX TAP MIN, 12PX RADIUS</div>
+  <div class="row">
+    <button class="btn btn-primary">+ 新建清单</button>
+    <button class="btn btn-primary press">已按下</button>
+    <button class="btn btn-secondary">取消</button>
+    <button class="btn btn-ghost">查看全部</button>
+    <button class="btn btn-danger">删除</button>
+    <button class="btn btn-disabled">添加</button>
+  </div>
+  <div class="row">
+    <button class="btn btn-wechat">
+      <svg viewBox="0 0 24 24" fill="#fff"><path d="M8.5 9C7.1 9 6 10.1 6 11.5S7.1 14 8.5 14 11 12.9 11 11.5 9.9 9 8.5 9zm7 0c-1.4 0-2.5 1.1-2.5 2.5s1.1 2.5 2.5 2.5S18 12.9 18 11.5 16.9 9 15.5 9z" opacity=".4"/><circle cx="9" cy="11" r="1.2"/><circle cx="15" cy="11" r="1.2"/></svg>
+      用微信登录
+    </button>
+    <button class="btn btn-fab" aria-label="新建">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+    </button>
+  </div>
+</body>
+</html>
