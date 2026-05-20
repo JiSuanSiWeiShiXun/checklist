@@ -17,6 +17,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 3: Organization** - Categories, search, sort, pin (completed 2026-05-07)
 - [x] **Phase 4: Data Portability** - CSV export/import for backup (completed 2026-05-07)
 - [x] **Phase 5: 纸与像素 UI Redesign** — Replace TDesign/web style with Qingdan Design System
+- [ ] **Phase 5.1: iOS CSV Export Fix** — Fix CSV export on iOS using openDocument as fallback (INSERTED)
 
 ## Phase Details
 
@@ -83,6 +84,20 @@ Plans:
 - [x] 04-01: Implement CSV export with hierarchical structure encoding and wx.saveFileToDisk
 - [x] 04-02: Implement CSV import parser that reconstructs checklist with nested items
 
+### Phase 5.1: iOS CSV Export Fix (INSERTED)
+**Goal**: Fix CSV export functionality on iOS devices where wx.saveFileToDisk is not supported
+**Depends on**: Phase 4
+**Requirements**: FR-007-iOS
+**Success Criteria** (what must be TRUE):
+  1. iOS users can export CSV via wx.openDocument fallback
+  2. Android users continue using wx.saveFileToDisk as before
+  3. Both platforms show appropriate success/error messages
+**Mode**: mvp
+**Plans**: 1 plan
+
+Plans:
+- [x] 05-01-01: Implement platform-specific CSV export with iOS fallback to openDocument
+
 ### Phase 5: 纸与像素 UI Redesign
 **Goal**: Replace all page visuals with the Qingdan Design System — cream paper, terracotta accent, Lucide icons, Qīngdān voice
 **Depends on**: Phase 2 (uses existing data model, tree structure, categories, CSV)
@@ -118,4 +133,5 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5
 | 2. Core Checklist | 3/3 | Complete | 2026-05-05 |
 | 3. Organization | 3/3 | Complete    | 2026-05-07 |
 | 4. Data Portability | 2/2 | Complete | 2026-05-07 |
+| 5.1. iOS CSV Export Fix | 1/1 | Complete | 2026-05-21 |
 | 5. 纸与像素 UI Redesign | 5/5 | Complete    | 2026-05-11 |

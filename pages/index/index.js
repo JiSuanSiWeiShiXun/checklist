@@ -484,18 +484,66 @@ Page({
     const fileName = checklist.title.replace(/[/\\:*?"<>|]/g, '_').replace(/\.\./g, '_') + '.csv';
     const fs = wx.getFileSystemManager();
     const tempPath = wx.env.USER_DATA_PATH + '/' + fileName;
-    fs.writeFileSync(tempPath, csvContent, 'utf8');
-    wx.saveFileToDisk({
-      filePath: tempPath,
-      success: () => {
-        wx.showToast({ title: '已保存到手机。', icon: 'success' });
-        try { fs.unlinkSync(tempPath); } catch(e) { console.warn('Failed to cleanup temp file:', tempPath, e); }
-      },
-      fail: () => {
-        wx.showToast({ title: '保存失败', icon: 'none' });
-        try { fs.unlinkSync(tempPath); } catch(e) { console.warn('Failed to cleanup temp file:', tempPath, e); }
-      }
-    });
+
+    try {
+      fs.writeFileSync(tempPath, csvContent, 'utf8');
+    } catch (e) {
+      console.error('Write temp file failed:', e);
+      wx.showToast({ title: '写入失败: ' + (e.errMsg || e.message || '未知'), icon: 'none', duration: 3000 });
+      return;
+    }
+
+    const systemInfo = wx.getSystemInfoSync();
+    const platform = systemInfo.platform;
+
+    if (platform === 'ios') {
+      // iOS: use openDocument as fallback
+      wx.openDocument({
+        filePath: tempPath,
+        fileType: 'csv',
+        showMenu: true,
+        success: () => {
+          wx.showToast({ title: '已打开，可分享保存', icon: 'success' });
+        },
+        fail: (err) => {
+          console.error('openDocument failed:', err);
+          wx.showToast({ title: '打开失败: ' + (err.errMsg || err.message || '未知'), icon: 'none', duration: 3000 });
+          try { fs.unlinkSync(tempPath); } catch(e) { console.warn('Failed to cleanup temp file:', tempPath, e); }
+        }
+      });
+    } else {
+      // Android and others: use saveFileToDisk
+      wx.saveFileToDisk({
+        filePath: tempPath,
+        success: () => {
+          wx.showToast({ title: '已保存到手机。', icon: 'success' });
+          try { fs.unlinkSync(tempPath); } catch(e) { console.warn('Failed to cleanup temp file:', tempPath, e); }
+        },
+        fail: (err) => {
+          console.error('saveFileToDisk failed:', err);
+          // Developer tools doesn't support saveFileToDisk, provide fallback
+          if (err.errMsg && err.errMsg.includes('开发者工具')) {
+            wx.showModal({
+              title: '导出 CSV',
+              content: '开发者工具不支持直接保存文件。请在真机上测试此功能，或使用「复制到剪贴板」功能。',
+              confirmText: '复制内容',
+              cancelText: '取消',
+              success: (res) => {
+                if (res.confirm) {
+                  wx.setClipboardData({
+                    data: csvContent,
+                    success: () => wx.showToast({ title: '已复制到剪贴板', icon: 'success' })
+                  });
+                }
+              }
+            });
+          } else {
+            wx.showToast({ title: '保存失败: ' + (err.errMsg || err.message || '未知'), icon: 'none', duration: 3000 });
+          }
+          try { fs.unlinkSync(tempPath); } catch(e) { console.warn('Failed to cleanup temp file:', tempPath, e); }
+        }
+      });
+    }
   },
 
   onEditToggle() {
