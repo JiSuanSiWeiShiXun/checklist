@@ -222,7 +222,12 @@ Page({
         wx.showToast({ title: '清单未找到', icon: 'none' });
         return;
       }
-      checklists[index] = checklist;
+      // Ensure categoryId is always set
+      const checklistToSave = {
+        ...checklist,
+        categoryId: checklist.categoryId || 'default',
+      };
+      checklists[index] = checklistToSave;
       wx.setStorageSync('checklists', checklists);
       console.log('[DEBUG] checklists after save:', checklists.length, checklists.map(c => ({ id: c.id, title: c.title, categoryId: c.categoryId })));
       // Verify storage immediately
