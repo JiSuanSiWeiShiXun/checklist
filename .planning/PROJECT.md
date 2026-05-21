@@ -12,18 +12,23 @@
 
 ### Validated
 
-(None yet — ship to validate)
+- ✓ 微信原生授权登录 — v1.2 (chooseAvatar + nickname flow)
+- ✓ 创建、编辑、删除清单（标题+可选描述） — v1.2
+- ✓ 清单内项目可任意嵌套分组，支持折叠/展开 — v1.2 (recursive tree component)
+- ✓ 用户自定义分类标签，新建清单默认放入「默认分类」 — v1.2
+- ✓ 搜索清单标题和清单内项目内容 — v1.2 (recursive search utility)
+- ✓ 按修改时间排序，支持手动拖拽调整 + 多个置顶 — v1.2
+- ✓ CSV 导出/导入（用户可导出重要清单备份到手机文件系统） — v1.2
+- ✓ 纯前端，数据存储在微信本地缓存（wx.setStorage） — v1.2
+- ✓ Qingdan Design System UI tokens (cream paper + terracotta accent) — v1.2
+- ✓ Lucide SVG icons replacing all emoji — v1.2
+- ✓ Show/hide completed checklists toggle — v1.2
+- ✓ Bulk check-all/reset-all actions — v1.2
+- ✓ iOS CSV export fallback via openDocument — v1.2
 
 ### Active
 
-- [ ] 微信原生授权登录
-- [ ] 创建、编辑、删除清单（标题+可选描述）
-- [ ] 清单内项目可任意嵌套分组，支持折叠/展开
-- [ ] 用户自定义分类标签，新建清单默认放入「默认分类」
-- [ ] 搜索清单标题和清单内项目内容
-- [ ] 按修改时间排序，支持手动拖拽调整 + 多个置顶
-- [ ] CSV 导出/导入（用户可导出重要清单备份到手机文件系统）
-- [ ] 纯前端，数据存储在微信本地缓存（wx.setStorage）
+(None — all v1.2 requirements shipped)
 
 ### Out of Scope
 
@@ -34,10 +39,12 @@
 
 ## Context
 
-- 技术栈：微信小程序（纯前端）
-- 存储：wx.setStorage（本地存储，10MB 上限）
-- 长期备份：用户手动导出 CSV 到手机文件系统（wx.saveFileToDisk）
-- 目标用户：个人用户，日常清单管理（买菜、搬家等）
+- **技术栈**: 微信小程序（纯前端）+ Lucide SVG icons + Qingdan Design System tokens
+- **存储**: wx.setStorage（本地存储，10MB 上限）
+- **长期备份**: 用户手动导出 CSV 到手机文件系统（wx.saveFileToDisk / wx.openDocument iOS fallback）
+- **目标用户**: 个人用户，日常清单管理（买菜、搬家等）
+- **代码规模**: 47 文件，~5430 LOC (JS/WXML/WXSS)
+- **Git history**: 74 commits, started 2026-02-12, last activity 2026-05-21
 
 ## Constraints
 
@@ -50,40 +57,15 @@
 
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
-| 本地存储 vs 云开发 | 零成本 + 离线可用 + 开发简单，CSV 导出解决长期备份 | ✓ 选择本地存储 |
-| CSV 导出/导入 | 用户自己权衡哪些清单需要备份，不占用微信存储空间 | ✓ 采用 |
-| 分类管理 | 用户自定义分类，非系统预设，更灵活 | ✓ 采用 |
-| 排序方式 | 默认按修改时间，支持拖拽 + 多个置顶 | ✓ 采用 |
-
-## Evolution
-
-This document evolves at phase transitions and milestone boundaries.
-
-**After each phase transition** (via `/gsd-transition`):
-1. Requirements invalidated? → Move to Out of Scope with reason
-2. Requirements validated? → Move to Validated with phase reference
-3. New requirements emerged? → Add to Active
-4. Decisions to log? → Add to Key Decisions
-5. "What This Is" still accurate? → Update if drifted
-
-**After each milestone** (via `/gsd-complete-milestone`):
-1. Full review of all sections
-2. Core Value check — still the right priority?
-3. Audit Out of Scope — reasons still valid?
-4. Update Context with current state
+| 本地存储 vs 云开发 | 零成本 + 离线可用 + 开发简单，CSV 导出解决长期备份 | ✓ Good |
+| CSV 导出/导入 | 用户自己权衡哪些清单需要备份，不占用微信存储空间 | ✓ Good |
+| 分类管理 | 用户自定义分类，非系统预设，更灵活 | ✓ Good |
+| 排序方式 | 默认按修改时间，支持拖拽 + 多个置顶 | ✓ Good |
+| TDesign Miniprogram | 快速启动，组件库现成可用 | ✓ Good |
+| Recursive tree component | WXML 不支持递归模板，用自引用组件实现嵌套 | ✓ Good |
+| Qingdan Design System | 奶油色 + 赤陶色视觉风格，脱离 TDesign/web 风格 | ✓ Good |
+| Lucide SVG icons | 1.5px monoline 风格一致，替换所有 emoji | ✓ Good |
+| iOS CSV export fallback | wx.saveFileToDisk 不支持 iOS，用 openDocument 替代 | ✓ Good |
 
 ---
-
-*Last updated: 2026-05-09 — Milestone v1.2 Qingdan Design System 替换*
-
-## Current Milestone: v1.2 纸与像素 — Qingdan Design System 替换
-
-**Goal:** 将现有 TDesign/web 风格 UI 完整替换为"清单 Qingdan"设计系统的纸与像素风格
-
-**Target features:**
-- 全局设计 tokens（奶油色 `#F8F4EC`、赤陶色 `#D6492A`、暖墨色系、圆角 12px/24rpx、柔和阴影）
-- Lucide SVG 图标系统（25 个 1.5px monoline 图标）替代 emoji
-- 首页、详情页、登录页、我的页视觉重设计
-- 自定义 Checkbox 组件（赤陶色 fill，3 态：未勾选/已勾选/部分勾选）
-- 微文案替换为 Qīngdān voice（冷静、无 emoji、中文优先）
-- **不改变**业务逻辑（数据模型、CSV 导入导出、分类管理、搜索、拖拽排序）
+*Last updated: 2026-05-21 after v1.2 milestone*
