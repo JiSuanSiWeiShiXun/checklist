@@ -211,13 +211,9 @@ Page({
   },
 
   _saveChecklist(checklist) {
-    console.log('[DEBUG] _saveChecklist called with checklist:', checklist.id, checklist.title, 'categoryId:', checklist.categoryId, 'items:', checklist.items?.length || 0);
-    console.log('[DEBUG] checklist items detail:', JSON.stringify(checklist.items, null, 2));
     try {
       const checklists = wx.getStorageSync('checklists') || [];
-      console.log('[DEBUG] checklists from storage before save:', checklists.length, checklists.map(c => ({ id: c.id, title: c.title, categoryId: c.categoryId })));
       const index = checklists.findIndex((c) => c.id === checklist.id);
-      console.log('[DEBUG] found checklist at index:', index);
       if (index === -1) {
         wx.showToast({ title: '清单未找到', icon: 'none' });
         return;
@@ -229,10 +225,6 @@ Page({
       };
       checklists[index] = checklistToSave;
       wx.setStorageSync('checklists', checklists);
-      console.log('[DEBUG] checklists after save:', checklists.length, checklists.map(c => ({ id: c.id, title: c.title, categoryId: c.categoryId })));
-      // Verify storage immediately
-      const verify = wx.getStorageSync('checklists') || [];
-      console.log('[DEBUG] verification - checklists from storage after setStorageSync:', verify.length, verify.map(c => ({ id: c.id, title: c.title, categoryId: c.categoryId })));
     } catch (e) {
       console.error('Storage save failed:', e);
       wx.showToast({ title: '存储失败: ' + (e.errMsg || e.message || '未知'), icon: 'none', duration: 3000 });
