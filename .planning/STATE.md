@@ -38,7 +38,9 @@ Last activity: 2026-05-21 — Milestone v1.2 completed and archived
 | 2 | Core Checklist | 3/3 | Complete | 2026-05-05 |
 | 3 | Organization | 3/3 | Complete | 2026-05-07 |
 | 4 | Data Portability | 2/2 | Complete | 2026-05-07 |
-| 5 | UI Redesign | 5/5 | Complete | 2026-05-20 |
+| 5 | 纸与像素 UI Redesign | 5/5 | Complete | 2026-05-11 |
+| 5.1 | iOS CSV Export Fix | 1/1 | Complete | 2026-05-21 |
+| 6 | Visibility + Bulk Actions | 1/1 | Complete | 2026-05-21 |
 
 ## Accumulated Context
 
