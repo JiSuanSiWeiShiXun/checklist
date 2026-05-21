@@ -78,7 +78,7 @@ Page({
 
     // Load toggle preference from storage
     const showCompleted = wx.getStorageSync('showCompletedChecklists');
-    if (showCompleted !== undefined && showCompleted !== '') {
+    if (typeof showCompleted === 'boolean') {
       this.setData({ showCompletedChecklists: showCompleted });
     }
 
@@ -282,11 +282,13 @@ Page({
 
   _loadChecklists() {
     const checklists = wx.getStorageSync('checklists') || [];
+    console.log('[DEBUG] _loadChecklists: checklists from storage:', checklists.length, checklists.map(c => ({ id: c.id, title: c.title, categoryId: c.categoryId, items: c.items?.length || 0 })));
     // Sort by updatedAt descending (newest first)
     checklists.sort((a, b) => b.updatedAt - a.updatedAt);
     const enriched = checklists.map((c) => {
       const progress = this._computeProgress(c.items);
       const cat = this._getCategoryById(c.categoryId);
+      console.log('[DEBUG] Enriching checklist:', c.title, 'categoryId:', c.categoryId, 'activeCategoryId:', this.data.activeCategoryId, 'progress:', progress);
       return {
         ...c,
         _percent: progress.percent,
@@ -300,20 +302,26 @@ Page({
 
     // Count completed checklists in active category
     const activeId = this.data.activeCategoryId;
+    console.log('[DEBUG] activeCategoryId:', activeId, 'categories:', this.data.categories.map(c => c.id));
     const allFiltered = enriched.filter(function (c) {
-      return c.categoryId === activeId;
+      const match = c.categoryId === activeId;
+      console.log('[DEBUG] Filtering checklist:', c.title, 'categoryId:', c.categoryId, 'activeId:', activeId, 'match:', match);
+      return match;
     });
+    console.log('[DEBUG] allFiltered count:', allFiltered.length, 'checklists:', allFiltered.map(c => c.title));
     const completedCount = allFiltered.filter(c => c._percent === 100 && c._total > 0).length;
 
-    // Filter by showCompletedChecklists toggle
+    // Always show all checklists regardless of completion status
+    // The filter is disabled: incomplete checklists must always be visible
     let displayChecklists = allFiltered;
-    if (!this.data.showCompletedChecklists) {
-      displayChecklists = allFiltered.filter(c => c._percent !== 100 || c._total === 0);
-    }
+    // if (!this.data.showCompletedChecklists) {
+    //   displayChecklists = allFiltered.filter(c => c._percent !== 100 || c._total === 0);
+    // }
 
     // Split into pinned and normal sections
     const pinnedChecklists = displayChecklists.filter(c => c.pinned);
     const normalChecklists = displayChecklists.filter(c => !c.pinned);
+    console.log('[DEBUG] pinnedChecklists:', pinnedChecklists.length, 'normalChecklists:', normalChecklists.length);
 
     // Per-section completed counts (always from full set, not filtered)
     const pinnedCompletedCount = allFiltered.filter(c => c.pinned && c._percent === 100 && c._total > 0).length;
