@@ -93,7 +93,7 @@
           <text class="toggle-count" wx:if="{{completedCount > 0 && !showCompletedChecklists}}">{{completedCount}}</text>
         </view>
       </view>
-      <view wx:for="{{pinnedChecklists}}" wx:key="id" class="checklist-card pinned" bindlongpress="onCardLongPress" bindtap="onChecklistTap" data-id="{{item.id}}" data-pinned="{{true}}">
+      <view wx:for="{{pinnedChecklists}}" wx:key="id" class="checklist-card pinned {{item._percent === 100 && item._total > 0 ? 'completed' : ''}}" bindlongpress="onCardLongPress" bindtap="onChecklistTap" data-id="{{item.id}}" data-pinned="{{true}}">
         <view class="card-row">
           <view class="drag-handle" wx:if="{{editMode}}" bindtouchstart="{{dragModule.onTouchStart}}" bindtouchmove="{{dragModule.onTouchMove}}" bindtouchend="{{dragModule.onTouchEnd}}" data-index="{{index}}" data-section="pinned" data-id="{{item.id}}">
             <image src="/static/icons/grip-vertical.svg" class="drag-icon-svg" />
@@ -101,12 +101,12 @@
           <view class="card-left">
             <view class="card-title-row">
               <image src="/static/icons/pin.svg" class="icon-pin" wx:if="{{item.pinned}}" />
-              <text class="card-title">{{item.title}}</text>
-              <text class="card-category-tag">{{item._categoryName}}</text>
+              <text class="card-title {{item._percent === 100 && item._total > 0 ? 'completed-text' : ''}}">{{item.title}}</text>
+              <text class="card-category-tag {{item._percent === 100 && item._total > 0 ? 'completed-text' : ''}}">{{item._categoryName}}</text>
             </view>
             <view class="card-meta-row">
-              <text class="card-time">{{item._formattedTime}}</text>
-              <view wx:if="{{item._total > 0}}" class="card-progress-badge">{{item._checked}}/{{item._total}}</view>
+              <text class="card-time {{item._percent === 100 && item._total > 0 ? 'completed-text' : ''}}">{{item._formattedTime}}</text>
+              <view wx:if="{{item._total > 0}}" class="card-progress-badge {{item._percent === 100 && item._total > 0 ? 'completed-badge' : ''}}">{{item._checked}}/{{item._total}}</view>
             </view>
           </view>
         </view>
@@ -125,7 +125,7 @@
           <text class="toggle-count" wx:if="{{completedCount > 0 && !showCompletedChecklists}}">{{completedCount}}</text>
         </view>
       </view>
-      <view wx:for="{{normalChecklists}}" wx:key="id" class="checklist-card" bindlongpress="onCardLongPress" bindtap="onChecklistTap" data-id="{{item.id}}" data-pinned="{{false}}">
+      <view wx:for="{{normalChecklists}}" wx:key="id" class="checklist-card {{item._percent === 100 && item._total > 0 ? 'completed' : ''}}" bindlongpress="onCardLongPress" bindtap="onChecklistTap" data-id="{{item.id}}" data-pinned="{{false}}">
         <view class="card-row">
           <view class="drag-handle" wx:if="{{editMode}}" bindtouchstart="{{dragModule.onTouchStart}}" bindtouchmove="{{dragModule.onTouchMove}}" bindtouchend="{{dragModule.onTouchEnd}}" data-index="{{index}}" data-section="normal" data-id="{{item.id}}">
             <image src="/static/icons/grip-vertical.svg" class="drag-icon-svg" />
@@ -133,12 +133,12 @@
           <view class="card-left">
             <view class="card-title-row">
               <image src="/static/icons/pin.svg" class="icon-pin" wx:if="{{item.pinned}}" />
-              <text class="card-title">{{item.title}}</text>
-              <text class="card-category-tag">{{item._categoryName}}</text>
+              <text class="card-title {{item._percent === 100 && item._total > 0 ? 'completed-text' : ''}}">{{item.title}}</text>
+              <text class="card-category-tag {{item._percent === 100 && item._total > 0 ? 'completed-text' : ''}}">{{item._categoryName}}</text>
             </view>
             <view class="card-meta-row">
-              <text class="card-time">{{item._formattedTime}}</text>
-              <view wx:if="{{item._total > 0}}" class="card-progress-badge">{{item._checked}}/{{item._total}}</view>
+              <text class="card-time {{item._percent === 100 && item._total > 0 ? 'completed-text' : ''}}">{{item._formattedTime}}</text>
+              <view wx:if="{{item._total > 0}}" class="card-progress-badge {{item._percent === 100 && item._total > 0 ? 'completed-badge' : ''}}">{{item._checked}}/{{item._total}}</view>
             </view>
           </view>
         </view>
