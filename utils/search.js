@@ -5,12 +5,12 @@
  * matchItems(items, keyword) — Recursive helper for nested item traversal
  *
  * Threat mitigation (T-03-05): keyword is trimmed and guarded against null/undefined.
- * Returns full list if keyword is falsy to prevent crash.
+ * Returns EMPTY array if keyword is falsy (user cleared search input).
  */
 
 function searchChecklists(checklists, keyword) {
   if (!keyword || !keyword.trim()) {
-    return checklists;
+    return [];  // Return empty array when keyword is cleared
   }
   var lower = keyword.toLowerCase().trim();
   return checklists.filter(function (checklist) {

@@ -150,7 +150,7 @@
   </view>
 
   <!-- FAB -->
-  <view class="fab" bindtap="onCreateChecklist">
+  <view class="fab" bindtap="onCreateChecklist" wx:if="{{!isSearchOpen}}">
     <image src="/static/icons/plus.svg" class="fab-icon-svg" />
   </view>
 
@@ -272,6 +272,9 @@
     <view class="search-empty" wx:elif="{{searchKeyword.length > 0}}">
       <image src="/static/icons/search.svg" class="search-empty-icon" />
       <text>没找到。换个词试试。</text>
+    </view>
+    <view class="search-empty" wx:else>
+      <text>输入关键词搜索清单</text>
     </view>
   </view>
 </view>
