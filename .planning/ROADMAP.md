@@ -20,7 +20,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [ ] **Phase 5.1: iOS CSV Export Fix** — Fix CSV export on iOS using openDocument as fallback (INSERTED)
 - [ ] **Phase 6: Checklist Visibility + Bulk Actions** — Show/hide completed checklists, check-all and reset actions (INSERTED)
 
-- [ ] **Phase 7: Asset API and MCP (P1)** — 本机后端
+- [x] **Phase 7: Asset API and MCP (P1)** — 本机后端
 - [ ] **Phase 8: Offline moving (P2)** — 小程序
 
 ## Phase Details
