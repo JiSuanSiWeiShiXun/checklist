@@ -36,23 +36,24 @@ function test(name, fn) {
 
 console.log('=== Search Tests ===\n');
 
-// Test 1: Empty keyword returns all
-test('returns all checklists when keyword is empty', () => {
+// Test 1: Clearing the search input shows no results
+test('returns no checklists when keyword is empty', () => {
   const checklists = [
     { id: '1', title: 'Shopping', items: [] },
     { id: '2', title: 'Work', items: [] },
   ];
   const result = searchChecklists(checklists, '');
-  assertEqual(result.length, 2, 'Should return all checklists');
+  assertEqual(result, [], 'Should return no checklists');
 });
 
-// Test 2: Null/undefined keyword
-test('returns all checklists when keyword is null', () => {
+// Test 2: Null, undefined, and whitespace-only keywords show no results
+test('returns no checklists when keyword is blank or absent', () => {
   const checklists = [
     { id: '1', title: 'Shopping', items: [] },
   ];
-  const result = searchChecklists(checklists, null);
-  assertEqual(result.length, 1, 'Should return all checklists');
+  for (const keyword of [null, undefined, '   ']) {
+    assertEqual(searchChecklists(checklists, keyword), [], 'Should return no checklists');
+  }
 });
 
 // Test 3: Search by title

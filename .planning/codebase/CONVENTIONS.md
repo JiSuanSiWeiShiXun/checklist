@@ -1,12 +1,13 @@
 # Coding Conventions
 
-**Analysis Date:** 2026-05-11
+**Analysis Date:** 2026-05-21
 
 ## Naming Patterns
 
 **Files:**
 - kebab-case for directories: `pages/index/`, `pages/detail/`, `components/tree-item/`
 - Matching name for page files: `index.js`, `index.wxml`, `index.wxss`, `index.json`
+- Test files: `test-<feature>.js` in `test/` directory
 
 **Functions:**
 - CamelCase for methods. Public/entry handlers use `on` prefix: `onLoad`, `onShow`, `onTabTap`, `onCardLongPress`, `onToggleItem`, `onCollapseItem`, `onDeleteItem`, `onNewItemInput`, `onAddItem`, `onSearchInput`, `onSearchConfirm`, `onSearchCancel`
@@ -127,7 +128,7 @@ return {
 
 **Events (outputs):**
 | Event | Detail | Triggered by |
-|-------|--------|-------------|
+|-------|--------|--------------|
 | `toggle` | `{ id: string }` | Leaf node checkbox tap |
 | `collapse` | `{ id: string }` | Parent chevron tap |
 | `delete` | `{ id: string }` | Confirm delete modal |
@@ -143,7 +144,7 @@ onChildToggle(e) {
 
 ## CSS Variable Usage
 
-**Design tokens** are defined in `app.wxss` under `:root`. All CSS uses design tokens exclusively — no hardcoded color values.
+**Design tokens** are defined in `app.wxss` under `:root`. All CSS uses design tokens exclusively — no hardcoded color values in most stylesheets.
 
 **Color variables (always used via `var()`):**
 - `--paper` (`#F8F4EC`) — app background
@@ -158,7 +159,7 @@ onChildToggle(e) {
 - `--done` (`#7A8B6E`) — sage for "done" state
 - `--warn`, `--danger`, `--info` — semantic colors
 
-**Spacing variables:** `--s-0` through `--s-10` (4px base). Not widely adopted yet — most styles use hardcoded `rpx` values.
+**Spacing variables:** `--s-0` through `--s-10` (4px base). Used in some styles but most styles use hardcoded `rpx` values.
 
 **Radius variables:** `--radius-1` (4px) through `--radius-4` (16px), `--radius-pill` (999px). Used for cards (`var(--radius-3)`), modals (`var(--radius-4)`), tabs (`var(--radius-pill)`).
 
@@ -166,16 +167,15 @@ onChildToggle(e) {
 
 **Shadow variables:** `--shadow-1` through `--shadow-pop`, `--shadow-inset`. Used on cards and FAB.
 
-**Motion variables:** `--ease-standard`, `--dur-fast`, `--dur-base`. Not yet widely adopted in component styles.
+**Motion variables:** `--ease-standard`, `--dur-fast`, `--dur-base`. Used in some transitions.
 
-**Consistency note:** `app.wxss` and `pages/index/index.wxss` consistently use CSS variables. `pages/detail/detail.wxss` mostly uses variables but hardcodes `border-radius: 24rpx` and `font-weight: 600` instead of `var(--radius-4)` and `var(--fw-semi)`.
+**Consistency note:** `app.wxss` and `pages/index/index.wxss` consistently use CSS variables. `pages/detail/detail.wxss` uses variables for most properties but has minor inconsistencies (hardcoded `border-radius: 24rpx`, `font-weight: 600` in some places).
 
 **SVG icon sizing:** Icons use `width`/`height` in `px` (not `rpx`), typically 16-24px. Example: `.fab-icon-svg { width: 24px; height: 24px; }`
 
 **Tint color:** `tintColor` property used on `<image>` elements for SVG recoloring:
 ```css
 .icon-pin { tintColor: var(--accent); }
-.chevron-svg { tintColor: var(--ink-3); }
 ```
 
 ## Microcopy Conventions
@@ -194,6 +194,78 @@ onChildToggle(e) {
 - `test/test-modal-microcopy.js` — checks for exclamation marks in modal titles/content
 - `test/test-toast-microcopy.js` — checks for exclamation marks and emoji in toast titles
 
+## Error Handling
+
+**Strategy:** Toast-based user notification with modal confirmation for destructive actions.
+
+**Patterns:**
+- Validation failures: `wx.showToast({ title: '...', icon: 'none' })`
+- Destructive actions: `wx.showModal` with confirm/cancel
+- Import failures: Toast with `icon: 'error'`
+- Storage errors: try/catch around `wx.setStorageSync`, toast on failure
+
+**Example from `pages/detail/detail.js`:**
+```js
+try {
+  wx.setStorageSync('checklists', checklists);
+} catch (e) {
+  console.error('Storage save failed:', e);
+  wx.showToast({ title: '存储失败: ' + (e.errMsg || e.message || '未知'), icon: 'none', duration: 3000 });
+  return;
+}
+```
+
+**Example from `pages/login/login.js`:**
+```js
+try {
+  wx.setStorageSync('userInfo', userInfo);
+} catch (e) {
+  wx.showToast({ title: '保存失败', icon: 'none' });
+  return;
+}
+```
+
+## Logging
+
+**Framework:** Native `console` object.
+
+**Patterns:**
+- `console.error('Storage save failed:', e)` — for storage/IO failures
+- `console.error('Write temp file failed:', e)` — for file system operations
+- `console.warn('Failed to cleanup temp file:', tempPath, e)` — for non-critical cleanup failures
+
+**No structured logging:** Uses plain console methods. No log levels or formatting.
+
+## Comments
+
+**When to Comment:**
+- JSDoc-style header comments for utility modules (`utils/csv.js`, `utils/search.js`)
+- Inline comments for state groupings in page data declarations (`// category state`, `// sort/pin/edit state`)
+- Threat mitigation comments (`// Threat mitigation (T-03-05)`)
+- Guard/clamp comments for edge case handling (`// Guard: validate indices (T-03-08 mitigation)`)
+
+**JSDoc/TSDoc:**
+- Used in utility files for module-level documentation:
+```js
+/**
+ * CSV export utility for checklist data.
+ *
+ * exportChecklistToCSV(checklist) — produces valid CSV with indent-based hierarchy
+ */
+```
+
+## Function Design
+
+**Size:** Functions typically 10-30 lines. Complex operations split into helper methods.
+
+**Parameters:**
+- Event handlers receive `e` (event object), access data via `e.detail`, `e.currentTarget.dataset`
+- Private helpers receive domain-specific parameters (id, checklist, etc.)
+
+**Return Values:**
+- Event handlers: None (side-effect only, call `setData` or `wx.*` APIs)
+- Private helpers: Return computed values (transformed arrays, objects)
+
 ## Module Design
 
 **No barrel files.** Each module exports only its public API.
@@ -205,6 +277,8 @@ onChildToggle(e) {
 
 **Page files:** Single `Page({ ... })` call per file. No exported functions.
 
+**Component files:** Single `Component({ ... })` call per file.
+
 ## Page Lifecycle Usage
 
 | Lifecycle | Files | Purpose |
@@ -214,6 +288,37 @@ onChildToggle(e) {
 
 **Safe area handling:** `statusBarHeight` retrieved via `wx.getSystemInfoSync()` in `onLoad` of `index` and `detail` pages, applied as inline style padding.
 
+## WXS (WeiXin Script) Usage
+
+**Purpose:** Performance-critical touch event handling in view layer.
+
+**Location:** `pages/index/index.wxml` — inline `<wxs module="dragModule">` for drag-and-drop.
+
+**Pattern:**
+```xml
+<wxs module="dragModule">
+  var lastY = 0;
+
+  function onTouchStart(event) {
+    var instance = event.instance;
+    var dataset = instance.getDataset();
+    // ...
+    event.instance.callMethod('onDragStart', { ... });
+  }
+
+  module.exports = {
+    onTouchStart: onTouchStart,
+    onTouchMove: onTouchMove,
+    onTouchEnd: onTouchEnd
+  };
+</wxs>
+```
+
+**Key characteristics:**
+- WXS runs natively in view layer (separate from page JS thread)
+- Uses `var` syntax (ES5-compatible)
+- Calls back to page methods via `event.instance.callMethod()`
+
 ---
 
-*Convention analysis: 2026-05-11*
+*Convention analysis: 2026-05-21*

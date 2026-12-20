@@ -1,6 +1,6 @@
 # External Integrations
 
-**Analysis Date:** 2026-05-11
+**Analysis Date:** 2026-05-21
 
 ## WeChat Platform APIs Used
 
@@ -17,11 +17,12 @@ Used throughout all pages for local data persistence. No cloud storage or extern
 | `userInfo` | Object | `app.js`, `pages/login/login.js`, `pages/mine/mine.js` | User profile (avatarUrl, nickName) |
 | `checklists` | Array | `pages/index/index.js`, `pages/detail/detail.js`, `pages/mine/mine.js`, `pages/category-manage/category-manage.js` | All checklist data with hierarchical items |
 | `categories` | Array | `pages/index/index.js`, `pages/category-manage/category-manage.js` | User-created category definitions |
+| `showCompletedChecklists` | Boolean | `pages/index/index.js` | Toggle preference for showing/hiding completed checklists |
 | `phase3_migrated` | Boolean | `pages/index/index.js` | Migration flag for checklist data schema upgrade |
 
 ### File System
 
-**API:** `wx.getFileSystemManager()` → `readFileSync()`, `writeFileSync()`, `unlinkSync()`
+**API:** `wx.getFileSystemManager()` -> `readFileSync()`, `writeFileSync()`, `unlinkSync()`
 
 Used in three locations:
 - `pages/index/index.js:472-485` — writes CSV export to temp file, saves to disk, cleans up
@@ -37,15 +38,15 @@ Used in three locations:
 
 | API | Usage |
 |-----|-------|
-| `wx.navigateTo` | `pages/index/index.js:239` → detail page; `pages/index/index.js:373` → category manage; `pages/index/index.js:644` → detail from search |
-| `wx.navigateBack` | `pages/detail/detail.js:229` → back to index; `pages/category-manage/category-manage.js:97` → back after delete |
-| `wx.switchTab` | `pages/login/login.js:44` → switch to home tab after login |
-| `wx.redirectTo` | `pages/mine/mine.js:14` → redirect to login if not authenticated |
+| `wx.navigateTo` | `pages/index/index.js:239` -> detail page; `pages/index/index.js:373` -> category manage; `pages/index/index.js:644` -> detail from search |
+| `wx.navigateBack` | `pages/detail/detail.js:229` -> back to index; `pages/category-manage/category-manage.js:97` -> back after delete |
+| `wx.switchTab` | `pages/login/login.js:44` -> switch to home tab after login |
+| `wx.redirectTo` | `pages/mine/mine.js:14` -> redirect to login if not authenticated |
 
 ### System Information
 
 **API:** `wx.getSystemInfoSync()` — reads `statusBarHeight` for custom navigation bar positioning
-- `pages/index/index.js:44`
+- `pages/index/index.js:49`
 - `pages/detail/detail.js:16`
 
 ### UI Dialogs
@@ -84,8 +85,8 @@ Used in three locations:
 
 **Data Flow:**
 ```
-Export: checklist → utils/csv.js → temp file → wx.saveFileToDisk → user's phone
-Import: WeChat chat → wx.chooseMessageFile → temp file → utils/csv.js → new checklist
+Export: checklist -> utils/csv.js -> temp file -> wx.saveFileToDisk -> user's phone
+Import: WeChat chat -> wx.chooseMessageFile -> temp file -> utils/csv.js -> new checklist
 ```
 
 ## Third-Party SDKs
@@ -93,10 +94,9 @@ Import: WeChat chat → wx.chooseMessageFile → temp file → utils/csv.js → 
 ### TDesign Mini Program
 
 - **Package:** `tdesign-miniprogram`
-- **Location:** `miniprogram_npm/tdesign-miniprogram/`
-- **Status:** Pre-bundled into `miniprogram_npm/` via `packNpmManually: true` in `project.config.json`
+- **Status:** Available in `miniprogram_npm/` (built via npm pack process)
 - **Available components:** ~80+ (action-sheet, button, dialog, drawer, popup, tabs, tree-select, etc.)
-- **Currently used:** None of the TDesign components are imported in any page's `usingComponents`. The custom `tree-item` component is used instead for the hierarchical checklist UI.
+- **Currently used:** None of the TDesign components are imported in any page's `usingComponents`. The custom `tree-item` component (`components/tree-item/`) is used instead for the hierarchical checklist UI.
 
 ## Authentication & Identity
 
@@ -119,7 +119,7 @@ Import: WeChat chat → wx.chooseMessageFile → temp file → utils/csv.js → 
 ## Environment Configuration
 
 **App Configuration (`app.json`):**
-- TabBar: 2 tabs (首页 → `pages/index/index`, 我的 → `pages/mine/mine`)
+- TabBar: 2 tabs (首页 -> `pages/index/index`, 我的 -> `pages/mine/mine`)
 - Window: navigation bar title "清单", white background, black text style
 - Background color: `#F8F4EC` (warm cream matching design tokens)
 
@@ -142,4 +142,4 @@ Import: WeChat chat → wx.chooseMessageFile → temp file → utils/csv.js → 
 
 ---
 
-*Integration audit: 2026-05-11*
+*Integration audit: 2026-05-21*
