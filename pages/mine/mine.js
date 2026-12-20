@@ -62,6 +62,7 @@ Page({
       content: '清除登录信息？之后需要重新登录。',
       success: (res) => {
         if (res.confirm) {
+          app.moving.disconnect();
           store.remove('userInfo');
           app.globalData.userInfo = null;
           wx.showToast({ title: '已清除', icon: 'success' });

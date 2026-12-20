@@ -53,6 +53,9 @@
     <view class="header-row">
       <text class="page-title">我的清单</text>
       <view class="header-actions">
+        <navigator class="move-link" url="/pages/moving/moving" wx:if="{{!editMode}}">
+          <image src="/static/icons/package.svg" />搬家
+        </navigator>
         <view class="action-icon" bindtap="onEditToggle" wx:if="{{filteredChecklists.length > 0}}">
           <text>{{editMode ? '完成' : '编辑'}}</text>
         </view>
