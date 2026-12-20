@@ -1,0 +1,36 @@
+name: qingdan
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: qingdan
+      POSTGRES_PASSWORD: local_admin
+    volumes: [data:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U postgres -d qingdan]
+      interval: 2s
+      retries: 20
+    networks: [private]
+  migrate:
+    build: .
+    image: qingdan-api:local
+    command: [migrate]
+    environment:
+      DATABASE_URL: postgres://postgres:local_admin@db/qingdan?sslmode=disable
+    depends_on:
+      db: {condition: service_healthy}
+    networks: [private]
+  qingdan-api:
+    image: qingdan-api:local
+    pull_policy: never
+    ports: ['127.0.0.1:18771:8080']
+    environment:
+      DATABASE_URL: postgres://qingdan_app:local_app@db/qingdan?sslmode=disable
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    networks: [private, default]
+volumes:
+  data:
+networks:
+  private:
+    internal: true

@@ -29,3 +29,7 @@ project.private.config.json
 *.pfx
 id_rsa
 id_ed25519
+
+# Local Qingdan tools and build products
+/.local/
+/server/bin/

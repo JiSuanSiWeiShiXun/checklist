@@ -1,0 +1,69 @@
+# qingdan-api（仅本机）
+
+在 `server/` 下运行，需要 Docker Desktop（Linux 容器，amd64）、Compose v2、可用的 Go 1.26.8 工具链和 PowerShell。`local.ps1` 交叉编译静态 Go 二进制再构建镜像，不需在容器里下载依赖。Compose 仅映射 `127.0.0.1:18771`，独立 PG17 没有宿主机端口。库密码是本地开发常量，**不要将此配置发布到公网**。无照片、微信登录、统一登录或生产路由。
+
+```powershell
+cd server
+./local.ps1 -Test  # 在随机项目和临时卷跑 PG 集成测试，结束后只清理该测试项目
+./local.ps1        # build + compose up -d；迁移服务运行 goose 后退出
+# 正式个人数据请填本人已核实的 Keycloak sub（UUID），不要使用按应用划分的 subject。
+$sub = [guid]::NewGuid().ToString()  # 仅测试账号！每个不同的 sub 都是独立账号
+$env:QINGDAN_PAT = (docker compose exec -T qingdan-api /qingdan-api issue $sub 720h).Trim()
+$headers = @{Authorization="Bearer $env:QINGDAN_PAT"}
+$api = 'http://127.0.0.1:18771/qingdan/api/v1'
+Invoke-RestMethod "$api/me" -Headers $headers
+```
+
+账户由本机容器命令管理，不对 HTTP 开放签发。`issue SUB [有效期]` 默认 30 天，格式 `qd.SUB.TOKEN_ID.随机串`，只输出一次，库中只存摘要和元数据。`users.keycloak_sub` 与内部 owner UUID 一致，以后可直接用经校验的 sub 查询；尚不验证 OAuth。显示名/邮箱未登记时为空，以 sub 确认身份。给每个客户端单独签发；不要把 PAT 写入项目、命令历史、日志或截图。用完执行：
+
+```powershell
+$tokenID = $env:QINGDAN_PAT.Split('.')[2]
+docker compose exec -T qingdan-api /qingdan-api revoke $sub $tokenID
+Remove-Item Env:QINGDAN_PAT
+docker compose down  # 保留 qingdan_data；不要带 -v
+```
+
+## 连到 AI 客户端
+
+从已设置上述环境变量的终端启动客户端；重启终端后要从密码管理器重新加载。Codex：
+
+```powershell
+codex mcp add qingdan --url http://127.0.0.1:18771/qingdan/mcp --bearer-token-env-var QINGDAN_PAT
+codex mcp list
+```
+
+Claude Code（支持环境变量展开的版本；PowerShell 单引号保留占位符）：
+
+```powershell
+claude mcp add --transport http --scope local qingdan http://127.0.0.1:18771/qingdan/mcp --header 'Authorization: Bearer ${QINGDAN_PAT}'
+claude mcp get qingdan
+```
+
+先让客户端调用 `whoami`，再尝试：“录入电饭煲，位置旧家/厨房；建搬家场景，目的地新家，把电饭煲复制进去。”按场景查询 `get_scene`，重名会返回候选。服务使用官方 Go SDK 无会话 Streamable HTTP，提供 21 个工具、`moving_assistant` 和 `qingdan://scenes/{id}/report`。删除、推进、写回、撤销先 `dry_run:true`（回滚整个事务），获得同意后 `confirm:true`。`undo_last` 按整次 MCP 操作撤销，遇到新修改或引用会拒绝。整箱 OK 只标记待核对项，不抹掉已报丢失/损坏。PAT 不适用于 Claude 网页版连接器。
+
+## REST 契约
+
+设计背景见私有方案文档。除微信/绑定/照片外均在 `/qingdan/api/v1` 下。请求 JSON；CSV 导入为 UTF-8 原文。错误返回 `code/message/request_id`；跨账户对象 404。列表返回 `{items,cursor?}`，`limit` 默认 100，最大 500。PATCH 用 `expected_version` 或 `If-Match` 做乐观检查（冲突 409 附 `current`）。写入都可带 `Idempotency-Key`，同一用户重复相同请求复用结果，不同内容返回 409。请求体最大 5 MiB。价格字段 `purchase_price_cents` 是分，别名 `price` 是元。示例：
+
+```text
+POST /items                         {"items":[{"name":"电饭煲","location":"旧家/厨房"}]}
+POST /scenes                        {"type":"move","title":"搬家","to_location":"新家"}
+POST /scenes/{id}/copy-from-items   {"filter":{"locations":["旧家"]}}
+POST /scenes/{id}/items:batch       {"updates":[{"entry":"电饭煲","decision":"keep"}]}
+POST /scenes/{id}/advance           {"to_phase":"packing"}
+PATCH /scene-items/{entry_id}       {"pack_status":"packed","box":"A01"}
+POST /scenes/{id}/advance           {"to_phase":"unpacking"}
+POST /boxes/{box_id}/check-all      {}
+POST /scenes/{id}/advance           {"to_phase":"done"}
+GET /scenes/{id}/report
+POST /scenes/{id}/finalize          {"dry_run":true}
+POST /scenes/{id}/finalize          {"confirm":true}
+```
+
+- `GET /sync/changes?since=0` 返回 `{changes:[{entity,row,action}],cursor,has_more}`；按实体 ID 覆盖，`deleted_at` 非空即移除，持久化后再推进游标。后续使用原样游标。事件包含历史快照，和幂等结果一样随数据增长，适用于个人本机规模。
+- `POST /sync/push`：`{"operations":[{"client_op_id":"唯一值","entity":"scene_items","id":"条目 UUID","base_version":1,"updated_at":"2026-12-21T00:00:00Z","patch":{"decision":"keep"}}]}`。一次请求原子执行，支持五类业务表的更新；新增、删除、阶段推进用相应 REST 路由及幂等键。过期版本按字段合并；同字段以客户端时间与服务器行时间比较，返回 `results[].conflicts` 并记录 `sync_conflict`。
+- `POST /import/local` 接收 `{checklists,categories}`，内容摘要去重，保留 general 层级、勾选、分类；CSV 接受旧清单或 `name,category,brand,model,quantity,price,purchase_date,location_path,tags,notes`（标签用 `|` 分隔）。场景 CSV 按旧清单格式，不包含完整搬家审计数据，不能替代数据库备份。
+
+## 开发
+
+修改 SQL 后在本目录用 sqlc v1.30.0 `sqlc generate` 再提交生成文件。`go vet ./...`、`go test ./...`（未设置 DATABASE_URL 时跳过真实 PG 用例）、`./local.ps1 -Test`。迁移仅由独立管理员连接执行；运行时拒绝 superuser/BYPASSRLS。每个业务事务用参数化 `set_config(...,true)` 设本地 owner；复合外键和 FORCE RLS 兜底，按 owner 串行执行防止增量流漏读。仅 `server/` 内的 Compose 服务属于本项目。
