@@ -1,3 +1,4 @@
+const store = require('../../utils/store');
 const app = getApp();
 const { generateUUID } = require('../../utils/uuid');
 const { searchChecklists } = require('../../utils/search');
@@ -50,7 +51,7 @@ Page({
     this.setData({ statusBarHeight: systemInfo.statusBarHeight });
 
     // Check login status from storage directly
-    const userInfo = wx.getStorageSync('userInfo');
+    const userInfo = store.get('userInfo');
     const isLoggedIn = userInfo && userInfo.nickName && userInfo.nickName.trim() !== '';
 
     if (!isLoggedIn) {
@@ -66,7 +67,7 @@ Page({
 
   onShow() {
     // Re-check login status from storage on every show
-    const userInfo = wx.getStorageSync('userInfo');
+    const userInfo = store.get('userInfo');
     const isLoggedIn = userInfo && userInfo.nickName && userInfo.nickName.trim() !== '';
 
     if (isLoggedIn) {
@@ -77,7 +78,7 @@ Page({
     }
 
     // Load toggle preference from storage
-    const showCompleted = wx.getStorageSync('showCompletedChecklists');
+    const showCompleted = store.get('showCompletedChecklists');
     if (typeof showCompleted === 'boolean') {
       this.setData({ showCompletedChecklists: showCompleted });
     }
@@ -97,31 +98,31 @@ Page({
   },
 
   _ensureDefaultCategory() {
-    let categories = wx.getStorageSync('categories');
+    let categories = store.get('categories');
     if (!categories || categories.length === 0) {
       categories = [{ id: 'default', name: '默认分类', createdAt: Date.now() }];
-      wx.setStorageSync('categories', categories);
+      store.set('categories', categories);
     }
     const hasDefault = categories.some(function (c) {
       return c.id === 'default';
     });
     if (!hasDefault) {
       categories.unshift({ id: 'default', name: '默认分类', createdAt: Date.now() });
-      wx.setStorageSync('categories', categories);
+      store.set('categories', categories);
     }
     this._migrateChecklists();
     this.setData({ categories: categories });
   },
 
   _migrateChecklists() {
-    const migrationFlag = wx.getStorageSync('phase3_migrated');
+    const migrationFlag = store.get('phase3_migrated');
     if (migrationFlag) return;
-    let checklists = wx.getStorageSync('checklists') || [];
+    let checklists = store.get('checklists') || [];
     if (checklists.length === 0) {
-      wx.setStorageSync('phase3_migrated', true);
+      store.set('phase3_migrated', true);
       return;
     }
-    const categories = wx.getStorageSync('categories') || [];
+    const categories = store.get('categories') || [];
     const validIds = categories.map(function (c) {
       return c.id;
     });
@@ -134,9 +135,9 @@ Page({
       return c;
     });
     if (changed) {
-      wx.setStorageSync('checklists', checklists);
+      store.set('checklists', checklists);
     }
-    wx.setStorageSync('phase3_migrated', true);
+    store.set('phase3_migrated', true);
   },
 
   onSearch(e) {
@@ -199,7 +200,7 @@ Page({
   onToggleShowCompleted() {
     const newVal = !this.data.showCompletedChecklists;
     this.setData({ showCompletedChecklists: newVal });
-    wx.setStorageSync('showCompletedChecklists', newVal);
+    store.set('showCompletedChecklists', newVal);
     this._loadChecklists();
   },
 
@@ -281,7 +282,7 @@ Page({
   },
 
   _loadChecklists() {
-    const checklists = wx.getStorageSync('checklists') || [];
+    const checklists = store.get('checklists') || [];
     // Sort by updatedAt descending (newest first)
     checklists.sort((a, b) => b.updatedAt - a.updatedAt);
     const enriched = checklists.map((c) => {
@@ -345,7 +346,7 @@ Page({
   },
 
   _saveChecklists(checklists) {
-    wx.setStorageSync('checklists', checklists);
+    store.set('checklists', checklists);
     this._loadChecklists();
   },
 
@@ -421,7 +422,7 @@ Page({
       name: name,
       createdAt: Date.now(),
     }];
-    wx.setStorageSync('categories', categories);
+    store.set('categories', categories);
     this.setData({
       categories: categories,
       showCategoryCreateModal: false,
@@ -529,7 +530,7 @@ Page({
   },
 
   _exportChecklistCSV(id) {
-    const checklists = wx.getStorageSync('checklists') || [];
+    const checklists = store.get('checklists') || [];
     const checklist = checklists.find(c => c.id === id);
     if (!checklist) return;
     const csvContent = exportChecklistToCSV(checklist);

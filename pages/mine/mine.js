@@ -1,3 +1,4 @@
+const store = require('../../utils/store');
 const app = getApp();
 const { importCSVToChecklist } = require('../../utils/csv');
 const { generateUUID } = require('../../utils/uuid');
@@ -10,7 +11,7 @@ Page({
 
   async onLoad() {
     // Check login status from storage directly (not just the startup promise)
-    const userInfo = wx.getStorageSync('userInfo');
+    const userInfo = store.get('userInfo');
     const isLoggedIn = userInfo && userInfo.nickName && userInfo.nickName.trim() !== '';
 
     if (!isLoggedIn) {
@@ -26,7 +27,7 @@ Page({
 
   onShow() {
     // Re-check login status from storage on every show
-    const userInfo = wx.getStorageSync('userInfo');
+    const userInfo = store.get('userInfo');
     const isLoggedIn = userInfo && userInfo.nickName && userInfo.nickName.trim() !== '';
 
     if (!isLoggedIn) {
@@ -61,7 +62,7 @@ Page({
       content: '清除登录信息？之后需要重新登录。',
       success: (res) => {
         if (res.confirm) {
-          wx.removeStorageSync('userInfo');
+          store.remove('userInfo');
           app.globalData.userInfo = null;
           wx.showToast({ title: '已清除', icon: 'success' });
           // Redirect to login page after clearing
@@ -101,7 +102,7 @@ Page({
         }
 
         // Get existing checklist names
-        var checklists = wx.getStorageSync('checklists') || [];
+        var checklists = store.get('checklists') || [];
         var existingNames = [];
         for (var i = 0; i < checklists.length; i++) {
           existingNames.push(checklists[i].title);
@@ -116,7 +117,7 @@ Page({
 
         // Push new checklist and save
         checklists.push(result);
-        wx.setStorageSync('checklists', checklists);
+        store.set('checklists', checklists);
 
         wx.showToast({ title: '已导入', icon: 'success' });
       },

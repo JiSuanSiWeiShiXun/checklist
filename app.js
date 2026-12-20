@@ -1,3 +1,4 @@
+const store = require('./utils/store');
 App({
   globalData: {
     userInfo: null,
@@ -7,7 +8,7 @@ App({
   onLaunch() {
     this.loginReady = new Promise((resolve) => {
       try {
-        const userInfo = wx.getStorageSync('userInfo');
+        const userInfo = store.get('userInfo');
         if (userInfo && userInfo.nickName && userInfo.nickName.trim() !== '') {
           this.globalData.userInfo = userInfo;
           resolve(true);

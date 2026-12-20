@@ -1,3 +1,4 @@
+const store = require('../../utils/store');
 Page({
   data: {
     avatarUrl: '',
@@ -34,7 +35,7 @@ Page({
     app.globalData.userInfo = userInfo;
 
     try {
-      wx.setStorageSync('userInfo', userInfo);
+      store.set('userInfo', userInfo);
     } catch (e) {
       wx.showToast({ title: '保存失败', icon: 'none' });
       return;

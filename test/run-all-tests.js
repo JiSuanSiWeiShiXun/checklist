@@ -12,6 +12,7 @@ const testFiles = [
   'test-uuid.js',
   'test-progress.js',
   'test-storage.js',
+  'test-store.js',
 ];
 
 console.log('╔════════════════════════════════════════════════════════════╗');
