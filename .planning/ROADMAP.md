@@ -2,7 +2,7 @@
 
 ## Overview
 
-Build a pure-frontend WeChat Mini Program for checklist management. Users create hierarchical checklists (grocery lists, moving inventories), manage them with categories/search/sort, and back up data via CSV export/import. No backend, no cloud costs -- everything runs on wx.setStorage local storage.
+v2.0：为 AI 录入与跨端同步引入本机后端，保留离线优先。阶段 5.1/6 旧待办不阻塞本里程碑。
 
 ## Phases
 
@@ -20,7 +20,19 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [ ] **Phase 5.1: iOS CSV Export Fix** — Fix CSV export on iOS using openDocument as fallback (INSERTED)
 - [ ] **Phase 6: Checklist Visibility + Bulk Actions** — Show/hide completed checklists, check-all and reset actions (INSERTED)
 
+- [ ] **Phase 7: Asset API and MCP (P1)** — 本机后端
+- [ ] **Phase 8: Offline moving (P2)** — 小程序
+
 ## Phase Details
+
+### Phase 7: Asset API and MCP (P1)
+**Goal:** 独立 Go、PG17、sqlc、goose、PAT、REST、Streamable HTTP MCP，除照片和身份平台外覆盖资产、场景、REST 和 AI 工具（见私有方案文档）。
+**Success Criteria:** Compose 实跑；真实 PG 两账号隔离反例、审计、确认预览和三阶段端到端通过。
+
+### Phase 8: Offline moving (P2)
+**Depends on:** Phase 7
+**Goal:** 本地仓储、保留 general、迁移、三阶段按箱勾选与离线重放。
+**Success Criteria:** Node 回归及离线重放测试、与 P1 联调通过。
 
 ### Phase 1: Setup + Auth
 **Goal**: User can open the mini program and log in with their WeChat identity

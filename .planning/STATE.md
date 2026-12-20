@@ -1,36 +1,29 @@
 ---
 gsd_state_version: "1.0"
-milestone: v1.2
-status: Complete
-stopped_at: Completed — Phase 5 UI Redesign verified and shipped
-last_updated: "2026-12-20T18:08:59.624Z"
+milestone: v2.0
+milestone_name: 物品资产清单
+status: executing
+last_updated: 2026-12-21
 last_activity: 2026-12-21
-last_activity_desc: Public repository preparation verified
-state_head: 3add077fc67262e07b614791322c41267b153ecd
+last_activity_desc: Public repository preparation verified; starting v2.0
 progress:
-  total_phases: 5
-  completed_phases: 5
-  total_plans: 15
-  completed_plans: 15
-  percent: 100
-milestone_name: 纸与像素 — Qingdan Design System 替换
+  total_phases: 2
+  completed_phases: 0
 ---
 
 # Project State
 
-## Project Reference
+## Quick Tasks Completed
 
-See: .planning/PROJECT.md (updated 2026-05-09)
+| # | Description | Date | Commit | Status | Directory |
+|---|-------------|------|--------|--------|-----------|
+| 261221-2o3 | Sanitize repository history and prepare public GitHub publication | 2026-12-21 | 3add077 | passed | [261221-2o3-sanitize-repository-history-and-prepare-](./quick/261221-2o3-sanitize-repository-history-and-prepare-/) |
 
-**Core value:** 让用户快速创建和管理分层清单，在需要时逐一确认，防止遗漏
-**Current focus**: Milestone v1.2 完成 — 准备发布
+261221-1xm — 方案与约束更新。仅授权本地开发，远端就绪前暂缓 PR。
 
 ## Current Position
 
-Phase: Complete
-Plan: —
-Status: Complete
-Last activity: 2026-12-21 — Public repository preparation verified
+Phase: 7 (P1)
 
 ## Phase History
 
@@ -72,23 +65,3 @@ Last activity: 2026-12-21 — Public repository preparation verified
 - [Phase 05-ui-redesign]: Home page index.wxss fully converted to design tokens; index.wxml emoji replaced with Lucide SVG icons (05-02)
 - [Phase 05-ui-redesign]: All toast/modal messages use Qīngdān voice; emoji swept from chrome; TDesign npm dependency removed (05-05)
 - [Phase 05-ui-redesign-verified]: Modal buttons fixed, search layout adjusted, category active state enhanced, duplicate category check added
-
-### Pending Todos
-
-None — Milestone v1.2 complete
-
-### Blockers/Concerns
-
-None.
-
-### Quick Tasks Completed
-
-| # | Description | Date | Commit | Status | Directory |
-|---|-------------|------|--------|--------|-----------|
-| 261221-2o3 | Sanitize repository history and prepare public GitHub publication | 2026-12-21 | 3add077 | passed | [261221-2o3-sanitize-repository-history-and-prepare-](./quick/261221-2o3-sanitize-repository-history-and-prepare-/) |
-
-## Session Continuity
-
-Last session: 2026-05-20T13:30:00.000Z
-Stopped at: Milestone v1.2 complete — ready to ship
-Resume file: None
