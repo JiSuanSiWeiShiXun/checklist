@@ -1,118 +1,290 @@
 # Testing Patterns
 
-**Analysis Date:** 2026-05-11
+**Analysis Date:** 2026-05-21
 
 ## Test Framework
 
-**Status: No formal test framework.**
+**Runner:**
+- Node.js manual test runner (`test/run-all-tests.js`)
+- No Jest, Vitest, or other test framework installed
+- Each test file is a standalone Node.js script with custom assertion functions
 
-This project has **no automated test framework** installed. No `jest`, `vitest`, `mocha`, or similar. No `package.json` with test dependencies. No test runner configuration.
+**Assertion Library:**
+- Custom inline assertions: `assertTrue`, `assertEqual`, `assertNotNull`, `assertMatch`
+- Pattern used across all test files:
+```js
+function assertTrue(value, message) {
+  if (!value) {
+    throw new Error(message || 'Assertion failed');
+  }
+}
 
-**Microcopy audit scripts** in `test/` directory are Node.js scripts run manually via `node test/<filename>`:
-- `test/test-modal-microcopy.js` (90 lines) — audits `wx.showModal` title/content strings
-- `test/test-toast-microcopy.js` (90 lines) — audits `wx.showToast` title strings
-
-**Run commands:**
-```bash
-node test/test-modal-microcopy.js    # Audit modal microcopy
-node test/test-toast-microcopy.js    # Audit toast microcopy
+function test(name, fn) {
+  testsRun++;
+  try {
+    fn();
+    testsPassed++;
+    console.log(`✓ ${name}`);
+  } catch (e) {
+    testsFailed++;
+    console.log(`✗ ${name}`);
+    console.log(`  ${e.message}`);
+  }
+}
 ```
 
-Both scripts use `fs.readFileSync` to scan source files and regex to extract UI text. They check against the "Qingdan voice" conventions: no exclamation marks, no emoji in toast titles.
+**Run Commands:**
+```bash
+node test/run-all-tests.js       # Run all test suites
+node test/test-uuid.js           # Run UUID tests only
+node test/test-csv.js            # Run CSV tests only
+node test/test-search.js         # Run Search tests only
+node test/test-progress.js       # Run Progress tests only
+node test/test-storage.js        # Run Storage tests only
+node test/test-modal-microcopy.js # Audit modal microcopy
+node test/test-toast-microcopy.js # Audit toast microcopy
+```
 
 ## Test File Organization
 
 **Location:** Top-level `test/` directory, not co-located with source.
 
-**Naming:** `test-<feature>-microcopy.js`
+**Naming:** `test-<feature>.js`
 
 **Structure:**
 ```
 project-root/
 ├── test/
-│   ├── test-modal-microcopy.js   # Modal text audit
-│   └── test-toast-microcopy.js   # Toast text audit
+│   ├── run-all-tests.js         # Master test runner
+│   ├── test-uuid.js             # UUID generation tests (115 lines)
+│   ├── test-csv.js              # CSV export/import tests (206 lines)
+│   ├── test-search.js           # Search functionality tests (191 lines)
+│   ├── test-progress.js         # Progress calculation tests (226 lines)
+│   ├── test-storage.js          # Storage CRUD tests (249 lines)
+│   ├── test-modal-microcopy.js  # Modal text audit (91 lines)
+│   └── test-toast-microcopy.js  # Toast text audit (91 lines)
 ```
 
-**Audit pattern:** Each script:
-1. Defines a list of page files to scan
-2. Uses regex to extract specific API calls (`wx.showModal`, `wx.showToast`)
-3. Validates extracted strings against convention rules
-4. Reports pass/fail per file with console.log
-5. Exits with code 0 (pass) or 1 (fail)
+## Test Structure
 
+**Suite Organization:**
 ```javascript
-// Pattern from test-modal-microcopy.js
-const blockRegex = /wx\.showModal\s*\(\s*\{([^}]+)\}\s*\)/g;
-let blockMatch;
-while ((blockMatch = blockRegex.exec(source)) !== null) {
-  const block = blockMatch[1];
-  const titleMatch = block.match(/title\s*:\s*['"`]([^'"`]+)['"`]/);
-  // ... validate and report
+// Standard pattern from test-uuid.js
+let testsRun = 0;
+let testsPassed = 0;
+let testsFailed = 0;
+
+function test(name, fn) {
+  testsRun++;
+  try {
+    fn();
+    testsPassed++;
+    console.log(`✓ ${name}`);
+  } catch (e) {
+    testsFailed++;
+    console.log(`✗ ${name}`);
+    console.log(`  ${e.message}`);
+  }
+}
+
+console.log('=== UUID Tests ===\n');
+
+test('generates valid UUID format', () => {
+  const uuid = generateUUID();
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  assertMatch(uuid, uuidPattern, 'Should match UUID v4 format');
+});
+
+// ... more tests
+
+console.log(`\n=== Summary ===`);
+console.log(`Tests run: ${testsRun}`);
+console.log(`Passed: ${testsPassed}`);
+console.log(`Failed: ${testsFailed}`);
+
+if (testsFailed > 0) {
+  console.log('\nRESULT: FAIL');
+  process.exit(1);
+} else {
+  console.log('\nRESULT: PASS');
+  process.exit(0);
+}
+```
+
+**Master runner pattern (`run-all-tests.js`):**
+```javascript
+const { execSync } = require('child_process');
+const testFiles = ['test-csv.js', 'test-search.js', 'test-uuid.js', 'test-progress.js', 'test-storage.js'];
+
+for (const file of testFiles) {
+  console.log(`▶ Running ${file}...`);
+  try {
+    const output = execSync(`node ${path.join(__dirname, file)}`, { encoding: 'utf8', stdio: 'pipe' });
+    console.log(output);
+    passedSuites++;
+  } catch (e) {
+    console.log(e.stdout || e.message);
+    failedSuites++;
+  }
 }
 ```
 
 ## What's Tested
 
-| Area | How Tested | Coverage |
-|------|-----------|----------|
-| Modal microcopy | `test/test-modal-microcopy.js` | Checks all `wx.showModal` title/content for exclamation marks |
-| Toast microcopy | `test/test-toast-microcopy.js` | Checks all `wx.showToast` title for exclamation marks and emoji |
+### Utility Unit Tests
 
-**Modal audit checks:** Files scanned include `pages/index/index.js`, `pages/detail/detail.js`, `pages/login/login.js`, `pages/mine/mine.js`, `pages/category-manage/category-manage.js`, `components/tree-item/tree-item.js`.
+| Module | Test File | Tests | Coverage |
+|--------|-----------|-------|----------|
+| UUID generation | `test/test-uuid.js` | 8 tests | Format validation, version 4, variant, uniqueness (1000 iterations), length, hex chars only, consecutive uniqueness, segment structure |
+| CSV export/import | `test/test-csv.js` | 10 tests | Simple export, comma escaping, quote escaping, simple import, hierarchical import, duplicate name handling, empty CSV, malformed CSV, file size limit (>1MB), round-trip preservation |
+| Search | `test/test-search.js` | 10 tests | Empty keyword, null keyword, title search, case insensitive, nested items, deeply nested, keyword trimming, no match, matchItems helper, missing title |
+| Progress calculation | `test/test-progress.js` | 10 tests | Empty items, null items, single unchecked, single checked, multiple mixed, parent with children (leaf count), deeply nested, mixed parent/leaf, rounding behavior, complex tree structure |
+| Storage CRUD | `test/test-storage.js` | 10 tests | Save/retrieve checklist, update existing, delete, empty storage returns undefined, categories CRUD, user info storage, complex nested data, multiple storage keys, data isolation, migration flags |
 
-**Toast audit checks:** All page JS files (same list minus components).
+### Microcopy Audit Tests
 
-## What's NOT Tested
+| Audit | Test File | What It Checks |
+|-------|-----------|----------------|
+| Modal text | `test/test-modal-microcopy.js` | All `wx.showModal` title/content strings for exclamation marks |
+| Toast text | `test/test-toast-microcopy.js` | All `wx.showToast` title strings for exclamation marks and emoji |
 
-### Core Logic — Zero Coverage
+**Files scanned by microcopy audits:** `pages/index/index.js`, `pages/detail/detail.js`, `pages/login/login.js`, `pages/mine/mine.js`, `pages/category-manage/category-manage.js`, `components/tree-item/tree-item.js`
 
-| Module | File | What's Untested |
-|--------|------|-----------------|
-| UUID generation | `utils/uuid.js` | No test that generated IDs are unique or valid format |
-| Search | `utils/search.js` | `searchChecklists()` and `matchItems()` — no tests for keyword matching, nested item search, edge cases (empty keyword, null items, special characters) |
-| CSV export | `utils/csv.js` | `exportChecklistToCSV()` — no tests for CSV escaping, hierarchy preservation, empty checklists |
-| CSV import | `utils/csv.js` | `importCSVToChecklist()` — no tests for tree reconstruction from indent, duplicate title handling, malformed CSV, file size guard |
-| CSV parse | `utils/csv.js` | `parseCSVField()`, `parseCSVLine()` — no tests for quoted fields, escaped quotes, edge cases |
+### Test Patterns by Type
 
-### Page Logic — Zero Coverage
+**Pure function tests** (UUID, CSV, Search, Progress):
+- Direct function import: `const { generateUUID } = require('../utils/uuid');`
+- Multiple test cases covering edge cases and normal behavior
+- No mocking required (pure functions have no dependencies)
 
-| Page | File | What's Untested |
-|------|------|-----------------|
-| Index page | `pages/index/index.js` | Checklist CRUD, category filtering, pin/unpin, drag reorder, CSV export, search overlay, progress computation, time formatting, migration logic |
-| Detail page | `pages/detail/detail.js` | Tree item toggle/collapse/delete, parent state computation (`_computeParentState`), all-complete detection, checklist reload on `onShow`, edit dialog, CSV export |
-| Login page | `pages/login/login.js` | Avatar selection, nickname input, login validation, storage write |
-| Mine page | `pages/mine/mine.js` | CSV import flow, file size validation, login clear, avatar color cycling |
-| Category manage | `pages/category-manage/category-manage.js` | Category rename, delete with cascade, default category protection |
-| App entry | `app.js` | `loginReady` promise resolution, user info restoration from storage |
+**Mock storage tests** (`test/test-storage.js`):
+- Uses custom mock implementation:
+```js
+const mockStorage = new Map();
+const mockWx = {
+  setStorageSync: (key, value) => {
+    mockStorage.set(key, JSON.parse(JSON.stringify(value)));
+  },
+  getStorageSync: (key) => {
+    const value = mockStorage.get(key);
+    return value !== undefined ? JSON.parse(JSON.stringify(value)) : undefined;
+  },
+  // ...
+};
+```
 
-### Component Logic — Zero Coverage
+**Microcopy audit tests:**
+- File-based regex scanning:
+```js
+const fs = require('fs');
+const source = fs.readFileSync(filePath, 'utf8');
+const regex = /wx\.showToast\s*\(\s*\{[^}]*title\s*:\s*['"`]([^'"`]+)['"`]/g;
+```
 
-| Component | File | What's Untested |
-|-----------|------|-----------------|
-| tree-item | `components/tree-item/tree-item.js` | Event forwarding (toggle/collapse/delete to parent), recursive rendering, leaf vs parent branch behavior |
+## Mocking
 
-### Integration/End-to-End — Zero Coverage
+**Framework:** No mock framework. Manual mock implementations.
 
-- No E2E tests (no WeChat Mini Program test framework configured)
-- No integration tests for `wx.Storage` read/write flows
-- No tests for `wx.showModal` user interaction flows (confirm/cancel branches)
-- No tests for navigation flows (`wx.navigateTo`, `wx.redirectTo`, `wx.switchTab`, `wx.navigateBack`)
+**Patterns:**
+- Storage mock in `test/test-storage.js` — simulates `wx.getStorageSync`/`wx.setStorageSync` with a Map
+- No WeChat API mocks for other tests (pure utilities don't need them)
 
-### Edge Cases — Untested
+**What to Mock:**
+- `wx.Storage` APIs for storage-related tests
+- No need to mock pure functions (UUID, CSV, Search, Progress)
 
-| Scenario | Risk |
-|----------|------|
-| Storage quota exceeded (10MB limit) | `wx.setStorageSync` throws; no tests for error handling |
-| Malformed data in storage | No recovery tests |
-| Empty/negatively-indented CSV rows | `importCSVToChecklist` guards exist but are untested |
-| Deep tree nesting (>10 levels) | No stress test for recursive component rendering |
-| Rapid successive taps | No debounce/throttle tests |
-| Offline mode | App requires login; no test for offline-first behavior |
+**What NOT to Mock:**
+- Utility functions being tested directly
+- Internal helper functions (`matchItems`, `computeProgress`)
+
+## Coverage
+
+**Requirements:** None enforced. No coverage tooling.
+
+**Estimated coverage by module:**
+
+| Area | Coverage | Notes |
+|------|----------|-------|
+| `utils/uuid.js` | ~100% | All function paths tested |
+| `utils/csv.js` | ~90% | Export, import, parsing, edge cases tested; no malformed data stress tests |
+| `utils/search.js` | ~95% | Search flow, nested matching, edge cases tested |
+| Progress calculation | ~100% | All recursion paths, edge cases tested |
+| Storage operations | ~100% (mock) | CRUD patterns tested with mock; real `wx.Storage` not tested |
+| Microcopy conventions | ~100% | All toast/modal strings audited |
+| Page logic | 0% | No page-level tests |
+| Component logic | 0% | No component tests |
+| Integration/E2E | 0% | No cross-component or storage round-trip tests |
+
+**Total utility coverage:** ~95%
+
+**Total application coverage:** ~10% (utilities + microcopy only)
+
+## Test Types
+
+**Unit Tests:**
+- Scope: Individual utility functions
+- Approach: Direct import, assertion-based validation
+- Location: `test/test-*.js` (uuid, csv, search, progress, storage)
+- Run: `node test/test-<name>.js`
+
+**Audit Tests:**
+- Scope: UI text conventions (microcopy)
+- Approach: Regex scan of source files, validation against style rules
+- Location: `test/test-modal-microcopy.js`, `test/test-toast-microcopy.js`
+- Run: `node test/test-modal-microcopy.js`
+
+**Integration Tests:**
+- Not used — no tests for page-to-page flows, storage round-trips, or component-page interactions
+
+**E2E Tests:**
+- Not used — no WeChat Mini Program E2E framework configured
+
+## Common Patterns
+
+**Async Testing:**
+- Not applicable — all tested functions are synchronous
+
+**Error Testing:**
+- Error return patterns tested (CSV import returns null for invalid input):
+```js
+test('returns null for empty CSV', () => {
+  const result = importCSVToChecklist('', []);
+  assertEqual(result, null, 'Should return null for empty string');
+});
+```
+
+**Edge Case Testing:**
+- Empty/null inputs: `test('handles null items', () => { ... })`
+- Boundary conditions: `test('rounds percentage correctly', () => { ... })`
+- Invalid data: `test('returns null for malformed CSV', () => { ... })`
+- Size limits: `test('returns null for oversized CSV', () => { ... })`
+
+**Round-trip Testing:**
+- Export/import preservation:
+```js
+test('round-trip export/import preserves data', () => {
+  const original = { id: 'rt-1', title: 'Round Trip Test', ... };
+  const csv = exportChecklistToCSV(original);
+  const imported = importCSVToChecklist(csv, []);
+  assertEqual(imported.title, 'Round Trip Test', 'Title preserved');
+});
+```
+
+**Uniqueness Testing:**
+- Iterative uniqueness validation:
+```js
+test('generates unique UUIDs', () => {
+  const uuids = new Set();
+  for (let i = 0; i < 1000; i++) {
+    uuids.add(generateUUID());
+  }
+  assertTrue(uuids.size === 1000, 'Should generate 1000 unique UUIDs');
+});
+```
 
 ## Manual Testing Patterns
 
-**Testing approach:** Manual testing via WeChat DevTools (开发者工具) and real device preview.
+**Testing approach:** Manual testing via WeChat DevTools and real device preview.
 
 **Typical manual test flow:**
 1. Open project in WeChat DevTools
@@ -129,52 +301,67 @@ while ((blockMatch = blockRegex.exec(source)) !== null) {
 
 ## WeChat Mini Program Testing
 
-**Framework:** WeChat Mini Program provides a built-in test framework (`miniprogram-simulate` / `@miniprogram/test-util`) but it is **not installed or configured** in this project.
+**Framework:** WeChat Mini Program provides `miniprogram-simulate` / `@miniprogram/test-util` but **not installed**.
 
 **No test configuration detected:**
 - No `miniprogram-test` directory
 - No `test.config.json`
-- No `jest.config.js` with miniprogram adapter
+- No Jest/Vitest with miniprogram adapter
 - No CI pipeline for automated testing
 
-## Coverage
+**Limitations:**
+- WeChat DevTools does not support automated test execution
+- Page/component tests require special miniprogram test framework
+- Real device testing requires manual preview
 
-**Requirements:** None enforced. No coverage target, no coverage tooling.
+## Test Coverage Gaps
 
-**Estimated coverage:**
-- Microcopy conventions: ~100% (two audit scripts)
-- Core logic (utils): 0%
-- Page logic: 0%
-- Component logic: 0%
-- Integration/E2E: 0%
+### Page Logic — Zero Coverage
 
-**Total automated test coverage: < 1%** (only UI string conventions are validated)
+| Page | File | Untested Functionality |
+|------|------|------------------------|
+| Index page | `pages/index/index.js` | Checklist CRUD, category filtering, pin/unpin, drag reorder, CSV export, search overlay, migration logic |
+| Detail page | `pages/detail/detail.js` | Tree item toggle/collapse/delete, `_computeParentState`, all-complete detection, checklist reload, edit dialog, CSV export |
+| Login page | `pages/login/login.js` | Avatar selection, nickname input, login validation, storage write |
+| Mine page | `pages/mine/mine.js` | CSV import flow, file size validation, login clear, avatar color cycling |
+| Category manage | `pages/category-manage/category-manage.js` | Category rename, delete with cascade, default category protection |
+| App entry | `app.js` | `loginReady` promise resolution, user info restoration |
+
+### Component Logic — Zero Coverage
+
+| Component | File | Untested Functionality |
+|-----------|------|------------------------|
+| tree-item | `components/tree-item/tree-item.js` | Event forwarding (toggle/collapse/delete to parent), recursive rendering, leaf vs parent behavior |
+
+### Integration — Zero Coverage
+
+| Flow | What's Untested |
+|------|-----------------|
+| Storage round-trip | Real `wx.Storage` operations (mock used in tests) |
+| Page-to-page navigation | `wx.navigateTo`, `wx.redirectTo`, `wx.navigateBack` |
+| Modal interactions | User confirm/cancel branches |
+| Auth flow | Login → storage → redirect sequence |
+
+### Edge Cases — Partially Tested
+
+| Scenario | Coverage | Risk |
+|----------|----------|------|
+| Storage quota exceeded (10MB) | Not tested | `wx.setStorageSync` throws; app crashes |
+| Malformed data in storage | Not tested | No recovery mechanism |
+| Deep tree nesting (>10 levels) | Not tested | Recursive rendering performance |
+| Rapid successive taps | Not tested | No debounce protection |
+| Offline mode | Not tested | App behavior without network |
 
 ## Recommendations for Future Testing
 
-**Priority 1: Unit tests for utilities** — `utils/uuid.js`, `utils/search.js`, `utils/csv.js` are pure JavaScript functions that are ideal candidates for testing with Jest or Vitest. They have no WeChat API dependencies.
+**Priority 1: Add Jest/Vitest framework** — Replace manual test runner with a proper framework for better assertions, mocking, and coverage reporting.
 
-**Priority 2: Integration tests for storage flows** — Test `_loadChecklists`/`_saveChecklists` round-trip, category cascade on delete, migration logic.
+**Priority 2: Page logic tests** — Test event handlers, `_computeParentState`, and data transformations. Use `miniprogram-simulate` for component/page testing.
 
-**Priority 3: Component tests** — Test tree-item event forwarding and recursive rendering using `miniprogram-simulate`.
+**Priority 3: Integration tests** — Test storage round-trips with real `wx.Storage` mock, navigation flows, and modal interactions.
 
-**Recommended test structure:**
-```
-test/
-├── unit/
-│   ├── uuid.test.js
-│   ├── search.test.js
-│   └── csv.test.js        # export, import, parse
-├── integration/
-│   ├── storage-flow.test.js
-│   └── category-cascade.test.js
-├── components/
-│   └── tree-item.test.js
-└── microcopy/
-    ├── test-modal-microcopy.js    # existing
-    └── test-toast-microcopy.js    # existing
-```
+**Priority 4: CI integration** — Add GitHub Actions or similar CI to run tests on each push.
 
 ---
 
-*Testing analysis: 2026-05-11*
+*Testing analysis: 2026-05-21*

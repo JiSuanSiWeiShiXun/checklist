@@ -1,81 +1,52 @@
 # Codebase Concerns
 
-**Analysis Date:** 2026-05-11
+**Analysis Date:** 2026-05-21
 
 ## Storage & Scalability
 
-### Storage Capacity Risk — 10MB wx Storage Limit
+### Storage Capacity Risk - 10MB wx Storage Limit
 
-**Problem:** The app uses `wx.setStorageSync` for all data persistence with no capacity monitoring or eviction strategy. The WeChat Mini Program storage limit is 10MB total across all keys.
+**Issue:** The app uses `wx.setStorageSync` for all data persistence with no capacity monitoring or eviction strategy. The WeChat Mini Program storage limit is 10MB total across all keys.
 
 **Files:**
-- `pages/index/index.js:289` — `wx.setStorageSync('checklists', checklists)`
-- `pages/index/index.js:69` — `wx.setStorageSync('categories', categories)`
-- `pages/mine/mine.js:100` — `wx.setStorageSync('checklists', checklists)` (CSV import path)
+- `pages/index/index.js:348` - `wx.setStorageSync('checklists', checklists)`
+- `pages/index/index.js:103` - `wx.setStorageSync('categories', categories)`
+- `pages/mine/mine.js:119` - `wx.setStorageSync('checklists', checklists)` (CSV import path)
 
-**Impact:** If the user accumulates many checklists with deep item trees, the combined JSON serialization can exceed the 10MB limit. When this happens, `wx.setStorageSync` will throw and data will be silently lost (no catch at the storage call site).
+**Impact:** If the user accumulates many checklists with deep item trees, the combined JSON serialization can exceed the 10MB limit. When this happens, `wx.setStorageSync` will throw and data will be silently lost.
 
-**Current guards:** None. No pre-write size estimation, no warning when approaching limit, no automatic cleanup of old data.
+**Current guards:** None. No pre-write size estimation, no warning when approaching limit.
 
-**Fix approach:** Add a storage budget monitor in `app.js` that computes serialized size of all storage keys on load. Before every `wx.setStorageSync` call, estimate serialized size and show a user warning at >80% capacity. Consider lazy-loading or pagination for very old checklists.
+**Fix approach:** Add a storage budget monitor in `app.js` that computes serialized size of all storage keys on load. Before every `wx.setStorageSync` call, estimate serialized size and show a user warning at >80% capacity.
 
 ### Storage Quota Violation on CSV Import
 
-**Problem:** `pages/mine/mine.js:100` pushes the entire imported checklist into `wx.setStorageSync('checklists', ...)` without checking if the resulting data fits within the remaining storage quota. A 1MB CSV file (the import size limit) could serialize to a much larger in-memory structure.
+**Issue:** `pages/mine/mine.js:119` pushes the entire imported checklist into `wx.setStorageSync('checklists', ...)` without checking if the resulting data fits within the remaining storage quota.
 
-**File:** `pages/mine/mine.js:100`
+**File:** `pages/mine/mine.js:119`
 
 **Fix approach:** Estimate serialized size before `setStorageSync`. If it would exceed available capacity, show "存储空间不足" toast and reject the import.
 
 ### No Async Storage Fallback
 
-**Problem:** All storage operations use the synchronous `wx.getStorageSync`/`wx.setStorageSync` API. This blocks the UI thread for large datasets.
+**Issue:** All storage operations use the synchronous `wx.getStorageSync`/`wx.setStorageSync` API. This blocks the UI thread for large datasets.
 
-**Files:** 27 sync storage calls across the codebase.
+**Files:** Sync storage calls throughout the codebase.
 
 **Fix approach:** For the 10MB constraint, sync APIs are acceptable at small data volumes. Add a migration path to async `wx.setStorage`/`wx.getStorage` when data volume justifies it.
 
-## Recursive Patterns — Stack Overflow Risk
-
-### Recursive Tree Traversals in Page Code (detail.js)
-
-**Problem:** `pages/detail/detail.js` contains multiple recursive functions that traverse the tree without any depth guard:
-
-- `toggleNode` (line 33) — recursive `map` on tree nodes
-- `collapseNode` (line 53) — recursive `map` on tree nodes
-- `removeFromTree` (line 114) — recursive `filter`/`map` on tree nodes
-- `_checkAllComplete` (line 140) — recursive `check` function using `for...of`
-- `_computeParentState` / `compute` / `countLeaves` (line 161-196) — triple-nested recursive pattern
-
-**File:** `pages/detail/detail.js:33-196`
-
-**Impact:** JavaScript engines have a call stack limit (~10,000 frames in V8). While a typical checklist won't reach this depth, a maliciously crafted CSV import or extreme user nesting could trigger a stack overflow crash with no recovery.
-
-**Fix approach:** Convert recursive traversals to iterative (stack-based) equivalents. `utils/csv.js:213-240` already demonstrates the correct iterative pattern for CSV import using `parentStack`. Apply the same approach to tree operations in `detail.js`.
-
-### Recursive CSV Export
-
-**Problem:** `utils/csv.js:18-37` uses recursive `traverseItems` for depth-first CSV export without depth limit.
-
-**File:** `utils/csv.js:18-37`
-
-**Impact:** Same stack overflow risk as detail.js traversals, though less likely since export reads existing data.
-
-**Fix approach:** Convert to iterative traversal with explicit stack.
-
 ## Error Handling Gaps
 
-### Missing try/catch on Storage Writes
+### Missing try/catch on Storage Writes (index.js)
 
-**Problem:** Most `wx.setStorageSync` calls are not wrapped in try/catch. The login page (`pages/login/login.js:36-41`) is the only page-level storage write that has a try/catch wrapper. All other storage writes in `index.js`, `detail.js`, `category-manage.js`, and `mine.js` are unprotected.
+**Issue:** Most `wx.setStorageSync` calls in `pages/index/index.js` are not wrapped in try/catch. The detail page now has proper error handling (lines 214-232), but index.js remains unprotected.
 
 **Files:**
-- `pages/detail/detail.js:203` — `_saveChecklist` — no try/catch
-- `pages/index/index.js:289` — `_saveChecklists` — no try/catch
-- `pages/index/index.js:359` — category creation — no try/catch
-- `pages/category-manage/category-manage.js:51` — `_updateCategoryName` — no try/catch
-- `pages/category-manage/category-manage.js:89` — `_deleteCategory` — no try/catch
-- `pages/mine/mine.js:100` — CSV import save — no try/catch
+- `pages/index/index.js:103` - `_ensureDefaultCategory` - no try/catch
+- `pages/index/index.js:137` - migration save - no try/catch
+- `pages/index/index.js:348` - `_saveChecklists` - no try/catch
+- `pages/index/index.js:424` - category creation - no try/catch
+- `pages/index/index.js:51` - category creation in `_ensureDefaultCategory`
 
 **Impact:** If storage quota is exceeded or corrupted, these calls will throw uncaught exceptions and crash the page.
 
@@ -83,316 +54,307 @@
 
 ### No Error Handling for `wx.getSystemInfoSync`
 
-**Problem:** `pages/index/index.js:44` and `pages/detail/detail.js:16` call `wx.getSystemInfoSync()` without try/catch. This API can fail on older WeChat client versions.
+**Issue:** `pages/index/index.js:49` and `pages/detail/detail.js:16` call `wx.getSystemInfoSync()` without try/catch. This API can fail on older WeChat client versions.
 
-**Fix approach:** Wrap in try/catch with a fallback value for `statusBarHeight`.
+**Files:**
+- `pages/index/index.js:49`
+- `pages/detail/detail.js:16`
+
+**Fix approach:** Wrap in try/catch with a fallback value for `statusBarHeight` (e.g., 20).
 
 ### Silent Navigation Back on Missing Checklist
 
-**Problem:** `pages/detail/detail.js:21-24` handles a missing checklist by showing "清单不存在" toast and calling `wx.navigateBack()` after 1.5s. However, if there's no page history (e.g., deep link or shared URL), `navigateBack()` fails silently.
+**Issue:** `pages/detail/detail.js:21-37` handles missing checklist scenarios by showing toast and calling `wx.navigateBack()`. If there's no page history (e.g., deep link), `navigateBack()` fails silently.
 
-**File:** `pages/detail/detail.js:21-24`
+**File:** `pages/detail/detail.js:21-37`
 
-**Fix approach:** Check if navigation is possible; fall back to `wx.redirectTo` to the index page if history is empty.
+**Fix approach:** Check if navigation is possible using `getCurrentPages().length`; fall back to `wx.switchTab` to the index page if history is empty.
 
 ### No Validation on Checklist ID Parameter
 
-**Problem:** `pages/detail/detail.js:18` reads the `id` parameter from URL options and uses it directly in `find()`. There is no validation that `id` is a valid UUID format or that it's not empty.
+**Issue:** `pages/detail/detail.js:18` reads the `id` parameter from URL options and uses it directly in `find()`. No validation that `id` is a valid UUID format or non-empty.
 
 **File:** `pages/detail/detail.js:18`
 
-**Fix approach:** Add format validation before the storage lookup.
+**Fix approach:** Add UUID format validation before the storage lookup.
 
 ## Input Validation
 
 ### Missing Title Length Limit (Checklist Creation)
 
-**Problem:** `pages/index/index.js:133-155` creates a new checklist with only a trim-and-empty check. No maximum length is enforced for checklist titles. Category creation has a 20-character limit (line 349) but checklist titles are unlimited.
+**Issue:** `pages/index/index.js:167-189` creates a new checklist with only a trim-and-empty check. No maximum length enforced for checklist titles. Category creation has a 20-character limit (line 408) but checklist titles are unlimited.
 
-**File:** `pages/index/index.js:133-155`
+**File:** `pages/index/index.js:167-189`
 
-**Impact:** Very long titles can overflow the UI layout and inflate storage size.
+**Impact:** Very long titles can overflow UI layout and inflate storage size.
 
 **Fix approach:** Add a 50-100 character limit for checklist titles.
 
 ### Missing Item Title Length Limit
 
-**Problem:** `pages/detail/detail.js:79-87` adds items with only an empty-title check. No maximum length on item titles.
+**Issue:** `pages/detail/detail.js:92-99` adds items with only an empty-title check. No maximum length on item titles.
 
-**File:** `pages/detail/detail.js:79-87`
+**File:** `pages/detail/detail.js:92-99`
 
 **Fix approach:** Add a reasonable character limit (e.g., 200 characters).
 
 ### Duplicate UUID Collision Risk
 
-**Problem:** `utils/uuid.js:2` uses `Math.random()` for UUID generation. This is not cryptographically secure and has a non-zero collision probability, especially with large numbers of items.
+**Issue:** `utils/uuid.js` uses `Math.random()` for UUID generation. Not cryptographically secure with non-zero collision probability.
 
-**File:** `utils/uuid.js:1-8`
+**File:** `utils/uuid.js`
 
-**Impact:** UUID collisions would cause data corruption — two items with the same ID would be treated as one, and operations on one would affect the other.
+**Impact:** UUID collisions cause data corruption - two items with same ID treated as one.
 
-**Fix approach:** Use `crypto.randomUUID()` when available (WeChat Mini Program 2.17.0+ supports it) and fall back to the current implementation. Add a uniqueness guard at insertion time.
+**Fix approach:** Use `crypto.randomUUID()` when available (WeChat Mini Program 2.17.0+ supports it). Add a uniqueness guard at insertion time.
 
-### CSV Import — No Duplicate ID Check
+### CSV Import - No Duplicate ID Check
 
-**Problem:** `utils/csv.js:132-254` generates new UUIDs for imported items but does not check whether any of those IDs already exist in the user's storage. The `getUniqueTitle` function handles title collisions but not ID collisions.
+**Issue:** `utils/csv.js:217-240` generates new UUIDs for imported items but does not check whether those IDs already exist in storage.
 
-**File:** `utils/csv.js:132-254`
+**File:** `utils/csv.js:217-240`
 
-**Fix approach:** After generating the imported checklist, verify all generated IDs against existing storage. Regenerate any collisions.
+**Fix approach:** After generating imported checklist, verify all IDs against existing storage. Regenerate any collisions.
 
-### CSV Export — Filename Collision
+## Recursive Patterns - Stack Overflow Risk
 
-**Problem:** `pages/detail/detail.js:266` and `pages/index/index.js:471` both sanitize filenames with regex replacement but do not handle the case where the file already exists at `tempPath`. `fs.writeFileSync` will silently overwrite.
+### Recursive Tree Traversals (detail.js)
 
-**Files:**
-- `pages/detail/detail.js:266`
-- `pages/index/index.js:471`
+**Issue:** `pages/detail/detail.js` contains multiple recursive functions traversing the tree without depth guards:
 
-**Impact:** If the user exports two different checklists with the same title, the second export overwrites the first temp file before save.
+- `toggleNode` (lines 46-56) - recursive `map` on tree nodes
+- `collapseNode` (lines 66-76) - recursive `map` on tree nodes
+- `removeFromTree` (lines 127-139) - recursive `filter`/`map`
+- `_checkAllComplete` (lines 150-165) - recursive `check` using `for...of`
+- `_computeParentState` (lines 173-211) - nested recursive pattern
 
-**Fix approach:** Append a timestamp or UUID to the filename.
+**File:** `pages/detail/detail.js:46-211`
 
-## Login State & Persistence
+**Impact:** JavaScript call stack limit (~10,000 frames). Maliciously crafted CSV import could trigger stack overflow crash.
 
-### Login State is In-Memory Only
+**Fix approach:** Convert recursive traversals to iterative (stack-based) equivalents. `utils/csv.js:213-240` demonstrates correct iterative pattern using `parentStack`.
 
-**Problem:** `app.js:3-4` stores `userInfo` in `globalData` (in-memory). Login state is read from `wx.getStorageSync('userInfo')` only once at `onLaunch`. If storage is cleared while the app is running, `globalData` and storage can become inconsistent.
+### Recursive CSV Export
 
-**File:** `app.js:3-21`
+**Issue:** `utils/csv.js:18-37` uses recursive `traverseItems` for depth-first CSV export without depth limit.
 
-**Impact:** The `loginReady` promise resolves based on initial load state. If storage is corrupted or cleared mid-session, subsequent page checks may behave inconsistently.
+**File:** `utils/csv.js:18-37`
 
-**Fix approach:** The current approach is acceptable for the app's scope. Add a storage integrity check in `onShow` of protected pages.
+**Fix approach:** Convert to iterative traversal with explicit stack.
 
-### Developer Bypass Creates Inconsistent State
+### Recursive Search
 
-**Problem:** `pages/index/index.js:48-53` creates a developer-mode bypass that sets `userInfo` to `{ avatarUrl: '', nickName: '开发者' }` directly in storage, but this does not go through the normal login flow.
+**Issue:** `utils/search.js:24-38` uses recursive `matchItems` function without depth guard.
 
-**File:** `pages/index/index.js:48-53`
+**File:** `utils/search.js:24-38`
 
-**Impact:** The bypass sets `userInfo` but skips `app.globalData.userInfo` assignment, so `globalData` remains `null`. Pages that check `app.globalData.userInfo` will see null even though storage has a value.
+**Fix approach:** Convert to iterative traversal or add maximum depth parameter.
 
-**Fix approach:** Also set `app.globalData.userInfo` when the developer bypass is triggered.
-
-### No Login Token Expiration
-
-**Problem:** Login is based purely on presence of `userInfo` in storage. There is no token, session, or expiration concept.
-
-**Impact:** For a pure local app this is acceptable, but note that if WeChat's `wx.login` code-based flow is ever adopted (for cloud sync), a session management system will be needed.
-
-## Data Migration & Integrity
+## Data Integrity
 
 ### Migration Flag Never Resets
 
-**Problem:** `pages/index/index.js:83-106` uses `phase3_migrated` as a one-way flag. Once set, the migration logic never runs again. If a user downgrades and re-upgrades, or if the migration logic changes, old data may not be re-migrated.
+**Issue:** `pages/index/index.js:116-140` uses `phase3_migrated` as a one-way flag. Once set, migration logic never runs again. If migration logic changes, old data may not be re-migrated.
 
-**File:** `pages/index/index.js:83-106`
+**File:** `pages/index/index.js:116-140`
 
-**Fix approach:** Version the migration flag (e.g., `migration_v3`) and check against the current migration version number.
+**Fix approach:** Version the migration flag (e.g., `migration_v3`) and check against current migration version number.
 
 ### No Data Integrity Validation on Load
 
-**Problem:** `pages/index/index.js:243` reads `checklists` from storage and assumes the structure is valid (every checklist has `id`, `title`, `items`, `createdAt`, `updatedAt`). If storage was corrupted or an older version's data is loaded, missing fields will cause `undefined` errors at access time.
+**Issue:** `pages/index/index.js:284-299` reads `checklists` from storage and assumes valid structure. If storage corrupted or older version data loaded, missing fields cause `undefined` errors.
 
-**File:** `pages/index/index.js:243-273`
+**File:** `pages/index/index.js:284-299`
 
-**Specifically:**
-- `c.title.toLowerCase()` will crash if `title` is undefined
-- `c.items` will crash if `items` is null (not just empty)
-- `b.updatedAt - a.updatedAt` will produce NaN if `updatedAt` is missing
+**Specific risks:**
+- `c.title.toLowerCase()` crashes if `title` undefined
+- `c.items` crashes if `items` null
+- `b.updatedAt - a.updatedAt` produces NaN if `updatedAt` missing
 
-**Fix approach:** Add a validation/sanitization pass after loading from storage. Provide default values for missing fields and skip/flag corrupted entries.
+**Fix approach:** Add validation/sanitization pass after loading from storage. Provide default values for missing fields.
 
-### Category Deletion — Race Condition
+### Category Deletion Race Condition
 
-**Problem:** `pages/category-manage/category-manage.js:80-98` deletes a category and cascades its checklists to the default category in one step. If the app crashes between the two `setStorageSync` calls (lines 89 and 93), the data is in an inconsistent state: checklists reference a deleted category ID.
+**Issue:** `pages/category-manage/category-manage.js:80-98` deletes a category and cascades checklists to default category in two separate `setStorageSync` calls. If app crashes between lines 89 and 93, data is inconsistent: checklists reference deleted category ID.
 
 **File:** `pages/category-manage/category-manage.js:80-98`
 
-**Fix approach:** Use a transactional pattern: write both values in a single pass, or use a rollback mechanism.
+**Fix approach:** Write both values atomically in single operation, or use rollback mechanism.
 
 ## CSV Import/Export Edge Cases
 
 ### CSV Parser Does Not Handle Embedded Newlines in Quoted Fields
 
-**Problem:** `utils/csv.js:71-101` parses CSV by splitting on `\r?\n` (line 149) BEFORE parsing individual lines. If a field contains a newline character within quotes (valid CSV per RFC 4180), the line split will break the field across multiple lines, causing parse errors.
+**Issue:** `utils/csv.js:149` parses CSV by splitting on `\r?\n` BEFORE parsing individual lines. If a field contains newline within quotes (valid per RFC 4180), line split breaks field across multiple lines causing parse errors.
 
 **File:** `utils/csv.js:149`
 
-**Impact:** Checklist titles or descriptions containing literal newlines will cause import to fail silently (returns null).
+**Impact:** Checklist titles/descriptions containing literal newlines cause import failure (returns null).
 
-**Fix approach:** Rewrite the CSV parser to handle quoted multi-line fields. Parse character-by-character while tracking quote state, only splitting at commas/newlines that are outside of quoted regions.
+**Fix approach:** Rewrite CSV parser to handle quoted multi-line fields. Parse character-by-character tracking quote state.
 
 ### CSV Export Uses `\n` Not Platform-Specific Line Ending
 
-**Problem:** `utils/csv.js:54` joins rows with `\n`. When exported to Windows, the file may display incorrectly in Excel (which expects `\r\n`).
+**Issue:** `utils/csv.js:54` joins rows with `\n`. On Windows, file may display incorrectly in Excel (expects `\r\n`).
 
 **File:** `utils/csv.js:54`
 
-**Fix approach:** Use `\r\n` as the line separator for maximum compatibility.
+**Fix approach:** Use `\r\n` as line separator for maximum compatibility.
 
 ### No CSV Import Preview
 
-**Problem:** CSV import is all-or-nothing. The user cannot preview what will be imported before committing.
+**Issue:** CSV import is all-or-nothing. User cannot preview what will be imported before committing.
 
-**File:** `pages/mine/mine.js:57-108`
+**File:** `pages/mine/mine.js:76-127`
 
-**Impact:** If the CSV contains unexpected data, the user may accidentally import unwanted checklists with no undo.
+**Impact:** If CSV contains unexpected data, user may accidentally import unwanted checklists with no undo.
 
-**Fix approach:** Show a preview screen with the parsed checklist title, item count, and hierarchy before confirming import.
+**Fix approach:** Show preview screen with parsed checklist title, item count, hierarchy before confirming import.
 
 ## Performance Hotspots
 
 ### Full Reload on Every Data Change
 
-**Problem:** `_saveChecklists` in `pages/index/index.js:288-291` calls `_loadChecklists` which re-reads all data from storage, re-sorts, re-computes progress for every checklist, re-filters, and re-sets the entire data object. This is O(n * tree_depth) work for every single item toggle on the detail page.
+**Issue:** `_saveChecklists` in `pages/index/index.js:347-350` calls `_loadChecklists` which re-reads all data from storage, re-sorts, re-computes progress for every checklist, re-filters, re-sets entire data object. This is O(n * tree_depth) work for every single item toggle.
 
 **Files:**
-- `pages/index/index.js:288-291`
-- `pages/detail/detail.js:200-205` — `_saveChecklist` triggers `setData` which re-renders the full tree
+- `pages/index/index.js:347-350`
+- `pages/detail/detail.js:213-244` - `_saveChecklist` triggers `setData` re-rendering full tree
 
-**Impact:** With many checklists and deep item trees, every user action triggers a full re-render. This causes visible lag on lower-end devices.
+**Impact:** With many checklists and deep item trees, every user action triggers full re-render. Visible lag on lower-end devices.
 
-**Fix approach:** Use incremental updates — only `setData` the changed node in the tree rather than re-setting the entire checklist object.
+**Fix approach:** Use incremental updates - only `setData` the changed node rather than re-setting entire checklist object.
 
 ### `_computeParentState` Recreates Inner Functions
 
-**Problem:** `pages/detail/detail.js:161-198` defines the `compute` and `countLeaves` functions inside the `_computeParentState` function, which itself is called on every toggle. These inner functions are recreated on every invocation, adding GC pressure.
+**Issue:** `pages/detail/detail.js:173-211` defines inner functions `compute` inside `_computeParentState`, which is called on every toggle. Inner functions recreated on every invocation, adding GC pressure.
 
-**File:** `pages/detail/detail.js:161-198`
+**File:** `pages/detail/detail.js:173-211`
 
-**Fix approach:** Hoist the inner functions outside or define them once at module scope.
+**Fix approach:** Hoist inner functions outside or define once at module scope.
 
 ### Drag-and-Drop Uses Hardcoded Card Height
 
-**Problem:** `pages/index/index.js:578` uses a hardcoded `cardHeightPx = 50` for drop-target calculation. This breaks on different screen sizes and font settings.
+**Issue:** `pages/index/index.js:704` uses hardcoded `cardHeightPx = 50` for drop-target calculation. Breaks on different screen sizes and font settings.
 
-**File:** `pages/index/index.js:578`
+**File:** `pages/index/index.js:704`
 
 **Fix approach:** Measure actual card height using `boundingClientRect` on a sample card element.
 
 ## Maintainability Issues
 
-### index.js is a God Object (656 lines)
+### index.js is a God Object (782 lines)
 
-**Problem:** `pages/index/index.js` is 656 lines and handles: checklist CRUD, search, category management, category creation, drag-and-drop, pin/unpin, move-to-category, CSV export, sorting, progress computation, time formatting, and dialog management.
+**Issue:** `pages/index/index.js` is now 782 lines and handles: checklist CRUD, search, category management, category creation, drag-and-drop, pin/unpin, move-to-category, CSV export, sorting, progress computation, time formatting, dialog management.
 
-**File:** `pages/index/index.js` (656 lines)
+**File:** `pages/index/index.js` (782 lines)
+
+**Impact:** Single file contains too many responsibilities. Hard to navigate, test, and modify safely.
 
 **Fix approach:** Extract concerns into separate modules:
-- `utils/progress.js` — `_computeProgress`
-- `utils/time.js` — `_formatTime`
-- `utils/category.js` — category picker and move logic
-- `utils/drag.js` — drag-and-drop handlers
-
-### No Unit Tests
-
-**Problem:** The `package.json` test script outputs "no test specified". The `test/` directory contains two Node.js audit scripts (`test-toast-microcopy.js`, `test-modal-microcopy.js`) that check string patterns in source files — these are lint-like checks, not unit tests.
-
-**Impact:** Core logic (CSV import/export, tree traversal, search, progress computation) has zero unit test coverage. Regressions in these utilities will only be caught manually.
-
-**Fix approach:** Add a test framework (e.g., Jest or Miniprogram Simulate). Write unit tests for:
-- `utils/csv.js` — import/export round-trip, edge cases
-- `utils/search.js` — recursive search matching
-- `pages/index/index.js` — `_computeProgress`, `_formatTime`
+- `utils/progress.js` - `_computeProgress`
+- `utils/time.js` - `_formatTime`
+- `utils/category.js` - category picker and move logic
+- `utils/drag.js` - drag-and-drop handlers
+- `utils/export.js` - CSV export file handling
 
 ### Duplicated UUID Function
 
-**Problem:** The same UUID algorithm appears in three places:
-- `utils/uuid.js:1-6` — canonical location
-- `utils/csv.js:121-126` — inlined copy (with JSDoc comment acknowledging the duplication)
-- Referenced via require in `index.js`, `detail.js`, `mine.js`
+**Issue:** Same UUID algorithm appears in two places:
+- `utils/uuid.js` - canonical location
+- `utils/csv.js:121-126` - inlined copy (with JSDoc comment acknowledging duplication)
 
 **Files:**
-- `utils/uuid.js:1-6`
+- `utils/uuid.js`
 - `utils/csv.js:121-126`
 
-**Fix approach:** Remove the inlined version in `csv.js` and import from `utils/uuid.js`. This reduces the change surface when the UUID algorithm is improved.
+**Fix approach:** Remove inlined version in `csv.js` and import from `utils/uuid.js`. Reduces change surface when UUID algorithm improved.
 
 ### Duplicated CSV Export Logic
 
-**Problem:** CSV export code appears verbatim in both `pages/detail/detail.js:262-281` and `pages/index/index.js:466-486`.
+**Issue:** CSV export code (file system write, platform-specific save handling, clipboard fallback) appears verbatim in both `pages/detail/detail.js:351-430` and `pages/index/index.js:531-612`. Approximately 80 lines of identical code.
 
 **Files:**
-- `pages/detail/detail.js:262-281`
-- `pages/index/index.js:466-486`
+- `pages/detail/detail.js:351-430`
+- `pages/index/index.js:531-612`
 
-**Fix approach:** Extract to a shared utility function in `utils/export.js`.
+**Impact:** Changes to export flow must be made in two places. Bug fixes may be applied inconsistently.
+
+**Fix approach:** Extract shared `saveCSVToFile(csvContent, fileName)` utility into `utils/export.js`.
+
+### Require Inside Function
+
+**Issue:** `pages/index/index.js:418` calls `require('../../utils/uuid')` inside `onConfirmCreateCategory` rather than at module top. Only `require` not at top of file.
+
+**File:** `pages/index/index.js:418`
+
+**Fix approach:** Move require to top of file alongside other imports (line 1-4).
 
 ### No Linting or Formatting Configuration
 
-**Problem:** No `.eslintrc`, `.prettierrc`, or similar configuration files exist. Code style is inconsistent (e.g., some files use `const/let`, others use `var`; arrow functions mixed with `function` expressions).
+**Issue:** No `.eslintrc`, `.prettierrc`, or similar configuration files. Code style is inconsistent (some files use `const/let`, others use `var`; arrow functions mixed with `function` expressions).
 
 **Impact:** New contributors have no style guide to follow.
 
-**Fix approach:** Add ESLint + Prettier configuration matching the observed predominant style (use `var` for WeChat compatibility, single quotes, 2-space indent).
+**Fix approach:** Add ESLint + Prettier configuration matching predominant style (use `var` for WeChat compatibility, single quotes, 2-space indent).
 
 ## Security Considerations
 
 ### No Content Sanitization
 
-**Problem:** User input (checklist titles, item titles, descriptions) is stored and rendered directly in WXML without sanitization. While WeChat Mini Program's WXML rendering is inherently safer than `innerHTML`, there is no validation against control characters or excessive length.
+**Issue:** User input (checklist titles, item titles, descriptions) stored and rendered directly in WXML without sanitization. No validation against control characters or excessive length.
 
-**Impact:** A crafted CSV import could inject control characters that affect rendering.
+**Impact:** Crafted CSV import could inject control characters affecting rendering.
 
 **Fix approach:** Strip control characters (except newlines/tabs) from imported text.
 
 ### `urlCheck` Disabled
 
-**Problem:** `project.config.json:5` has `"urlCheck": false`. This disables WeChat's domain whitelist for network requests.
+**Issue:** `project.config.json` has `"urlCheck": false`. Disables WeChat's domain whitelist for network requests.
 
-**File:** `project.config.json:5`
-
-**Impact:** Since this is a pure local app with no network requests, the current setting is functionally harmless. If any network feature is added in the future, this should be enabled and proper domain whitelists configured.
+**Impact:** Since this is pure local app with no network requests, currently harmless. If network feature added, should be enabled and proper domain whitelists configured.
 
 ## Fragile Areas
 
-### Search Results — Auto-Navigate on Single Result
+### Search Results Auto-Navigate
 
-**Problem:** `pages/index/index.js:641-645` automatically navigates to a detail page when search returns exactly one result. This is a "clever" behavior that may confuse users who are still typing.
+**Issue:** `pages/index/index.js:767-772` automatically navigates to detail page when search returns exactly one result on confirm. "Clever" behavior may confuse users still typing.
 
-**File:** `pages/index/index.js:641-645`
+**File:** `pages/index/index.js:767-772`
 
-**Impact:** If the user types a keyword that narrows to one result mid-keystroke, they get navigated away unexpectedly.
+**Impact:** User typing keyword that narrows to one result mid-keystroke may get navigated unexpectedly if they press enter.
 
-**Fix approach:** Only auto-navigate on search confirm (Enter key), not on intermediate results.
+**Current mitigation:** Only triggers on `onSearchConfirm` (Enter key), not on intermediate results. Acceptable behavior.
 
-### Category Picker — `require` Inside Function
+### Login State Synchronization
 
-**Problem:** `pages/index/index.js:353` calls `require('../../utils/uuid')` inside `onConfirmCreateCategory` rather than at the module top. This is the only `require` not at the top of the file.
+**Issue:** `app.js:7-21` stores `userInfo` in `globalData` (in-memory). Login state read from storage only once at `onLaunch`. If storage cleared while app running, `globalData` and storage can become inconsistent.
 
-**File:** `pages/index/index.js:353`
+**File:** `app.js:7-21`
 
-**Fix approach:** Move the require to the top of the file alongside the others.
+**Impact:** Pages checking `app.globalData.userInfo` may see stale value.
 
-## Test Coverage Gaps
+**Current mitigation:** `pages/index/index.js:67-77` re-checks storage on every `onShow`, mitigating inconsistency for index page. Other pages should adopt same pattern.
 
-**CSV Import/Export:**
-- What's not tested: Multi-level nested tree import, malformed CSV, empty fields, duplicate titles, BOM-encoded files, large files
-- Risk: CSV import is the primary data portability mechanism. Import failures mean users cannot migrate data between devices.
-- Priority: High
+## Test Coverage Status
 
-**Tree State Computation:**
-- What's not tested: `_computeParentState` edge cases (all checked, none checked, partial, single leaf, deeply nested)
-- Risk: Incorrect parent state causes checkboxes to show wrong visual state.
-- Priority: High
+**Tests Present:** Unit tests now exist for core utilities:
+- `test/test-csv.js` - CSV export/import, escaping, round-trip, hierarchy, size limits
+- `test/test-search.js` - Search matching
+- `test/test-uuid.js` - UUID generation
+- `test/test-progress.js` - Progress computation
+- `test/test-storage.js` - Storage CRUD operations
+- `test/test-toast-microcopy.js` - Toast message audit
+- `test/test-modal-microcopy.js` - Modal message audit
 
-**Search:**
-- What's not tested: Case-insensitive matching, deep nested search, empty keyword, keyword matching only children
-- Risk: Search is the primary navigation for large checklist collections.
-- Priority: Medium
-
-**Drag-and-Drop Reorder:**
-- What's not tested: `_reorderChecklists` index boundaries, cross-section drag, single-item list
-- Risk: Data corruption or UI desync during reorder.
-- Priority: Medium
-
-**Login Flow:**
-- What's not tested: Login state persistence across app restart, cleared storage behavior, developer bypass
-- Risk: Users may get stuck in login loops or see inconsistent state.
-- Priority: Medium
+**Test Coverage Gaps:**
+- Tree state computation (`_computeParentState` edge cases)
+- Drag-and-drop reorder index boundaries
+- Login flow state persistence
+- Platform-specific CSV export (iOS share vs Android saveFileToDisk)
+- Category cascade deletion edge cases
+- Recursive traversal depth limits
 
 ---
 
-*Concerns audit: 2026-05-11*
+*Concerns audit: 2026-05-21*
