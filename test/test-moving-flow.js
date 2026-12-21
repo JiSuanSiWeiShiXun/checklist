@@ -1,0 +1,71 @@
+const assert = require('node:assert/strict');
+const { createMoving } = require('../utils/moving');
+const storage = new Map();
+let modal, sheet, message;
+global.wx = {
+  getStorageInfoSync: () => ({ keys: [...storage.keys()] }),
+  getStorageSync: key => structuredClone(storage.get(key)),
+  setStorageSync: (key, value) => storage.set(key, structuredClone(value)),
+  removeStorageSync: key => storage.delete(key),
+  showToast: ({ title }) => { message = title; },
+  showModal: options => { modal = options; },
+  showActionSheet: options => { sheet = options; },
+};
+const tap = dataset => ({ currentTarget: { dataset } });
+const input = value => ({ detail: { value } });
+const cache = () => storage.get('moving_v1:alice');
+const turn = () => new Promise(resolve => setImmediate(resolve));
+function open(moving) {
+  let screen;
+  global.getApp = () => ({ moving });
+  global.Page = def => { screen = { ...def, visible: true, setData(v) { Object.assign(this.data, v); } }; };
+  delete require.cache[require.resolve('../pages/moving/moving')];
+  require('../pages/moving/moving');
+  screen.onLoad({});
+  screen.render();
+  return screen;
+}
+function seed(count = 60, phase = 'packing') {
+  storage.clear();
+  modal = sheet = message = null;
+  storage.set('moving_owner_v1', 'alice');
+  const scene = { id: 's', title: '搬家', phase, version: 1 };
+  const boxes = {};
+  for (let i = 1; i <= 8; i++) boxes[i] = { scene_id: 's', code: 'A0' + i, target_room: '房间' + i };
+  boxes.other = { scene_id: 'other', code: '别的场景' };
+  const entries = {};
+  for (let i = 1; i <= count; i++) {
+    entries[i] = { id: String(i), scene_id: 's', version: 1, title: '物品' + i, quantity: 1,
+      decision: 'keep', pack_status: 'pending', unpack_status: 'pending' };
+  }
+  storage.set('moving_v1:alice', { format: 2, scenes: { s: scene }, entries, boxes, queue: [], cursor: '1' });
+}
+async function boxes() {
+  seed();
+  cache().entries[60].quantity = 12;
+  const literal = '\uFEFFA01';
+  cache().boxes[2].code = literal;
+  const page = open(createMoving());
+  const list = () => page.data.scene.boxList;
+  assert.equal(list().length, 8);
+  assert(list().every(b => b.count === 0 && b.room));
+  page.chooseBox(tap({ code: literal }));
+  page.onRow(tap({ id: '60' }));
+  assert.equal(cache().queue[0].patch.existing_box, literal);
+  assert.equal(list().find(b => b.code === literal).count, 12);
+  page.newBox();
+  modal.success({ confirm: true, content: ' A01 ' });
+  assert.match(message, /已存在/);
+  page.newBox();
+  modal.success({ confirm: true, content: ' B09 ' });
+  page.onRow(tap({ id: '60' }));
+  sheet.success({ tapIndex: 0 });
+  assert.equal(cache().queue[1].patch.box, 'B09');
+  assert.equal(list().find(b => b.code === literal).count, 0);
+  assert.equal(list().length, 9);
+  page.onUnload();
+}
+(async () => {
+  await boxes();
+  console.log('PASS moving flow');
+})().catch(err => { console.error(err); process.exitCode = 1; });

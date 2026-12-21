@@ -15,6 +15,7 @@ const testFiles = [
   'test-store.js',
   'test-safety.js',
   'test-moving.js',
+  'test-moving-flow.js',
 ];
 
 console.log('╔════════════════════════════════════════════════════════════╗');

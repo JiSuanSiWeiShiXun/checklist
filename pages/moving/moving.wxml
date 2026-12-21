@@ -1,3 +1,10 @@
+<template name="boxes">
+  <view class="bar"><text>全部箱子</text><view class="link" bindtap="newBox">新箱</view></view>
+  <view wx:for="{{boxes}}" wx:key="code" class="bar box-choice {{box === item.code ? 'here' : ''}}" bindtap="chooseBox" data-code="{{item.code}}">
+    <text>{{item.code}} · {{item.room || '未设目标房间'}} · {{item.count}} 件</text>
+    <text wx:if="{{box === item.code}}">当前箱</text>
+  </view>
+</template>
 <view class="moving">
   <view class="bar">
     <view class="connection">
@@ -63,8 +70,8 @@
     <view class="bar summary"><text>{{scene.phaseName}}</text><text>{{scene.completed}} / {{scene.total}}</text></view>
     <view class="track"><view style="width: {{progress}}%" class="progress"></view></view>
     <view wx:if="{{scene.phase === 'packing'}}" class="box-input">
-      <input class="input" maxlength="24" value="{{box}}" bindinput="inputBox" placeholder="当前箱号，如 A01" />
-      <view class="hint">填写箱号后点物品直接装箱。留空可选随身带，点已装箱物品可改箱。</view>
+      <template is="boxes" data="{{boxes: scene.boxList, box: box}}" />
+      <view class="hint">{{box ? '装入 ' + box : '先选箱或点「新箱」'}}，再点物品装箱。未选箱时可选随身带，点已装箱物品可改箱。</view>
     </view>
     <view wx:if="{{!scene.total}}" class="hint">本阶段暂无物品。</view>
     <view wx:for="{{scene.groups}}" wx:for-item="section" wx:for-index="sectionIndex" wx:key="key" class="card">

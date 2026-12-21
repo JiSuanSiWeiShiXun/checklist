@@ -41,3 +41,5 @@ button::after { border: none; }
 .flags { color: var(--warn); margin-top: 6rpx; font-size: 24rpx; }
 .status { margin-left: 16rpx; color: var(--ink-2); font-size: 26rpx; }
 .warning { color: var(--danger); }
+.box-choice { border-top: 1px solid var(--hairline); font-size: var(--fs-body); word-break: break-all; }
+.box-choice text + text { flex-shrink: 0; }

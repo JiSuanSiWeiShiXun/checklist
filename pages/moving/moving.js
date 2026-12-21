@@ -180,7 +180,19 @@ Page({
     this.setData({ box: '', existingBox: false });
     this.render();
   },
-  inputBox(e) { this.setData({ box: e.detail.value, existingBox: false }); },
+  inputBox(e) { this.setData({ box: e.detail.value.trim(), existingBox: false }); },
+  newBox() {
+    const { owner, scene } = this.data;
+    wx.showModal({ title: '新箱', editable: true, placeholderText: '输入箱号，如 A01，首次装入时创建',
+      success: ({ confirm, content }) => {
+        if (!confirm || !this.visible || this.data.owner !== owner || this.data.blocked || !this.data.scene ||
+            this.data.scene.id !== scene.id || this.data.scene.phase !== 'packing') return;
+        const code = (content || '').trim();
+        if (!code || code.length > 24) return toast('请输入 1 至 24 个字符的箱号');
+        if (this.data.scene.boxList.some(b => b.code === code)) return toast('箱号已存在，请直接选箱');
+        this.inputBox({ detail: { value: code } });
+      } });
+  },
   chooseBox(e) { this.setData({ box: e.currentTarget.dataset.code, existingBox: true }); },
   submit(action, updates, askAgain) {
     if (!action || !this.visible) return;

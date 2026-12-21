@@ -176,7 +176,21 @@ function group(state, id) {
       warning: status === 'damaged' || status === 'missing' });
   });
   const list = Array.from(groups.values()).sort((a, b) => a.code.localeCompare(b.code));
-  return { ...scene, phaseName: phaseNames[phases.indexOf(phase)], total, completed, groups: list };
+  // A local new box may not have a server id until the first pack is acknowledged.
+  const boxes = new Map();
+  if (phase === 'packing') {
+    for (const box of Object.values(state.boxes)) {
+      if (box.scene_id === id) boxes.set(box.code, { code: box.code, room: box.target_room || '', count: 0 });
+    }
+    for (const section of list) {
+      if (!section.code) continue;
+      const box = boxes.get(section.code) || { code: section.code, room: '' };
+      box.count = section.rows.reduce((n, row) => n + (row.quantity || 1), 0);
+      boxes.set(box.code, box);
+    }
+  }
+  const boxList = Array.from(boxes.values()).sort((a, b) => a.code.localeCompare(b.code));
+  return { ...scene, boxList, phaseName: phaseNames[phases.indexOf(phase)], total, completed, groups: list };
 }
 
 function createMoving(send = request) {
