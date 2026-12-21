@@ -85,7 +85,7 @@ func (a *service) route(method, path string, m obj) obj {
 	case "GET items/export.csv":
 		return a.export(nil)
 	case "GET locations", "GET items", "GET scenes":
-		return a.page(path, m, a.list(path, m))
+		return a.page(path, path, m, nil)
 	case "POST items":
 		if m["items"] != nil {
 			check(m, "items")
@@ -136,7 +136,7 @@ func (a *service) route(method, path string, m obj) obj {
 			return a.report(row)
 		case "GET items":
 			delete(m, "view")
-			return a.page(path, m, a.view(row, m)["items"].([]obj))
+			return a.page(path, "scene_items", m, row)
 		case "POST items":
 			if m["entries"] != nil {
 				check(m, "entries")
@@ -147,7 +147,7 @@ func (a *service) route(method, path string, m obj) obj {
 			check(m, "updates")
 			return a.batch(row, array(m["updates"]), "patch")
 		case "GET boxes":
-			return a.page(path, m, a.rows("boxes", "AND scene_id=$2", id))
+			return a.page(path, "boxes", m, row)
 		case "POST boxes":
 			m["scene_id"] = id
 			return a.edit("boxes", nil, m)

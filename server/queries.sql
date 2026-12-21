@@ -1,9 +1,9 @@
 -- name: Authenticate :one
-SELECT u.* FROM users u JOIN access_tokens a USING(owner_id)
+SELECT u.*, a.channel, a.privilege FROM users u JOIN access_tokens a USING(owner_id)
 WHERE a.owner_id=$1 AND a.id=$2 AND a.digest=$3 AND revoked_at IS NULL AND expires_at>now();
 
 -- name: Token :exec
-INSERT INTO access_tokens(owner_id,id,digest,expires_at) VALUES($1,$2,$3,$4);
+INSERT INTO access_tokens(owner_id,id,digest,expires_at,channel,privilege) VALUES($1,$2,$3,$4,$5,$6);
 
 -- name: Revoke :execrows
 UPDATE access_tokens SET revoked_at=now() WHERE owner_id=$1 AND id=$2;

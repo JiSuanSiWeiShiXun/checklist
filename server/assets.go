@@ -134,7 +134,7 @@ func (a *service) editAction(table string, old, m obj, action string) obj {
 		}
 	}
 	check(m, fields)
-	for _, k := range []string{"name", "title", "code"} {
+	for _, k := range []string{"name", "title"} {
 		if _, ok := m[k]; ok {
 			m[k] = strings.TrimSpace(str(m, k))
 			require(m[k] != "")
@@ -161,6 +161,7 @@ func (a *service) editAction(table string, old, m obj, action string) obj {
 		id := str(old, "scene_id")
 		if old == nil {
 			id = str(m, "scene_id")
+			m["code"] = manualBoxCode(str(m, "code"))
 		}
 		scene := a.get("scenes", id)
 		require(scene["phase"] != "done" && scene["type"] != "general")
@@ -206,94 +207,6 @@ func (a *service) createItems(list []any) obj {
 	return obj{"items": out, "count": len(out)}
 }
 
-func (a *service) search(m obj) []obj {
-	q := strings.ToLower(str(m, "query") + str(m, "q"))
-	ids := map[any]bool{}
-	for _, k := range []string{"location", "location_id", "locations"} {
-		if v := m[k]; v != nil {
-			refs, ok := v.([]any)
-			if !ok {
-				refs = []any{v}
-			}
-			for _, ref := range refs {
-				loc, ok := ref.(string)
-				require(ok)
-				if k == "location_id" {
-					require(validID(loc))
-				}
-				ids[a.location(loc, false)] = true
-			}
-		}
-	}
-	if len(ids) > 0 {
-		ls := a.rows("locations", "")
-		for more := true; more; {
-			more = false
-			for _, l := range ls {
-				if ids[l["parent_id"]] && !ids[l["id"]] {
-					ids[l["id"]] = true
-					more = true
-				}
-			}
-		}
-	}
-	found := []obj{}
-	for _, r := range a.rows("items", "") {
-		if len(ids) > 0 && !ids[r["location_id"]] {
-			continue
-		}
-		if q != "" && !strings.Contains(strings.ToLower(fmt.Sprint(r["name"], r["brand"], r["model"], r["notes"], r["tags"])), q) {
-			continue
-		}
-		if m["tag"] != nil && !slices.Contains(array(r["tags"]), m["tag"]) {
-			continue
-		}
-		match := true
-		for _, k := range []string{"category", "status"} {
-			if m[k] != nil && m[k] != r[k] {
-				match = false
-			}
-		}
-		for k, col := range map[string]string{"categories": "category", "statuses": "status", "tags": "tags"} {
-			if m[k] != nil {
-				vals := array(m[k])
-				hit := len(vals) == 0
-				for _, val := range vals {
-					if k == "tags" {
-						hit = hit || slices.Contains(array(r[k]), val)
-					} else {
-						hit = hit || r[col] == val
-					}
-				}
-				match = match && hit
-			}
-		}
-		if match {
-			found = append(found, r)
-		}
-	}
-	return found
-}
-
-func (a *service) list(table string, m obj) []obj {
-	if table == "items" {
-		return a.search(m)
-	}
-	out := []obj{}
-	if table == "locations" && str(m, "parent") != "" {
-		m["parent_id"] = a.location(str(m, "parent"), false)
-	}
-	for _, r := range a.rows(table, "") {
-		if table == "scenes" && r["archived"] == true && fmt.Sprint(m["include_archived"]) != "true" {
-			continue
-		}
-		if (m["type"] == nil || m["type"] == r["type"]) && (m["phase"] == nil || m["phase"] == r["phase"]) && (m["parent_id"] == nil || m["parent_id"] == r["parent_id"]) {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
 func (a *service) copyItems(sc, m obj) obj {
 	check(m, "filter item_ids exclude expected_version")
 	expect(sc, m)
@@ -305,10 +218,13 @@ func (a *service) copyItems(sc, m obj) obj {
 			f = object(m["filter"])
 		}
 		check(f, "locations categories tags statuses")
-		selected = a.search(f)
+		q := a.filters("items", f, nil)
+		selected = a.queryRows("items", q.where, maxBatch+1, q.args...)
+		batchLimit(len(selected))
 		a.save("scenes", sc, obj{"source_filter": f}, "copy")
 	}
 	if m["item_ids"] != nil {
+		batchLimit(len(selected) + len(array(m["item_ids"])))
 		for _, id := range array(m["item_ids"]) {
 			selected = append(selected, a.get("items", fmt.Sprint(id)))
 		}

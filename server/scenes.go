@@ -4,7 +4,19 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf16"
 )
+
+// Match the page's String.trim and UTF-16 length for manually entered codes.
+// Never normalize a selection: the stored code is its exact lookup key.
+func manualBoxCode(raw string) string {
+	code := strings.TrimFunc(raw, func(r rune) bool {
+		return r == '\uFEFF' || (r != '\u0085' && unicode.IsSpace(r))
+	})
+	require(code != "" && len(utf16.Encode([]rune(code))) <= 24)
+	return code
+}
 
 func (a *service) boxByCode(sc obj, code string) obj {
 	require(code != "")
@@ -23,7 +35,10 @@ func (a *service) box(sc obj, ref string, create bool) obj {
 	if validID(ref) {
 		return a.resolve("boxes", ref, str(sc, "id"))
 	}
-	code := strings.TrimSpace(ref)
+	code := ref
+	if create {
+		code = manualBoxCode(ref)
+	}
 	if b := a.boxByCode(sc, code); b != nil {
 		return b
 	}
@@ -148,44 +163,9 @@ func phaseStatus(sc, e obj) (any, bool) {
 	return nil, false
 }
 
-func (a *service) view(sc, m obj) obj {
-	rows := []obj{}
-	groups := map[string][]obj{}
-	pending, total := 0, 0
-	if str(m, "box_id") != "" && a.get("boxes", str(m, "box_id"))["scene_id"] != sc["id"] {
-		fail(404, "not_found")
-	}
-	for _, e := range a.entries(sc) {
-		status, todo := phaseStatus(sc, e)
-		if status == nil || m["box_id"] != nil && m["box_id"] != e["box_id"] {
-			continue
-		}
-		total++
-		if todo {
-			pending++
-		}
-		if m["view"] == "pending" && !todo || m["phase_status"] != nil && status != m["phase_status"] {
-			continue
-		}
-		rows = append(rows, e)
-		key := str(e, "box_id")
-		groups[key] = append(groups[key], e)
-	}
-	out := obj{"scene": sc, "total": total, "pending": pending}
-	switch m["view"] {
-	case "summary":
-	case "by_box":
-		out["by_box"] = groups
-		out["boxes"] = a.rows("boxes", "AND scene_id=$2", sc["id"])
-	default:
-		out["items"] = rows
-	}
-	return out
-}
-
 // Check the same visible selection the mini program confirmed. This runs in
 // the write transaction, after deduplication and before the first batch edit.
-func (a *service) checkSelection(sc, row, guard obj) {
+func (a *service) checkSelection(sc, row, guard obj) []obj {
 	stale := func() { fail(409, "selection_changed") }
 	if sc["id"] != guard["scene"] || sc["phase"] != guard["phase"] || sc["version"] != guard["version"] || sc["archived"] == true {
 		stale()
@@ -208,13 +188,18 @@ func (a *service) checkSelection(sc, row, guard obj) {
 			stale()
 		}
 	}
+	var pending []obj
 	selected := map[string]obj{}
 	for _, raw := range array(guard["rows"]) {
 		r := object(raw)
-		selected[str(r, "id")] = r
+		id := str(r, "id")
+		if selected[id] != nil {
+			stale()
+		}
+		selected[id] = r
 	}
 	for _, entry := range entries {
-		status, _ := phaseStatus(sc, entry)
+		status, isPending := phaseStatus(sc, entry)
 		boxID := str(entry, "box_id")
 		code := boxes[boxID]
 		if status == nil || scope == "box" && code != target {
@@ -228,11 +213,15 @@ func (a *service) checkSelection(sc, row, guard obj) {
 			(r["box_id"] != "" && r["box_id"] != boxID) {
 			stale()
 		}
+		if scope == "box" && isPending {
+			pending = append(pending, entry)
+		}
 		delete(selected, id)
 	}
 	if len(selected) != 0 {
 		stale()
 	}
+	return pending
 }
 
 func (a *service) advance(sc, m obj) obj {

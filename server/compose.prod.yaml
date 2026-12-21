@@ -1,0 +1,8 @@
+name: qingdan-prod
+services:
+  qingdan-api:
+    ports: !override ['127.0.0.1:18772:8080']
+secrets:
+  admin: {file: '${QINGDAN_PROD_SECRET_DIR:?set a separate absolute secrets directory}/admin'}
+  app: {file: '${QINGDAN_PROD_SECRET_DIR:?set a separate absolute secrets directory}/app'}
+  issuer: {file: '${QINGDAN_PROD_SECRET_DIR:?set a separate absolute secrets directory}/issuer'}

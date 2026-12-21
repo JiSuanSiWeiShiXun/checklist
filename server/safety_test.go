@@ -164,7 +164,7 @@ func TestPreviewScope(t *testing.T) {
 	p := c.post(path, obj{"to_phase": "packing", "dry_run": true})
 	m := obj{"to_phase": "packing", "confirm": true, "preview_token": p["preview_token"]}
 	old := c.token
-	c.token = c.issue(c.owner, time.Hour)
+	c.token = c.issuer.issue(c.owner, time.Hour, "rest", "confirm")
 	c.request("POST", path, m, 409, "")
 	c.token = old
 	m["force"] = true

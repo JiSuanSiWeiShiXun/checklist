@@ -27,11 +27,11 @@ var tools = []toolSpec{
 	{"create_scene", "新建 move / travel / general 场景，位置可用路径", "title type", "planned_date from_location to_location description", false, false},
 	{"copy_items_to_scene", "按 ID 或 filter 复制物品快照；不提供条件时复制全部", "scene", "filter item_ids exclude", false, false},
 	{"add_scene_entries", "添加条目；搬家条目需关联 item", "scene entries", "", false, false},
-	{"get_scene", "查看场景进度或条目，view: summary / pending / by_box", "scene", "view phase_status", true, false},
+	{"get_scene", "查看场景进度或条目，view: summary / pending / by_box", "scene", "view phase_status limit cursor", true, false},
 	{"set_decisions", "批量取舍：undecided/keep/sell/discard/donate/give_away；expected_price 单位元", "scene updates", "", false, false},
 	{"set_pack_status", "设置 packed/skipped/pending，选择已有箱用 existing_box；明确输入新箱号用 box，可建箱", "scene updates", "", false, false},
 	{"set_unpack_status", "设置 pending/ok/damaged/missing/found_later；或 box + all_ok 核对箱内待核项", "scene", "updates box all_ok", false, false},
-	{"manage_boxes", "action: list/create/update；fields.code 为新建箱号，建好后不可改号或复用", "scene action", "box fields", false, false},
+	{"manage_boxes", "action: list/create/update；fields.code 为新建箱号，建好后不可改号或复用", "scene action", "box fields limit cursor", false, false},
 	{"advance_scene_phase", "顺序推进 sorting → packing → unpacking → done，force 允许跳过未完成项", "scene to_phase", "force expected_version", false, true},
 	{"get_scene_report", "列出丢失、损坏、未处理物品", "scene", "", true, false},
 	{"finalize_scene", "完成后将搬家结果写回物品库", "scene", "expected_version", false, true},
@@ -97,6 +97,7 @@ func (s server) mcp() http.Handler {
 				}
 			}
 			out, p := s.run(ctx, "mcp", args, func(a *service) obj {
+				a.authorize(t.read || (t.name == "manage_boxes" && args["action"] == "list"), t.destructive)
 				check(args, t.fields())
 				for _, k := range strings.Fields(t.required) {
 					require(args[k] != nil)
@@ -137,7 +138,7 @@ func (a *service) tool(name string, m obj) obj {
 		return a.me()
 	case "list_locations", "list_scenes", "search_items":
 		table := strings.Split(name, "_")[1]
-		return a.page(table, m, a.list(table, m))
+		return a.page(table, table, m, nil)
 	case "upsert_location":
 		return a.path(str(m, "path"), str(m, "address"), true)
 	case "get_item", "update_item", "delete_item":
@@ -178,7 +179,9 @@ func (a *service) tool(name string, m obj) obj {
 	case "manage_boxes":
 		switch m["action"] {
 		case "list":
-			return obj{"boxes": a.rows("boxes", "AND scene_id=$2", sc["id"])}
+			out := a.page("boxes/"+str(sc, "id"), "boxes", m, sc)
+			rename(out, "items", "boxes")
+			return out
 		case "create":
 			f := object(m["fields"])
 			f["scene_id"] = sc["id"]

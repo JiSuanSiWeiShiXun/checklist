@@ -1,36 +1,62 @@
 name: qingdan
+x-service: &service
+  image: ${COMPOSE_PROJECT_NAME}-api:local
+  pull_policy: never
+  read_only: true
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  volumes: [socket:/var/run/postgresql:ro]
+  mem_limit: 512m
+  environment: {GOMEMLIMIT: 360MiB}
 services:
   db:
     image: postgres:17
+    command: [postgres, -c, listen_addresses=, -c, max_connections=40, -c, shared_buffers=128MB]
+    mem_limit: 1g
+    restart: unless-stopped
+    network_mode: none
     environment:
       POSTGRES_DB: qingdan
-      POSTGRES_PASSWORD: local_admin
-    volumes: [trial_data:/var/lib/postgresql/data]
+      POSTGRES_PASSWORD_FILE: /run/secrets/admin
+      POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256 --auth-host=scram-sha-256
+    secrets: [admin]
+    volumes: [data_v2:/var/lib/postgresql/data, socket:/var/run/postgresql]
     healthcheck:
-      test: [CMD-SHELL, pg_isready -U postgres -d qingdan]
-      interval: 2s
-      retries: 20
-    networks: [private]
+      test: [CMD-SHELL, 'test "$$(head -1 /var/lib/postgresql/data/postmaster.pid)" = 1 && PGPASSWORD="$$(cat /run/secrets/admin)" psql -X -w -U postgres -d qingdan -c "SELECT 1" >/dev/null']
+      interval: 3s
+      timeout: 2s
+      retries: 30
   migrate:
+    <<: *service
+    network_mode: none
     build: .
-    image: qingdan-api:local
     command: [migrate]
-    environment:
-      DATABASE_URL: postgres://postgres:local_admin@db/qingdan?sslmode=disable
+    secrets: [admin, app, issuer]
     depends_on:
       db: {condition: service_healthy}
-    networks: [private]
+  issuer:
+    <<: *service
+    network_mode: none
+    profiles: [admin]
+    secrets: [issuer]
   qingdan-api:
-    image: qingdan-api:local
-    pull_policy: never
+    <<: *service
+    restart: unless-stopped
     ports: ['127.0.0.1:18771:8080']
-    environment:
-      DATABASE_URL: postgres://qingdan_app:local_app@db/qingdan?sslmode=disable
+    secrets: [app]
+    stop_grace_period: 35s
     depends_on:
       migrate: {condition: service_completed_successfully}
-    networks: [private, default]
+    healthcheck:
+      test: [CMD, /qingdan-api, healthcheck]
+      interval: 10s
+      start_period: 5s
+      timeout: 3s
+      retries: 3
 volumes:
-  trial_data:
-networks:
-  private:
-    internal: true
+  data_v2:
+  socket:
+secrets:
+  admin: {file: '${QINGDAN_SECRET_DIR:-./.secrets}/admin'}
+  app: {file: '${QINGDAN_SECRET_DIR:-./.secrets}/app'}
+  issuer: {file: '${QINGDAN_SECRET_DIR:-./.secrets}/issuer'}

@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-	"database/sql"
+
 	"encoding/json"
 	"github.com/google/uuid"
 	"net/http"
@@ -17,23 +17,21 @@ import (
 type client struct {
 	t *testing.T
 	server
-	h     http.Handler
-	token string
-	owner uuid.UUID
+	h               http.Handler
+	token, mcpToken string
+	issuer          server
+	owner           uuid.UUID
 }
 
 func newClient(t *testing.T) *client {
 	t.Helper()
-	dsn := os.Getenv("DATABASE_URL")
-	if dsn == "" {
+	if os.Getenv("QINGDAN_INTEGRATION_TEST") != "1" {
 		t.Skip("use ./local.ps1 -Test for isolated PostgreSQL")
 	}
-	pool, e := sql.Open("pgx", dsn)
-	must(e)
-	t.Cleanup(func() { pool.Close() })
-	s := server{pool}
+	s, issuer := connect("app"), connect("issuer")
+	t.Cleanup(func() { s.pool.Close(); issuer.pool.Close() })
 	id := uuid.New()
-	return &client{t, s, s.handler(), s.issue(id, time.Hour), id}
+	return &client{t, s, s.handler(), issuer.issue(id, time.Hour, "rest", "confirm"), issuer.issue(id, time.Hour, "mcp", "confirm"), issuer, id}
 }
 
 func (c *client) request(method, path string, body any, want int, key string) obj {
@@ -48,7 +46,11 @@ func (c *client) request(method, path string, body any, want int, key string) ob
 		path = "/qingdan/api/v1/" + path
 	}
 	r := httptest.NewRequest(method, "http://localhost"+path, bytes.NewReader(data))
-	r.Header.Set("Authorization", "Bearer "+c.token)
+	token := c.token
+	if path == "/qingdan/mcp" {
+		token = c.mcpToken
+	}
+	r.Header.Set("Authorization", "Bearer "+token)
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Accept", "application/json, text/event-stream")
 	r.Header.Set("Idempotency-Key", key)
@@ -127,13 +129,14 @@ func TestTenantAndAuth(t *testing.T) {
 		t.Fatal("RLS allowed forged owner")
 	}
 	old := a.token
-	a.token = a.issue(a.owner, -time.Minute)
+	a.token = a.issuer.issue(a.owner, -time.Minute, "rest", "confirm")
 	a.request("GET", "me", nil, 401, "")
 	a.token = old + "x"
 	a.request("GET", "me", nil, 401, "")
 	a.token = old
-	a.revoke(a.owner, uuid.MustParse(strings.Split(old, ".")[2]))
+	a.issuer.revoke(a.owner, uuid.MustParse(strings.Split(old, ".")[2]))
 	a.request("GET", "me", nil, 401, "")
+	a.mcpToken = old
 	a.request("POST", "/qingdan/mcp", obj{}, 401, "")
 }
 

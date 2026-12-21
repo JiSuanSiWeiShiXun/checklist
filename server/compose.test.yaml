@@ -1,0 +1,4 @@
+services:
+  qingdan-api:
+    secrets: [issuer]
+    environment: {QINGDAN_INTEGRATION_TEST: '1'}

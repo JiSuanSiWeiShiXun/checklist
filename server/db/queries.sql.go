@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"time"
 
@@ -46,7 +47,7 @@ func (q *Queries) Audit(ctx context.Context, arg AuditParams) error {
 }
 
 const authenticate = `-- name: Authenticate :one
-SELECT u.owner_id, u.keycloak_sub, u.display_name, u.email FROM users u JOIN access_tokens a USING(owner_id)
+SELECT u.owner_id, u.keycloak_sub, u.display_name, u.email, a.channel, a.privilege FROM users u JOIN access_tokens a USING(owner_id)
 WHERE a.owner_id=$1 AND a.id=$2 AND a.digest=$3 AND revoked_at IS NULL AND expires_at>now()
 `
 
@@ -56,14 +57,25 @@ type AuthenticateParams struct {
 	Digest  []byte
 }
 
-func (q *Queries) Authenticate(ctx context.Context, arg AuthenticateParams) (User, error) {
+type AuthenticateRow struct {
+	OwnerID     uuid.UUID
+	KeycloakSub uuid.UUID
+	DisplayName string
+	Email       string
+	Channel     sql.NullString
+	Privilege   sql.NullString
+}
+
+func (q *Queries) Authenticate(ctx context.Context, arg AuthenticateParams) (AuthenticateRow, error) {
 	row := q.db.QueryRowContext(ctx, authenticate, arg.OwnerID, arg.ID, arg.Digest)
-	var i User
+	var i AuthenticateRow
 	err := row.Scan(
 		&i.OwnerID,
 		&i.KeycloakSub,
 		&i.DisplayName,
 		&i.Email,
+		&i.Channel,
+		&i.Privilege,
 	)
 	return i, err
 }
@@ -173,7 +185,7 @@ func (q *Queries) SaveRequest(ctx context.Context, arg SaveRequestParams) error 
 }
 
 const token = `-- name: Token :exec
-INSERT INTO access_tokens(owner_id,id,digest,expires_at) VALUES($1,$2,$3,$4)
+INSERT INTO access_tokens(owner_id,id,digest,expires_at,channel,privilege) VALUES($1,$2,$3,$4,$5,$6)
 `
 
 type TokenParams struct {
@@ -181,6 +193,8 @@ type TokenParams struct {
 	ID        uuid.UUID
 	Digest    []byte
 	ExpiresAt time.Time
+	Channel   sql.NullString
+	Privilege sql.NullString
 }
 
 func (q *Queries) Token(ctx context.Context, arg TokenParams) error {
@@ -189,6 +203,8 @@ func (q *Queries) Token(ctx context.Context, arg TokenParams) error {
 		arg.ID,
 		arg.Digest,
 		arg.ExpiresAt,
+		arg.Channel,
+		arg.Privilege,
 	)
 	return err
 }
