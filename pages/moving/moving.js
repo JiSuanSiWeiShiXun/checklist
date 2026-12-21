@@ -80,6 +80,14 @@ Page({
       this.clearUndo();
       this.setData({ switchingBox: false });
     } else if (this.data.undo && !this.canUndo(view)) this.clearUndo();
+    if (view.blocked) {
+      if (!this.data.blocked || this.data.blockedID !== view.blockedID ||
+          (view.conflict && view.conflict.key !== (this.data.conflict || {}).key)) {
+        this.setData({ deferred: false });
+        wx.pageScrollTo({ scrollTop: 0 });
+      }
+      this.setData({ error: '' });
+    }
     const reset = changed || !scene || this.data.scene.phase !== scene.phase;
     const done = scene && scene.phase === 'done';
     const total = scene && (done ? scene.report.packed : scene.total);
@@ -91,8 +99,12 @@ Page({
   async refresh() {
     if (this.data.syncing || this.unloaded) return;
     this.setData({ syncing: true, error: '' });
-    try { await app.moving.sync(); }
-    catch (err) { if (this.visible) this.setData({ error: err.message }); }
+    try {
+      await app.moving.sync();
+      if (this.visible && !this.data.blocked) this.setData({ unreachable: false });
+    } catch (err) {
+      if (this.visible) this.setData({ error: err.message, unreachable: !!err.offline });
+    }
     finally {
       if (!this.unloaded) this.setData({ syncing: false });
       this.render();
@@ -122,7 +134,7 @@ Page({
       if (this.unloaded) return;
       this.pat = '';
       this.selected = null;
-      this.setData({ settings: false, box: '', existingBox: false });
+      this.setData({ settings: false, box: '', existingBox: false, unreachable: false });
       this.render();
       await this.refresh();
     } catch (err) { toast(err.message); }
@@ -197,14 +209,17 @@ Page({
         try { app.moving.resetTrial(owner); this.render(); this.refresh(); } catch (err) { toast(err.message); }
       } });
   },
-  resolveConflict() {
-    const { blockedID, discardList, owner } = this.data;
-    wx.showModal({ title: '以服务器为准',
-      content: '放弃上方列出的 ' + discardList.length + ' 条操作，重新获取进度？其余操作会保留。请在最新进度上重新勾选。',
-      confirmText: '放弃并刷新', cancelText: '稍后', success: async ({ confirm }) => {
+  deferConflict() { this.setData({ deferred: !this.data.deferred }); },
+  resolveConflict(e) {
+    const { blockedID, discardList, owner, conflict } = this.data;
+    const local = e.currentTarget.dataset.choice === 'local';
+    wx.showModal({ title: local ? '重新提交本机记录' : '以服务器为准',
+      content: local ? `本机：${conflict.localText}\n服务器：${conflict.serverText}\n按此版本重试本机操作？同批和后续操作会继续同步。` :
+        '放弃上方列出的 ' + discardList.length + ' 条操作，重新获取进度？其余操作会保留。请在最新进度上重新勾选。',
+      confirmText: local ? '重新提交' : '放弃并刷新', cancelText: '稍后', success: async ({ confirm }) => {
         if (!confirm || !this.visible || this.data.owner !== owner || this.data.syncing) return;
         this.setData({ syncing: true });
-        try { await app.moving.resetBlocked('server', blockedID); }
+        try { await app.moving.resetBlocked(local ? 'local' : 'server', blockedID, conflict && conflict.key); }
         catch (err) { toast(err.message); return; }
         finally { if (!this.unloaded) this.setData({ syncing: false }); }
         if (this.visible) { this.render(); this.refresh(); }

@@ -29,7 +29,7 @@ function request(token, path, body, key) {
       error.details = data;
       reject(error);
     },
-    fail: () => reject(new Error('暂时离线，操作保存在本机')),
+    fail: () => reject(Object.assign(new Error('暂时离线，操作保存在本机'), { offline: true })),
   }));
 }
 
@@ -156,7 +156,51 @@ function describe(row, boxes) {
   const box = row.box || (boxes[row.box_id] || {}).code || row.box_id;
   return [row.title, row.spec, row.distinction || (row.snapshot && row.snapshot.distinction), labels[row.decision], row.disposed_at ? '已处理' : '未处理',
     labels[row.pack_status] || '待打包', box && '箱号 ' + box,
-    labels[row.unpack_status] || '待核对'].filter(Boolean).join(' · ');
+    labels[row.unpack_status] || '待核对', damageOptions[row.damage_choice || (row.snapshot && row.snapshot.damage_choice)]].filter(Boolean).join(' · ');
+}
+// Only a rejected, guarded row in the current atomic request can be retried.
+// The caller must confirm exactly the server version displayed, never a newer
+// version fetched silently while the dialog was open.
+function conflictView(state) {
+  const conflict = state.conflict;
+  if (!conflict) return null;
+  const head = state.queue[0];
+  const op = state.queue.find(o => o.client_op_id === conflict.id);
+  if (!op || (op !== head && (!head.context.batch || op.context.batch !== head.context.batch))) return null;
+  const row = conflict.current;
+  const local = applyPatch({ ...op.context }, op);
+  const code = conflict.code || (state.boxes[row.box_id] || {}).code || '';
+  const packing = !!op.patch.pack_status;
+  const canRetry = op.entity === 'scene_items' && op.guard && op.guard.scope === 'row' &&
+    op.guard.target === row.id && op.guard.scene === row.scene_id && op.id === row.id &&
+    row.version > op.base_version && (!row.box_id || !!code) &&
+    (op.patch.disposed === undefined || row.decision === op.context.decision);
+  return { ...conflict, code, local, canRetry: !!canRetry, key: conflict.id + ':' + row.version,
+    title: local.title + (op.context.batch ? '（合并行第 ' + (state.queue.indexOf(op) + 1) + ' 条）' : '') +
+      (packing ? '箱号' : '记录') + '冲突，等待选择',
+    localText: describe(local, state.boxes), serverText: describe({ ...row, box: code }, state.boxes) };
+}
+function retryConflict(state, key) {
+  const view = conflictView(state);
+  if (!view || !view.canRetry || view.key !== key) throw new Error('请重新核对冲突');
+  const op = state.queue.find(o => o.client_op_id === view.id);
+  const row = view.current;
+  const phase = op.guard.phase;
+  const status = phase === 'done' ? 'done' : phase === 'sorting' ? row.decision :
+    phase === 'packing' ? row.pack_status : row.unpack_status;
+  // Keep the original scene version, phase and exact destination. The server
+  // still checks the full batch atomically and may return a new conflict.
+  op.guard.rows = [{ id: row.id, version: row.version, status, disposed: !!row.disposed_at,
+    code: view.code, box_id: row.box_id || '' }];
+  op.base_version = row.version;
+  op.client_op_id = generateUUID();
+  apply(state, 'scene_items', row);
+  if (row.box_id && !state.boxes[row.box_id]) {
+    state.boxes[row.box_id] = { id: row.box_id, scene_id: row.scene_id, code: view.code };
+  }
+  state.blocked = false;
+  state.conflict = null;
+  state.boxMessage = null;
 }
 function describeOp(op, boxes) {
   if (op.to_phase) return '进入' + phaseNames[phases.indexOf(op.to_phase)];
@@ -251,11 +295,7 @@ function createMoving(send = request) {
       conflict: null, blocked: false, awaitingPhase: null, pendingAdvance: null, discardList: [], rejected: null, serverSummary: '' };
     const rejected = state.rejected && state.rejected[0];
     const discarded = state.blocked ? dependents(state.queue) : [];
-    const conflict = state.conflict;
-    if (conflict) {
-      const head = state.queue[0];
-      conflict.local = applyPatch({ ...head.context }, head);
-    }
+    const conflict = conflictView(state);
     if (!state.blocked) project(state);
     const scenes = Object.values(state.scenes).filter(s => !s.archived);
     const selected = scenes.find(s => s.id === id) || scenes[0];
@@ -269,8 +309,8 @@ function createMoving(send = request) {
       rejected: rejected ? { id: rejected[0].client_op_id, title: rejected[0].context.sceneTitle,
         list: describeList(rejected, state) } : null,
       blockedTitle: discarded.length ? discarded[0].context.sceneTitle : '',
-      serverSummary: conflict ? describe(conflict.current, state.boxes) : state.boxMessage || '请重新获取服务器进度',
-      migrated: !!state.migrated, conflict: state.conflict || null, blocked: !!state.blocked, blockedID: state.blocked && state.queue.length ? state.queue[0].client_op_id : null,
+      serverSummary: conflict ? conflict.serverText : state.boxMessage || '请重新获取服务器进度',
+      migrated: !!state.migrated, conflict, blocked: !!state.blocked, blockedID: state.blocked && state.queue.length ? state.queue[0].client_op_id : null,
       pendingAdvance: pending && pending.account === owner ? pending.view : null };
   }
   async function connect(value) {
@@ -329,7 +369,7 @@ function createMoving(send = request) {
       if (!row || (guard && (row.scene_id !== guard.scene || versions.get(id) !== row.version))) {
         throw new Error('物品已变更，请刷新');
       }
-      const context = pick(projected.entries[id], 'title spec distinction decision disposed_at pack_status box_id box unpack_status');
+      const context = pick(projected.entries[id], 'title spec distinction decision disposed_at pack_status box_id box unpack_status damage_choice');
       context.account = owner;
       context.scene = row.scene_id;
       context.sceneTitle = state.scenes[row.scene_id].title || row.scene_id;
@@ -424,8 +464,8 @@ function createMoving(send = request) {
             }
             state.blocked = true;
             state.boxMessage = boxMessage(details);
-            if (details.code === 'sync_conflict' && details.client_op_id === head.client_op_id) {
-              state.conflict = { current: details.current, id: head.client_op_id };
+            if (details.code === 'sync_conflict' && details.current && batch.some(op => op.client_op_id === details.client_op_id)) {
+              state.conflict = { current: details.current, id: details.client_op_id, code: details.current_box_code || '' };
             }
             save(account, state);
           }
@@ -510,13 +550,19 @@ function createMoving(send = request) {
     save(owner, state);
     pending = null;
   }
-  async function resetBlocked(choice, id) {
+  async function resetBlocked(choice, id, key) {
     if (running || !token) throw new Error('请连接后再试');
     const account = owner, pat = token;
     const state = load(account);
-    if (choice !== 'server' || !state.blocked || !state.queue.length || state.queue[0].client_op_id !== id) {
+    if (!state.blocked || !state.queue.length || state.queue[0].client_op_id !== id) {
       throw new Error('请重新核对');
     }
+    if (choice === 'local') {
+      retryConflict(state, key);
+      save(account, state);
+      return;
+    }
+    if (choice !== 'server' || (key && (!state.conflict || conflictView(state).key !== key))) throw new Error('请重新核对');
     const drop = new Set(dependents(state.queue).map(op => op.client_op_id));
     // Commit the refresh and queue decision together. A failed pull or storage
     // write leaves the original queue and conflict intact for the next try.

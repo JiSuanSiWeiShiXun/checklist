@@ -246,6 +246,68 @@ async function distinctions() {
   assert.deepEqual(next.data.list.visible, { 3: true });
   next.onUnload();
 }
+async function resolvedConflict() {
+  seed(4);
+  const rows = Object.values(cache().entries);
+  cache().hasNamedIdentityProjection = true;
+  for (const r of rows.slice(0, 3)) Object.assign(r, { originalName: '杯子', title: '杯子', identity: [null, null, null, [], null, false, false] });
+  const offline = open(createMoving());
+  offline.toggleMerge(tap({ id: '1' }));
+  modal.success({ confirm: true });
+  offline.chooseBox(tap({ code: 'A01' }));
+  offline.onRow(tap({ id: '1' }));
+  offline.onRow(tap({ id: '4' }));
+  offline.onUnload();
+  const before = structuredClone(cache().queue);
+  let calls = 0;
+  const send = async (_, path, data) => {
+    if (path === '/me') return { sub: 'alice' };
+    if (path !== '/sync/push') return { cursor: '5', changes: [] };
+    const ops = data.operations;
+    if (++calls <= 2) {
+      assert.equal(ops.length, 3);
+      assert.equal(ops[2].base_version, calls);
+      if (calls === 2) {
+        assert.notEqual(ops[2].client_op_id, before[2].client_op_id);
+        assert.equal(ops[2].guard.rows[0].code, 'B02');
+        assert.equal(ops[2].patch.existing_box, 'A01');
+      }
+      throw Object.assign(new Error('同步失败'), { status: 409, details: { code: 'sync_conflict', client_op_id: ops[2].client_op_id,
+        current: { ...rows[2], version: calls + 1, box_id: 'remote', pack_status: 'packed' }, current_box_code: 'B02' } });
+    }
+    return { results: ops.map(op => ({ client_op_id: op.client_op_id, conflicts: [], row: {
+      ...rows[op.id - 1], version: op.base_version + 1, pack_status: 'packed', box_id: '1' } })) };
+  };
+  const client = createMoving(send);
+  await client.connect('test');
+  const page = open(client);
+  await page.refresh();
+  const { conflict, blockedID } = page.data;
+  assert.equal(page.data.error, '');
+  assert(page.data.connected && !page.data.unreachable);
+  assert.match(conflict.title, /杯子.*第 3 条.*箱号冲突，等待选择/);
+  assert.match(conflict.serverText, /箱号 B02/);
+  assert.match(conflict.localText, /箱号 A01/);
+  assert.equal(page.data.discardList.length, 3);
+  page.deferConflict();
+  assert(page.data.deferred);
+  assert.deepEqual(cache().queue, before);
+  assert.equal(createMoving().snapshot().conflict.key, conflict.key);
+  page.deferConflict();
+  page.resolveConflict(tap({ choice: 'local' }));
+  await modal.success({ confirm: true });
+  await turn();
+  assert(page.data.blocked);
+  assert.equal(page.data.queued, 4);
+  await assert.rejects(client.resetBlocked('local', blockedID, conflict.key));
+  await assert.rejects(client.resetBlocked('server', blockedID, conflict.key));
+  page.resolveConflict(tap({ choice: 'local' }));
+  await modal.success({ confirm: true });
+  await turn();
+  assert.equal(page.data.queued, 0);
+  assert.equal(page.data.scene.completed, 4);
+  page.onUnload();
+}
 async function reconciliation() {
   seed(60, 'done');
   const rows = Object.values(cache().entries);
@@ -508,6 +570,7 @@ async function account() {
   await phases();
   await offlineUnpacking();
   await distinctions();
+  await resolvedConflict();
   await reconciliation();
   await reliableIdentity();
   await mergeRows();
