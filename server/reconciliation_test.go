@@ -90,3 +90,24 @@ func TestDamageReview(t *testing.T) {
 		})
 	}
 }
+
+func TestWritebackLocationPaths(t *testing.T) {
+	c := newClient(t)
+	s, e, i := damagedMove(c)
+	path := "scenes/" + s + "/finalize"
+	choices := []obj{{"entry_id": e, "choice": "repair"}}
+	p := c.post(path, obj{"dry_run": true, "damage_choices": choices})
+	preview := object(array(p["changes"])[0])
+	equal(t, object(preview["before"])["location_path"], "旧家 / 书房")
+	after := object(preview["after"])
+	equal(t, after["location_path"], "新家 / 书房")
+	if _, ok := after["location_id"]; ok {
+		t.Fatal("preview leaked a transient destination ID")
+	}
+	m := c.call("finalize_scene", obj{"scene": s, "dry_run": true, "damage_choices": choices})
+	equal(t, m["changes"], p["changes"])
+	result := c.post(path, obj{"confirm": true, "preview_token": p["preview_token"], "damage_choices": choices})
+	committed := object(object(array(result["changes"])[0])["after"])
+	equal(t, committed["location_path"], after["location_path"])
+	equal(t, committed["location_id"], c.get("items/" + i)["location_id"])
+}

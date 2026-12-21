@@ -376,6 +376,24 @@ func (a *service) inventoryPatch(sc, e obj, choice string) (obj, string) {
 	return patch, ""
 }
 
+// The dry run can create a room whose ID rolls back. Show its stable
+// human-readable path in both results and only return committed IDs.
+func (a *service) displayLocation(id string, paths map[string]string) string {
+	if id == "" {
+		return ""
+	}
+	if path, ok := paths[id]; ok {
+		return path
+	}
+	row := a.get("locations", id)
+	path := str(row, "name")
+	if parent := str(row, "parent_id"); parent != "" {
+		path = a.displayLocation(parent, paths) + " / " + path
+	}
+	paths[id] = path
+	return path
+}
+
 func (a *service) finalize(sc, m obj) obj {
 	check(m, "confirm dry_run scene expected_version damage_choices")
 	expect(sc, m)
@@ -392,6 +410,7 @@ func (a *service) finalize(sc, m obj) obj {
 			choices[id] = choice
 		}
 	}
+	paths := map[string]string{}
 	changes, skipped, damaged := []obj{}, []obj{}, []obj{}
 	for _, e := range a.entries(sc) {
 		id := str(e, "id")
@@ -424,6 +443,13 @@ func (a *service) finalize(sc, m obj) obj {
 			before[k] = it[k]
 		}
 		a.save("items", it, patch, "finalize")
+		if patch["location_id"] != nil {
+			before["location_path"] = a.displayLocation(str(before, "location_id"), paths)
+			patch["location_path"] = a.displayLocation(str(patch, "location_id"), paths)
+			if flag(m, "dry_run") {
+				delete(patch, "location_id")
+			}
+		}
 		info["name"], info["before"], info["after"] = it["name"], before, patch
 		changes = append(changes, info)
 	}
