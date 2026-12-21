@@ -43,3 +43,9 @@ button::after { border: none; }
 .warning { color: var(--danger); }
 .box-choice { border-top: 1px solid var(--hairline); font-size: var(--fs-body); word-break: break-all; }
 .box-choice text + text { flex-shrink: 0; }
+.sticky { position: sticky; top: 0; z-index: 5; background: var(--paper); }
+.box-current { min-width: 0; flex: 1; white-space: nowrap; margin-right: 16rpx; }
+.box-current text, .undo text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.box-menu { height: 40vh; }
+.undo { padding: 0 16rpx; }
+.undo .link { flex-shrink: 0; }

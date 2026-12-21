@@ -6,8 +6,23 @@
   </view>
 </template>
 <view class="moving">
+  <view class="sticky">
+    <block wx:if="{{scene && scene.phase === 'packing' && !settings}}">
+      <view class="bar">
+        <view class="link box-current" bindtap="switchBox"><text>{{box ? '装入 ' + box : '未选箱'}}</text> · {{switchingBox ? '收起' : '换箱'}}</view>
+        <view class="connection" bindtap="refresh">{{!connected || error ? '离线' : syncing ? '同步中' : '已连接'}} · {{queued}} 条待同步</view>
+      </view>
+      <scroll-view wx:if="{{switchingBox}}" scroll-y class="box-menu">
+        <template is="boxes" data="{{boxes: scene.boxList, box: box}}" />
+        <view class="link" bindtap="chooseBox" data-code="">不选箱 · 随身带</view>
+      </scroll-view>
+      <view class="bar notice undo" wx:if="{{undo}}" bindtap="undoPack">
+        <text>{{undo.title}}已装入 {{undo.code}}</text><view class="link"> · 撤销</view>
+      </view>
+    </block>
+  </view>
   <view class="bar">
-    <view class="connection">
+    <view wx:if="{{!scene || scene.phase !== 'packing' || settings}}" class="connection">
       <view class="dot {{connected && !error ? 'online' : ''}}"></view>
       <text>{{!owner ? '本机模式' : syncing ? '同步中' : !connected || error ? '离线' : '已连接'}}{{queued ? ' · ' + queued + ' 条待同步' : ''}}</text>
     </view>

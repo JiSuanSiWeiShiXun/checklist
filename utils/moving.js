@@ -98,7 +98,11 @@ function project(state) {
       for (const row of pendingRows(op)) {
         if (state.entries[row.id]) state.entries[row.id].unpack_status = 'ok';
       }
-    } else if (state.entries[op.id]) applyPatch(state.entries[op.id], op);
+    } else if (state.entries[op.id]) {
+      const row = applyPatch(state.entries[op.id], op);
+      // Stable across acknowledgements of our own edits, never sent as a guard.
+      row.projectedVersion = (row.projectedVersion || row.version) + 1;
+    }
   });
   return state;
 }

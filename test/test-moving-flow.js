@@ -65,7 +65,38 @@ async function boxes() {
   assert.equal(list().length, 9);
   page.onUnload();
 }
+async function undoPack() {
+  seed(300);
+  const page = open(createMoving());
+  const row = tap({ id: '300' });
+  page.switchBox();
+  page.chooseBox(tap({ code: 'A01' }));
+  assert(!page.data.switchingBox);
+  page.onRow(row);
+  assert.equal(page.data.undo.title, '物品300');
+  assert.equal(page.data.queued, 1);
+  page.chooseBox(tap({ code: 'A02' }));
+  page.undoPack();
+  assert.equal(cache().queue[1].patch.pack_status, 'pending');
+  assert.equal(page.data.scene.completed, 0);
+  assert(!page.data.undo);
+  page.onRow(row);
+  page.chooseBox(tap({ code: 'A03' }));
+  page.onRow(row);
+  sheet.success({ tapIndex: 0 });
+  page.undoPack();
+  assert.equal(cache().queue[4].patch.existing_box, 'A02');
+  assert(!page.data.undo);
+  page.onRow(tap({ id: '1' }));
+  cache().entries[1].version++;
+  page.undoPack();
+  assert.match(message, /进度已变化/);
+  assert.equal(cache().queue.length, 6);
+  page.onUnload();
+  assert.equal(createMoving().snapshot().scene.completed, 2);
+}
 (async () => {
   await boxes();
+  await undoPack();
   console.log('PASS moving flow');
 })().catch(err => { console.error(err); process.exitCode = 1; });

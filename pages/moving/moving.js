@@ -27,6 +27,12 @@ function intent({ owner, scene, box, existingBox, blocked }, scope, target = '')
   return { owner, box: existingBox ? box : (box || '').trim(), existingBox: !!existingBox, guard };
 }
 
+function packedRow(scene, id, code) {
+  if (!scene || scene.phase !== 'packing') return null;
+  const group = scene.groups.find(g => g.code === code);
+  return group && group.rows.find(r => r.id === id && r.pack_status === 'packed');
+}
+
 Page({
   data: {
     settings: false, syncing: false, error: '', scene: null, scenes: [],
@@ -44,6 +50,7 @@ Page({
   onHide() { this.leave(); },
   onUnload() { this.unloaded = true; this.leave(); },
   leave() {
+    this.clearUndo();
     this.visible = false;
     this.pat = '';
     app.movingRefresh = null;
@@ -57,6 +64,10 @@ Page({
     const scene = view.scene;
     const changed = this.data.owner !== view.owner || (this.data.scene && this.data.scene.id) !== (scene && scene.id);
     this.selected = scene && scene.id;
+    if (changed || view.blocked || !scene || scene.phase !== 'packing') {
+      this.clearUndo();
+      this.setData({ switchingBox: false });
+    } else if (this.data.undo && !this.canUndo(view)) this.clearUndo();
     this.setData({ ...view, ...(changed || view.blocked ? { box: '', existingBox: false } : {}), shortID: view.owner.slice(0, 8),
       phaseIndex: scene ? phases.indexOf(scene.phase) : 0,
       progress: scene && scene.total ? Math.round(100 * scene.completed / scene.total) : 0 });
@@ -180,7 +191,8 @@ Page({
     this.setData({ box: '', existingBox: false });
     this.render();
   },
-  inputBox(e) { this.setData({ box: e.detail.value.trim(), existingBox: false }); },
+  switchBox() { this.setData({ switchingBox: !this.data.switchingBox }); },
+  inputBox(e) { this.setData({ box: e.detail.value.trim(), existingBox: false, switchingBox: false }); },
   newBox() {
     const { owner, scene } = this.data;
     wx.showModal({ title: '新箱', editable: true, placeholderText: '输入箱号，如 A01，首次装入时创建',
@@ -193,8 +205,37 @@ Page({
         this.inputBox({ detail: { value: code } });
       } });
   },
-  chooseBox(e) { this.setData({ box: e.currentTarget.dataset.code, existingBox: true }); },
-  submit(action, updates, askAgain) {
+  chooseBox(e) { this.setData({ box: e.currentTarget.dataset.code, existingBox: !!e.currentTarget.dataset.code, switchingBox: false }); },
+  clearUndo() {
+    clearTimeout(this.undoTimer);
+    if (this.data.undo && !this.unloaded) this.setData({ undo: null });
+  },
+  offerUndo(action) {
+    const before = action.guard.rows[0];
+    const row = packedRow(this.data.scene, before.id, action.box);
+    if (!row || (before.status === 'packed' && before.code === action.box)) return;
+    const patch = { pack_status: before.status };
+    if (before.status === 'packed') patch.existing_box = before.code;
+    this.clearUndo();
+    this.setData({ undo: { owner: action.owner, scene: action.guard.scene, id: row.id, title: row.title,
+      code: action.box, version: row.projectedVersion, patch } });
+    this.undoTimer = setTimeout(() => this.clearUndo(), 4500);
+  },
+  canUndo(view) {
+    const undo = this.data.undo;
+    if (!undo || view.blocked || view.owner !== undo.owner || !view.scene || view.scene.id !== undo.scene) return false;
+    const row = packedRow(view.scene, undo.id, undo.code);
+    return row && (row.projectedVersion || row.version) === undo.version;
+  },
+  undoPack() {
+    if (!this.canUndo(this.data) || !this.canUndo(app.moving.snapshot(this.selected))) {
+      this.clearUndo();
+      return toast('进度已变化，请重新核对');
+    }
+    const { id, patch } = this.data.undo;
+    this.submit(intent(this.data, 'row', id), [{ id, patch }], null, true);
+  },
+  submit(action, updates, askAgain, undoing = false) {
     if (!action || !this.visible) return;
     const { scene, phase, scope, target } = action.guard;
     try {
@@ -212,7 +253,9 @@ Page({
       }
       if (updates || scope === 'box') app.moving.enqueue(updates, action);
       else app.moving.advance(scene, phase, action);
-      this.render(); this.refresh();
+      this.render();
+      if (!undoing && updates && updates[0].patch.pack_status === 'packed') this.offerUndo(action);
+      this.refresh();
     } catch (err) { toast(err.message); }
   },
   onRow(e, ask = false) {
