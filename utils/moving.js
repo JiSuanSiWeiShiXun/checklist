@@ -684,4 +684,3 @@ function createMoving(send = request) {
 }
 
 module.exports = { createMoving, phases, phaseNames, labels, damageOptions };
-
