@@ -42,12 +42,43 @@ function packedRow(scene, id, code) {
   const group = scene.groups.find(g => g.code === code);
   return group && group.rows.find(r => r.id === id && r.pack_status === 'packed');
 }
-
+function parseLocalItemLine(raw) {
+  const line = String(raw || '').trim();
+  if (!line) return null;
+  let value = line;
+  let fragile = false, valuable = false;
+  const flag = /(?:\s+|\|\s*)(易碎|贵重)$/;
+  while (flag.test(value)) {
+    const match = value.match(flag);
+    if (match.index === 0) break;
+    if (match[1] === '易碎') fragile = true;
+    else valuable = true;
+    value = value.slice(0, match.index).trim();
+  }
+  const parts = value.split(/[|\t]/).map(item => item.trim());
+  let [name, count, unit, spec, room] = parts;
+  if (parts.length === 1) {
+    // Bare numbers may be part of a model name, e.g. iPhone 15.
+    const match = value.match(/^(.+?)\s+[xX×](\d+)$/) || value.match(/^(.+?)\s+(\d+)\s*(件|个|盒|本|台|条|只|套|张|瓶|包|箱)$/);
+    if (match) [, name, count, unit] = match;
+  }
+  if (!name || parts.length > 5 || (count && (!/^\d+$/.test(count) || +count < 1 || +count > 100000))) {
+    return { name: line, quantity: 1, unit: '件' };
+  }
+  return { name, quantity: Number(count || 1), unit: unit || '件', spec, room, fragile, valuable };
+}
+function parseLocalDraft(text) {
+  return String(text || '').split(/\r?\n/).map(parseLocalItemLine).filter(Boolean);
+}
+function boxDisplay(box) {
+  const chars = Array.from(box || '');
+  return chars.length > 10 ? chars.slice(0, 5).join('') + '…' + chars.slice(-4).join('') : box;
+}
 Page({
   data: {
     settings: false, syncing: false, error: '', scene: null, scenes: [],
     phases, phaseNames, box: '', existingBox: false, hasLegacy: false, connecting: false,
-    localMode: false, creating: false, draftTitle: '', draftItems: '',
+    localMode: false, draftTitle: '', draftItems: '', decisionUndo: null, localItemsPlaceholder: '杯子 3个 易碎\n充电器 | 2 | 个 | 65W 白色 | 书房',
   },
   onLoad(options) {
     this.setData({ settings: !!options.settings, localMode: !!app.moving.localMode, hasLegacy: !!(store.get('checklists') || []).length });
@@ -87,9 +118,9 @@ Page({
     const scene = view.scene;
     const changed = this.data.owner !== view.owner || (this.data.scene && this.data.scene.id) !== (scene && scene.id);
     this.selected = scene && scene.id;
-    if (changed || view.blocked || !scene || scene.phase !== 'packing') {
+    if (changed || view.blocked || !scene || (scene.phase !== 'packing' && !this.data.decisionUndo)) {
       this.clearUndo();
-    } else if (this.data.undo && !this.canUndo(view)) this.clearUndo();
+    } else if ((this.data.undo && !this.canUndo(view)) || (this.data.decisionUndo && !this.canUndoDecision(view))) this.clearUndo();
     if (view.blocked) {
       if (!this.data.blocked || this.data.blockedID !== view.blockedID ||
           (view.conflict && view.conflict.key !== (this.data.conflict || {}).key)) {
@@ -103,6 +134,7 @@ Page({
     const list = scene ? filterList(scene, reset ? {} : this.data.list) : null;
     const layout = scene ? boxLayout(scene, list, reset || view.blocked ? '' : this.data.box) : null;
     const title = scene && !this.data.settings ? scene.title + ' · ' + scene.phaseName : '搬家清单';
+    const displayBox = reset || view.blocked ? '' : boxDisplay(this.data.box);
     if (wx.setNavigationBarTitle && this.navTitle !== title) {
       wx.setNavigationBarTitle({ title });
       this.navTitle = title;
@@ -110,7 +142,7 @@ Page({
     const autoSelect = scene && scene.phase === 'unpacking' && layout.current;
     const center = autoSelect && this.data.box !== autoSelect.code;
     this.setData({ ...view, list, layout, ...(reset || view.blocked ? { box: '', existingBox: false, needBox: false, railTop: 0 } : {}),
-      ...(autoSelect ? { box: autoSelect.code } : {}), shortID: view.owner.slice(0, 8),
+      ...(autoSelect ? { box: autoSelect.code } : {}), shortID: view.owner.slice(0, 8), boxDisplay: autoSelect ? boxDisplay(autoSelect.code) : displayBox,
       phaseIndex: scene ? phases.indexOf(scene.phase) : 0, localMode: !!view.localMode }, () => {
       if (center) this.centerBox(autoSelect.code);
     });
@@ -170,47 +202,138 @@ Page({
     const title = (this.data.draftTitle || '').trim();
     const text = (this.data.draftItems || '').trim();
     if (!title || !text) return toast('请输入搬家名称和物品');
-    const items = [];
-    for (const raw of text.split(/\r?\n/)) {
-      const line = raw.trim();
-      if (!line) continue;
-      const parts = line.includes('|') ? line.split('|') : line.split('\t');
-      const name = (parts[0] || '').trim();
-      if (!name) continue;
-      const quantity = parts[1] ? Number(parts[1].trim()) : 1;
-      if (!Number.isInteger(quantity) || quantity < 1) return toast('数量必须是正整数：' + name);
-      items.push({ name, quantity, unit: (parts[2] || '件').trim(), spec: (parts[3] || '').trim(), room: (parts[4] || '').trim() });
-    }
+    const items = parseLocalDraft(text);
     if (!items.length) return toast('至少录入一件物品');
+    const lines = items.map(item => `${item.name} ×${item.quantity}${item.unit}${item.spec ? ' · ' + item.spec : ''}${item.room ? ' · ' + item.room : ''}${item.fragile ? ' · 易碎' : ''}${item.valuable ? ' · 贵重' : ''}`);
+    this.pendingDraft = { title, items };
+    this.setData({ draftPreview: { lines, total: items.reduce((n, item) => n + item.quantity, 0) } });
+  },
+  cancelDraft() {
+    this.pendingDraft = null;
+    this.setData({ draftPreview: null });
+  },
+  confirmDraft() {
+    if (!this.pendingDraft || !this.visible || !this.data.localMode) return;
     try {
+      const { title, items } = this.pendingDraft;
       this.selected = app.moving.createLocalScene(title, items);
-      this.setData({ creating: false, settings: false, draftTitle: '', draftItems: '', box: '', existingBox: false });
+      this.cancelDraft();
+      this.setData({ settings: false, draftTitle: '', draftItems: '', box: '', existingBox: false });
       this.render();
       toast('已保存到这台手机');
     } catch (err) { toast(err.message); }
   },
-  exportBackup() {
+  retryLocalInit() {
     try {
-      const backup = app.moving.localBackup();
-      const text = JSON.stringify(backup);
-      wx.setClipboardData({ data: text, success: () => toast('备份已复制，可粘贴保存'), fail: () => toast('备份复制失败，请重试') });
+      app.moving.retryLocalInit();
+      this.render();
+      toast('本机搬家已准备好');
     } catch (err) { toast(err.message); }
   },
+  backupText() {
+    const backup = app.moving.localBackup();
+    return JSON.stringify(backup);
+  },
+  exportBackup() {
+    let text;
+    try { text = this.backupText(); }
+    catch (err) { return toast(err.message); }
+    if (!wx.env || !wx.env.USER_DATA_PATH || typeof wx.getFileSystemManager !== 'function' || typeof wx.shareFileMessage !== 'function') {
+      return toast('文件备份不可用，请使用复制备份备用');
+    }
+    // Keep one sandbox file. shareFileMessage (2.16.1) must be called from
+    // a user tap, not from an asynchronous writeFile completion callback.
+    const filePath = wx.env.USER_DATA_PATH + '/qingdan-moving-backup.json';
+    this.setData({ writingBackup: true });
+    const fail = () => {
+      this.setData({ writingBackup: false });
+      toast('备份文件写入失败，请检查本机空间');
+    };
+    try {
+      wx.getFileSystemManager().writeFile({ filePath, data: text, encoding: 'utf8', success: () => {
+        if (!this.unloaded) this.setData({ writingBackup: false, backupFile: filePath });
+      }, fail });
+    } catch (err) { fail(); }
+  },
+  closeBackup() { this.setData({ backupFile: '' }); },
+  backupSaved(message) {
+    try { app.moving.markLocalBackup(); }
+    catch (err) { return toast('已导出，但备份时间未保存'); }
+    this.render();
+    toast(message);
+  },
+  shareBackup() {
+    if (!this.data.backupFile || !app.moving.localMode) return;
+    const fail = () => toast('转发失败或已取消，请重试或用剪贴板备份');
+    try {
+      wx.shareFileMessage({ filePath: this.data.backupFile, fileName: `qingdan-moving-${Date.now()}.json`,
+        success: () => { this.closeBackup(); this.backupSaved('请在微信聊天中确认备份已保存'); }, fail });
+    } catch (err) { fail(); }
+  },
+  copyBackup() {
+    let text;
+    try { text = this.backupText(); }
+    catch (err) { return toast(err.message); }
+    if (typeof wx.setClipboardData !== 'function' || typeof wx.getClipboardData !== 'function') return toast('剪贴板不可用，请使用文件备份');
+    wx.setClipboardData({ data: text, success: () => wx.getClipboardData({ success: ({ data }) => {
+      if (typeof data !== 'string' || data.length !== text.length || data !== text) return toast('复制内容不完整，请改用文件备份');
+      this.backupSaved('备份已复制，可粘贴保存');
+    }, fail: () => toast('无法核对复制内容，请改用文件备份') }), fail: () => toast('备份复制失败，请使用文件备份') });
+  },
+  parseBackupText(text, source) {
+    let backup;
+    try { backup = JSON.parse(text || ''); } catch (err) { return toast(source + '不是有效备份'); }
+    let incoming;
+    try { incoming = app.moving.previewLocalRestore(backup); }
+    catch (err) { return wx.showModal({ title: '无法恢复', content: err.message, showCancel: false }); }
+    const current = app.moving.snapshot().localSummary;
+    const incomingIDs = new Set(incoming.ids);
+    const disappearing = current.titles.filter((title, i) => !incomingIDs.has(current.ids[i]));
+    const disappearedText = disappearing.length ? '\n将消失的清单：' + disappearing.join('、') : '';
+    const content = `当前手机：${current.scenes} 份清单、${current.entries} 件物品\n恢复后：${incoming.scenes} 份清单、${incoming.entries} 件物品${disappearedText}\n箱子 ${incoming.boxes} 个 · 待处理操作 ${incoming.queued} 项。普通清单不会改变。`;
+    wx.showModal({ title: '恢复本机搬家备份', content, confirmText: '覆盖恢复', success: ({ confirm }) => {
+      if (!confirm || !this.visible) return;
+      try {
+        const result = app.moving.localRestore(backup);
+        this.afterRestore();
+        toast(`已恢复 ${result.scenes} 份清单，可撤销一次`);
+      } catch (err) { toast('未恢复，请检查本机剩余空间'); }
+    } });
+  },
+  afterRestore() {
+    this.clearUndo();
+    this.selected = null;
+    this.setData({ settings: false, box: '', existingBox: false });
+    this.render();
+    this.refresh();
+  },
   restoreBackup() {
-    wx.getClipboardData({ success: ({ data }) => {
-      let backup;
-      try { backup = JSON.parse(data || ''); } catch (err) { return toast('剪贴板不是有效备份'); }
-      if (!backup || backup.format !== 'qingdan-local-moving-v1' || !backup.moving) return toast('剪贴板不是本机搬家备份');
-      const scenes = Object.keys(backup.moving.scenes || {}).length;
-      const entries = Object.keys(backup.moving.entries || {}).length;
-      const boxes = Object.keys(backup.moving.boxes || {}).length;
-      const queued = Array.isArray(backup.moving.queue) ? backup.moving.queue.length : 0;
-      wx.showModal({ title: '恢复本机搬家备份', content: `将覆盖本机搬家数据：${scenes} 份清单、${entries} 件物品、${boxes} 个箱子和 ${queued} 项待同步操作。普通清单不会改变。`, confirmText: '覆盖恢复', success: ({ confirm }) => {
+    // chooseMessageFile 2.5.0, extension filtering 2.6.0.
+    if (typeof wx.chooseMessageFile !== 'function' || typeof wx.getFileSystemManager !== 'function') return toast('文件选择不可用，请使用复制备份备用');
+    try {
+      wx.chooseMessageFile({ count: 1, type: 'file', extension: ['json'], success: ({ tempFiles }) => {
+        const file = tempFiles && tempFiles[0];
+        if (!file || !file.path) return toast('没有选择备份文件');
+        try {
+          wx.getFileSystemManager().readFile({ filePath: file.path, encoding: 'utf8', success: ({ data }) => this.parseBackupText(data, '文件'), fail: () => toast('读取备份文件失败') });
+        } catch (err) { toast('读取备份文件失败'); }
+      }, fail: () => toast('选择文件失败或已取消，请重试') });
+    } catch (err) { toast('打开备份文件失败'); }
+  },
+  restoreClipboardBackup() {
+    if (typeof wx.getClipboardData !== 'function') return toast('剪贴板不可用，请选择备份文件');
+    wx.getClipboardData({ success: ({ data }) => this.parseBackupText(data, '剪贴板'), fail: () => toast('读取备份失败，请选择备份文件') });
+  },
+  undoRestore() {
+    wx.showModal({ title: '撤销恢复？', content: '将回到上次恢复前的搬家清单，恢复后新做的修改也会撤销。', confirmText: '撤销恢复',
+      success: ({ confirm }) => {
         if (!confirm || !this.visible) return;
-        try { const result = app.moving.localRestore(backup); this.selected = null; this.render(); toast(`已恢复 ${result.scenes} 份清单`); }
-        catch (err) { toast(err.message); }
+        try {
+          const result = app.moving.localUndoRestore();
+          this.afterRestore();
+          toast(`已撤销恢复，回到 ${result.scenes} 份清单`);
+        } catch (err) { toast(err.message); }
       } });
-    }, fail: () => toast('读取备份失败，请先复制备份文本') });
   },
   async connect() {
     if (this.data.connecting || this.data.syncing) return;
@@ -387,7 +510,7 @@ Page({
   selectCode(box, existingBox) {
     const { scene, list } = this.data;
     const layout = boxLayout(scene, list, box);
-    this.setData({ box, existingBox, layout, needBox: false });
+    this.setData({ box, boxDisplay: boxDisplay(box), existingBox, layout, needBox: false });
     if (scene.phase === 'unpacking') this.scrollStart();
     this.centerBox(box);
   },
@@ -400,7 +523,7 @@ Page({
     }).exec();
   },
   clearUndo() {
-    if (this.data.undo && !this.unloaded) this.setData({ undo: null });
+    if ((this.data.undo || this.data.decisionUndo) && !this.unloaded) this.setData({ undo: null, decisionUndo: null });
   },
   offerUndo(action) {
     const before = action.guard.rows[0];
@@ -420,6 +543,25 @@ Page({
       const row = packedRow(view.scene, id, undo.code);
       return row && (row.projectedVersion || row.version) === version;
     });
+  },
+  canUndoDecision(view) {
+    const undo = this.data.decisionUndo;
+    if (!undo || !view.localMode || view.blocked || view.owner !== undo.owner || !view.scene ||
+        view.scene.id !== undo.scene || view.scene.phase !== 'sorting') return false;
+    const rows = new Map();
+    for (const group of view.scene.groups) for (const row of group.rows) rows.set(row.id, row);
+    return undo.members.every(({ id, version }) => {
+      const row = rows.get(id);
+      return row && row.decision === 'keep' && (row.projectedVersion || row.version) === version;
+    });
+  },
+  undoDecision() {
+    const undo = this.data.decisionUndo;
+    if (!this.canUndoDecision(app.moving.snapshot(this.selected))) {
+      this.clearUndo();
+      return toast('进度已变化，请重新核对');
+    }
+    this.submit(intent(this.data, 'scene'), undo.members.map(({ id }) => ({ id, patch: { decision: 'undecided' } })));
   },
   undoPack() {
     if (!this.canUndo(this.data) || !this.canUndo(app.moving.snapshot(this.selected))) {
@@ -457,6 +599,7 @@ Page({
       this.render();
       if (!undoIds && updates && updates[0].patch.pack_status === 'packed') this.offerUndo(action);
       this.refresh();
+      return true;
     } catch (err) { toast(err.message); }
   },
   toggleMerge(e) {
@@ -479,7 +622,7 @@ Page({
     if (merge.merged) return apply();
     const group = scene.groups.find(g => g.rows.some(r => r.id === id));
     const row = group.rows.find(r => r.id === id);
-    const title = [row.title, row.spec, row.distinction].filter(Boolean).join(' ');
+    const title = [row.title, ...new Set([row.spec, row.distinction].filter(Boolean))].join(' ');
     const usage = merge.ids.length > 200 ? '超过 200 条，操作前需撤销合并。' : '点这一行将一起操作。';
     wx.showModal({ title: '合并预览', confirmText: '合并显示',
       content: `${group.title} · ${row.label}\n${merge.ids.length} 条 → ${title} ×${merge.quantity}${row.unit || ''}\n确认是无需区分的相同物品？仅在本机合并显示，不删除原记录，可随时撤销。${usage}`,
@@ -605,6 +748,20 @@ Page({
     this.openPanel({ title: '整箱核对', confirmText: '确定', content: scope + '将 ' + code + ' 剩余 ' + count + ' 件标为完好？已记录的异常会保留。',
       success: ({ confirm }) => { if (confirm) this.submit(action, null, () => this.askBox(code)); } });
   },
+  carryRemaining() {
+    const scene = this.data.scene;
+    if (!this.data.localMode || !scene || scene.phase !== 'sorting' || this.data.blocked) return;
+    const rows = [];
+    for (const group of scene.groups) for (const row of group.rows) {
+      if (row.decision === 'undecided') rows.push(row);
+    }
+    if (!rows.length) return toast('没有待处理物品');
+    const action = intent(this.data, 'scene');
+    const members = rows.map(row => ({ id: row.id, version: (row.projectedVersion || row.version) + 1 }));
+    if (this.submit(action, rows.map(({ id }) => ({ id, patch: { decision: 'keep' } })))) {
+      this.setData({ decisionUndo: { owner: action.owner, scene: scene.id, members } });
+    }
+  },
   advance() {
     const scene = this.data.scene;
     if (!scene || scene.phase === 'done' || scene.completed < scene.total) return;
@@ -612,9 +769,14 @@ Page({
     const next = phaseNames[this.data.phaseIndex + 1];
     const local = !!this.data.localMode;
     const offline = !this.data.connected || this.data.offline || this.data.unreachable;
+    let reminder = '';
+    if (local && !this.data.localBackupAt && !this.backupReminderShown) {
+      this.backupReminderShown = true;
+      reminder = '还没有备份，建议先点页面上的备份；这次仍可继续。';
+    }
     this.openPanel({ title: '开始' + next + '？', stats: this.data.layout.stats,
       confirmText: local ? '进入' + next : offline ? '先在本机进入' : '进入' + next,
-      content: '进入后不能再改上一阶段记录。' + (local ? '本机模式会继续保存在这台手机。' : offline ? '先在本机记录，联网后再核对。' : '本机先进入，再核对服务器预览。'),
+      content: '进入后不能再改上一阶段记录。' + (local ? '本机模式会继续保存在这台手机。' + reminder : offline ? '先在本机记录，联网后再核对。' : '本机先进入，再核对服务器预览。'),
       success: ({ confirm }) => { if (confirm) this.submit(action, null, () => this.advance()); },
     });
   },

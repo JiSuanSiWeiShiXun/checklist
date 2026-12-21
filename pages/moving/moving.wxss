@@ -60,6 +60,7 @@
 .code { min-width: 0; font-size: 20px; line-height: 1.2; }
 .room { display: flex; gap: 4px; color: var(--ink-2); font-size: 13px; }
 .compact { font-size: 16px; }
+.slot-head .code.compact { font-size: 14px; display: flex; justify-content: flex-end; text-overflow: clip; }
 .items { flex: 1; width: 0; height: 100%; }
 .find { border-bottom: 2px solid var(--ink); }
 .search { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; }
@@ -92,7 +93,7 @@
 .destination { flex: 1 1 144px; min-width: 0; gap: 2px; flex-direction: column; align-items: stretch; justify-content: center; }
 .destination.wide { flex-basis: 220px; }
 .big { width: 100%; min-width: 0; font-size: 30px; line-height: 1.05; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.big.compact { font-size: 16px; max-width: 50%; }
+.big.compact { font-size: 16px; max-width: 100%; }
 .caption { display: flex; flex: 1; min-width: 0; gap: 0 8px; flex-wrap: wrap; align-items: center; font-weight: 700; }
 .small { font-weight: 700; color: var(--ink); }
 .caption, .big { max-height: 15vh; overflow: auto; }
@@ -112,4 +113,8 @@
 .buttons .primary { flex: 2; }
 .buttons .secondary { flex: 1; }
 
+.setup .input { width: 100%; box-sizing: border-box; }
+.draft-preview { height: 35vh; }
 .local-items { min-height: 180px; padding: 8px; }
+.backup-actions { display: flex; flex-shrink: 0; gap: 8px; padding: 8px 16px 0; }
+.backup-actions button { flex: 1; padding: 4px; margin-top: 0; }

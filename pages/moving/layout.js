@@ -27,7 +27,9 @@ function boxLayout(scene, list, code) {
     const checked = rows.filter(r => !r.pending).length;
     const exceptions = rows.filter(r => r.warning).length;
     const pendingRows = rows.filter(r => r.pending);
-    return { code: box.code, room: box.room, roomShort: Array.from(box.room || '').slice(0, 3).join(''),
+    const chars = Array.from(box.code);
+    const shortCode = chars.length > 4 ? '…' + chars.slice(-4).join('') : box.code;
+    return { code: box.code, shortCode, room: box.room, roomShort: Array.from(box.room || '').slice(0, 3).join(''),
       compact: Array.from(box.code).length > 4, total: rows.length, checked, exceptions,
       pending: rows.length - checked, pieces: group ? group.pending : 0,
       countLabel: countLabel(rows), piecesLabel: unitLabel(pendingRows) };
@@ -41,7 +43,7 @@ function boxLayout(scene, list, code) {
     const { id, title: name, quantity, unit, fragile, valuable, spec, distinction,
       damageLabel, disposal, disposed_at, warning, pending, label, pack_status } = row;
     sections.get(key).rows.push({ id, title: name, quantity, unit, fragile, valuable, spec,
-      specText: protectUnitBreaks(spec), distinction, damageLabel, disposal, disposed_at, warning, pending, label, pack_status });
+      specText: protectUnitBreaks(Array.from(new Set([spec, distinction].filter(Boolean))).join(' ')), distinction, damageLabel, disposal, disposed_at, warning, pending, label, pack_status });
   };
   let packed = 0, carried = 0;
   for (const group of scene.groups) {

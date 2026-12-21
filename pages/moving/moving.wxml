@@ -10,6 +10,19 @@
     <view><text class="scene-title">「{{awaitingPhase.title}}」</text>已在本机进入{{awaitingPhase.next}} · {{pendingAdvance ? '待确认' : '等待联网确认'}}</view>
     <view>{{syncing ? '正在和服务器核对' : pendingAdvance ? awaitingPhase.review : connected ? '继续确认' : '重新连接并确认'}}</view>
   </view>
+  <view wx:if="{{localMode && !localInitFailed && !obsolete}}" class="backup-actions">
+    <button class="secondary" bindtap="exportBackup" disabled="{{syncing || writingBackup}}">备份</button>
+    <button class="secondary" bindtap="restoreBackup" disabled="{{syncing || writingBackup}}">恢复</button>
+    <button wx:if="{{restoreUndoAvailable}}" class="secondary" bindtap="undoRestore" disabled="{{syncing || writingBackup}}">撤销恢复</button>
+  </view>
+  <block wx:if="{{localMode && backupFile}}">
+    <view class="mask" catchtap="closeBackup"></view>
+    <view class="panel">
+      <view class="heading">备份文件已生成</view>
+      <view>请转发到微信文件传输助手存一份。恢复时点「恢复」，从聊天中选择备份文件。</view>
+      <view class="buttons"><button class="secondary" bindtap="closeBackup">取消</button><button class="primary" bindtap="shareBackup">转发到微信</button></view>
+    </view>
+  </block>
   <scroll-view scroll-y class="info {{!scene || settings || obsolete ? 'expand' : ''}}" wx:if="{{detailsOpen || !owner || settings || obsolete || !scene || blocked || rejected || error}}">
     <view class="bar" wx:if="{{owner}}">
       <picker wx:if="{{scene && !settings}}" mode="selector" range="{{scenes}}" range-key="title" bindchange="chooseScene"><view class="link">{{scene.title}} ▾</view></picker>
@@ -17,17 +30,17 @@
       <view class="link" bindtap="toggleSettings">{{settings ? '返回清单' : localMode ? '本机设置' : connected ? '账号' : '重新连接'}}</view>
     </view>
     <view wx:if="{{error}}" class="hint warning">{{error}}</view>
-    <view wx:if="{{obsolete}}" class="notice">
+    <view wx:if="{{obsolete && !localMode}}" class="notice">
       旧版搬家缓存或队列无法升级，已停止同步。重置前请先核对账号并另行保留需要的试用数据。
       <button class="secondary" disabled="{{syncing || connecting}}" bindtap="resetTrial">重置旧版搬家缓存</button>
     </view>
-    <view wx:if="{{rejected}}" class="notice">
+    <view wx:if="{{rejected && !localMode}}" class="notice">
       <view>「{{rejected.title}}」操作超限（413），以下操作及关联更改未提交。其他操作可继续同步。</view>
       <view class="hint">请核对后撤回，再按最新进度重新操作。</view>
       <button class="secondary" disabled="{{syncing || connecting}}" bindtap="withdrawRejected">撤回超限操作</button>
       <view wx:for="{{rejected.list}}" wx:key="index">{{index + 1}}. {{item}}</view>
     </view>
-    <view wx:if="{{blocked && !settings}}" class="notice">
+    <view wx:if="{{blocked && !settings && !localMode}}" class="notice">
       <view>「{{blockedTitle}}」同步暂停 · {{conflict ? conflict.title : serverSummary}}</view>
       <view wx:if="{{boxRecovery}}" class="hint">后续操作引用的箱号已不存在，请重新选择后继续同步。</view>
       <button wx:if="{{boxRecovery}}" class="secondary" disabled="{{!connected || syncing}}" bindtap="reselectBox">重新选择已有箱号</button>
@@ -47,12 +60,27 @@
     <view wx:if="{{!owner || settings || (localMode && !scene)}}" class="card setup">
       <view class="heading">{{localMode ? '本机搬家' : owner ? '账号 ' + shortID : '连接搬家清单'}}</view>
       <block wx:if="{{localMode}}">
-        <view class="hint">数据保存在这台手机，不需要登录或联网。格式：每行「名称 | 数量 | 单位 | 型号/颜色/用途 | 房间」，后四列可省略。</view>
-        <input class="input" maxlength="80" value="{{draftTitle}}" placeholder-class="placeholder" placeholder="搬家名称，例如：搬到新家" bindinput="inputLocalTitle" />
-        <textarea class="input local-items" maxlength="20000" value="{{draftItems}}" placeholder-class="placeholder" placeholder="物品列表，每行一件：&#10;充电器 | 2 | 个 | 65W 白色 | 书房&#10;书 | 1 | 本 | 精装 | 客厅" bindinput="inputLocalItems" />
-        <button class="primary" bindtap="createLocalScene" disabled="{{syncing || creating}}">新建本机搬家清单</button>
-        <button class="secondary" bindtap="restoreBackup" disabled="{{syncing}}">从剪贴板恢复备份</button>
-        <button class="secondary" bindtap="enterServerMode" disabled="{{syncing}}">连接服务器账号</button>
+        <block wx:if="{{localInitFailed}}">
+          <view class="notice">本机搬家暂未初始化：请清理本机空间后重试。普通清单仍可使用；未初始化成功前不会写入搬家数据。</view>
+          <button class="primary" bindtap="retryLocalInit" disabled="{{syncing}}">清理空间后重试</button>
+        </block>
+        <block wx:else>
+          <block wx:if="{{draftPreview}}">
+            <view class="heading">确认录入数量 · 共 {{draftPreview.total}} 件</view>
+            <scroll-view scroll-y class="draft-preview"><view wx:for="{{draftPreview.lines}}" wx:key="index">{{item}}</view></scroll-view>
+            <view class="buttons"><button class="secondary" bindtap="cancelDraft">修改</button><button class="primary" bindtap="confirmDraft">确认录入</button></view>
+          </block>
+          <block wx:else>
+            <view class="hint">每行写名称，默认 1 件。数量可写「杯子 x3」「杯子 3个」，末尾可加「易碎」「贵重」。也可写：名称 | 数量 | 单位 | 规格 | 房间。</view>
+            <input class="input" maxlength="80" value="{{draftTitle}}" placeholder-class="placeholder" placeholder="搬家名称，例如：搬到新家" bindinput="inputLocalTitle" />
+            <textarea class="input local-items" maxlength="20000" value="{{draftItems}}" placeholder-class="placeholder" placeholder="{{localItemsPlaceholder}}" bindinput="inputLocalItems" />
+            <button class="primary" bindtap="createLocalScene" disabled="{{syncing}}">新建本机搬家清单</button>
+          </block>
+          <view class="hint">备份文件请发到微信文件传输助手。点「恢复」从聊天中选文件，也可用剪贴板备用。</view>
+          <button class="secondary" bindtap="copyBackup" disabled="{{syncing}}">复制备份备用</button>
+          <button class="secondary" bindtap="restoreClipboardBackup" disabled="{{syncing}}">从剪贴板恢复备用备份</button>
+          <button class="secondary" bindtap="enterServerMode" disabled="{{syncing}}">连接服务器账号</button>
+        </block>
       </block>
       <block wx:elif="{{!connected}}">
         <view class="hint">向服务管理员索取本账号的小程序令牌（REST，确认权限），粘贴完整的 qd. 开头的令牌。首次同步后可离线勾选。</view>
@@ -70,7 +98,7 @@
       <button wx:if="{{owner && !localMode}}" class="secondary" disabled="{{syncing || connecting}}" bindtap="disconnect">断开并隐藏缓存</button>
     </view>
     <view wx:elif="{{obsolete}}"></view>
-    <view wx:elif="{{!scene}}" class="card setup">
+    <view wx:elif="{{!scene && !localMode}}" class="card setup">
       <image class="package" src="/static/icons/package.svg" />
       <view class="heading">{{syncing ? '正在读取清单' : '还没有搬家清单'}}</view>
       <view class="hint">先通过 AI 建立搬家场景并复制物品，再点「同步」。</view>
@@ -80,7 +108,7 @@
     <view class="workspace">
       <scroll-view wx:if="{{scene.phase === 'packing' || scene.phase === 'unpacking'}}" scroll-y scroll-top="{{railTop}}" class="rail {{pulse ? 'pulse' : ''}}">
         <view wx:for="{{layout.rail}}" wx:key="code" class="slot {{item.code === box ? 'selected' : ''}}" bindtap="chooseBox" data-code="{{item.code}}">
-          <view class="slot-head"><text class="code {{item.compact ? 'compact' : ''}}">{{item.code}}</text>
+          <view class="slot-head"><text class="code {{item.compact ? 'compact' : ''}}">{{item.shortCode}}</text>
             <text wx:if="{{scene.phase === 'unpacking' && item.total && (item.exceptions || !item.pending)}}" class="{{item.exceptions ? 'warning' : ''}}">{{item.exceptions ? '!' + item.exceptions : '✓'}}</text>
           </view>
           <view class="room"><text>{{item.roomShort}}</text><text>{{item.countLabel}}</text></view>
@@ -91,9 +119,9 @@
         <block wx:if="{{scene.phase === 'done'}}">
           <view class="summary">拆箱已核对 {{scene.report.checked}}/{{scene.report.packed}}</view>
           <view class="hint">待处理 {{scene.report.outstanding}} · 损坏 {{scene.report.damaged}} · 丢失 {{scene.report.missing}}</view>
-          <view wx:if="{{scene.report.undecidedDamage}}" class="notice">{{scene.report.undecidedDamage}} 件损坏物品待确认去向，不写回物品库。{{scene.finalized_at ? '请另行核对物品库。' : '请在下方选择去向并同步，再预览写回。'}}</view>
-          <view wx:if="{{scene.finalized_at}}" class="hint">写回结果：{{scene.report.writebackWritten}} 件已写回 · {{scene.report.writebackSkipped}} 件未写回 · {{scene.report.writebackUnknown}} 件未记录；此后补记只更新本清单。</view>
-          <view wx:if="{{scene.finalized_at && scene.report.writebackSkipped}}" class="notice">有物品未写回物品库，请按每行原因另行处理。</view>
+          <view wx:if="{{scene.report.undecidedDamage}}" class="notice">{{scene.report.undecidedDamage}} 件损坏物品待确认去向。{{localMode ? '请在下方选择去向。' : scene.finalized_at ? '请另行核对物品库。' : '请在下方选择去向并同步，再预览写回。'}}</view>
+          <view wx:if="{{!localMode && scene.finalized_at}}" class="hint">写回结果：{{scene.report.writebackWritten}} 件已写回 · {{scene.report.writebackSkipped}} 件未写回 · {{scene.report.writebackUnknown}} 件未记录；此后补记只更新本清单。</view>
+          <view wx:if="{{!localMode && scene.finalized_at && scene.report.writebackSkipped}}" class="notice">有物品未写回物品库，请按每行原因另行处理。</view>
         </block>
         <block wx:if="{{scene.total}}">
           <view class="find">
@@ -116,7 +144,7 @@
               <view class="details">
                 <view class="name">{{item.title}}<text wx:if="{{list.merges[item.id].merged}}"> ×{{list.merges[item.id].quantity}}{{item.unit}}</text><text wx:elif="{{item.quantity > 1 || item.unit}}"> ×{{item.quantity}}{{item.unit}}</text></view>
                 <view wx:if="{{item.fragile || item.valuable || item.spec || item.distinction || list.ambiguous[item.id]}}" class="spec">
-                  <text wx:if="{{item.fragile}}" class="flag">易碎</text><text wx:if="{{item.valuable}}" class="flag valuable">贵重</text>{{item.specText || item.distinction ? (item.specText || '没有规格') : '没有规格'}} {{item.distinction}}
+                  <text wx:if="{{item.fragile}}" class="flag">易碎</text><text wx:if="{{item.valuable}}" class="flag valuable">贵重</text>{{item.specText || '没有规格'}}
                 </view>
                 <view wx:if="{{!list.merges[item.id].merged && list.editable[item.id] && scene.phase !== 'done'}}" class="link" catchtap="editDistinction" data-id="{{item.id}}">{{list.ambiguous[item.id] ? '同名，待补充区别' : '修改区别'}}</view>
                 <view wx:if="{{list.merges[item.id]}}" class="link" catchtap="toggleMerge" data-id="{{item.id}}">{{list.merges[item.id].merged ? '撤销合并' : '合并相同物品 · 预览'}}</view>
@@ -136,7 +164,7 @@
             </view>
           </view>
         </view>
-        <view wx:if="{{scene.phase === 'done' && !scene.finalized_at}}" class="hint">请核对待处理项。请通过 AI 查看报告，预览并确认后再写回物品库。</view>
+        <view wx:if="{{scene.phase === 'done' && !scene.finalized_at && !localMode}}" class="hint">请核对待处理项。请通过 AI 查看报告，预览并确认后再写回物品库。</view>
         <view wx:if="{{scene.phase === 'done' || blocked}}" class="safe-end"></view>
       </scroll-view>
     </view>
@@ -153,7 +181,7 @@
     </view>
     <view wx:elif="{{scene.phase !== 'done' && !blocked}}" class="footer">
       <view wx:if="{{scene.phase === 'packing' || scene.phase === 'unpacking'}}" class="destination {{box.length > 4 || (layout.current && layout.current.room.length > 8) ? 'wide' : ''}}">
-        <view class="big {{box.length > 12 ? 'compact' : ''}}" wx:if="{{box}}" bindtap="showBoxName">{{box}}</view>
+        <view class="big {{box.length > 6 ? 'compact' : ''}}" wx:if="{{box}}" bindtap="showBoxName">{{boxDisplay || box}}</view>
         <view class="caption">
           <view wx:if="{{layout.current && layout.current.countLabel}}">· {{layout.current.countLabel}}</view>
           <view wx:if="{{layout.current && layout.current.room}}">{{layout.current.room}}</view>
@@ -162,8 +190,10 @@
           <view class="small" wx:else>{{needBox ? '先在左边选箱子' : '点物品就装入，长按可随身带'}}</view>
         </view>
       </view>
-      <view wx:if="{{undo}}" class="secondary" bindtap="undoPack">撤销</view>
+      <view wx:if="{{undo}}" class="secondary" bindtap="undoPack">撤销装入</view>
+      <view wx:if="{{decisionUndo}}" class="secondary" bindtap="undoDecision">撤销全部带走</view>
       <view wx:if="{{scene.phase === 'unpacking' && layout.current.pieces}}" class="link check-all" bindtap="checkAll" data-code="{{box}}">其余 {{layout.current.piecesLabel}}完好{{list.active ? '（含隐藏项）' : ''}}</view>
+      <view wx:if="{{localMode && scene.phase === 'sorting' && scene.completed < scene.total && !decisionUndo}}" class="secondary" bindtap="carryRemaining">其余全部带走{{list.active ? '（含隐藏项）' : ''}}</view>
       <view wx:if="{{scene.completed === scene.total}}" class="primary" bindtap="advance">开始{{phaseNames[phaseIndex + 1]}}</view>
       <view wx:elif="{{scene.phase === 'sorting'}}">点物品选择去向 · 还剩 {{scene.total - scene.completed}} 项</view>
     </view>
