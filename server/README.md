@@ -25,6 +25,8 @@ Remove-Item Env:QINGDAN_PAT
 docker compose down  # 保留 qingdan_data_v2；不要带 -v
 ```
 
+**安全与恢复边界**：账号隔离依赖服务正确设置每个事务的当前账号。FORCE RLS 能防止漏写过滤条件，但不能防住持有数据库运行凭据、可自行设置账号的人。请隔离数据库和各角色凭据。备份完成不等于已验证可恢复；需按 [恢复演练](RUNTIME.md) 实际恢复，核对权限、账号隔离和各表计数。
+
 ## 连到 AI 客户端
 
 请为 AI 客户端单独签发 MCP 令牌，不能复用 REST 令牌。只需查询时选 `read`，一般录入选 `write`，确需推进等操作再选 `confirm`。重启终端后从密码管理器重新加载。Codex：

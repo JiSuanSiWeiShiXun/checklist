@@ -129,7 +129,7 @@ func main() {
 			}
 			r.Body.Close()
 			return
-		case "migrate", "bootstrap":
+		case "migrate", "bootstrap", "verify-restore":
 			role = "admin"
 		case "issue", "revoke":
 			role = "issuer"
@@ -140,9 +140,12 @@ func main() {
 	s := connect(role)
 	defer s.pool.Close()
 	if role == "admin" {
-		if args[0] == "bootstrap" {
+		switch args[0] {
+		case "verify-restore":
+			s.verifyRestore()
+		case "bootstrap":
 			s.bootstrap()
-		} else {
+		default:
 			s.migrate(context.Background())
 		}
 		return
