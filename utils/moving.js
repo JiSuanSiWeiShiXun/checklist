@@ -28,8 +28,19 @@ function request(token, path, body, key) {
 
 // A single durable value contains the last server state, its cursor and the
 // ordered outbox. Never persist a projected toggle independently of its op.
+function cacheFor(owner) {
+  const state = store.get('moving_v1:' + owner);
+  if (state === undefined || state === '' || state === null) {
+    return { format: 2, scenes: {}, boxes: {}, entries: {}, queue: [], cursor: '0' };
+  }
+  if (state.format !== 2 || !Array.isArray(state.queue) ||
+      state.queue.some(op => !op || !op.context || !op.context.scene || !op.client_op_id)) return null;
+  return state;
+}
 function load(owner) {
-  return store.get('moving_v1:' + owner) || { scenes: {}, boxes: {}, entries: {}, queue: [], cursor: '0' };
+  const state = cacheFor(owner);
+  if (!state) throw new Error('旧版搬家缓存无法同步，请先核对并重置');
+  return state;
 }
 function save(owner, state) {
   store.set('moving_v1:' + owner, state);
@@ -57,26 +68,48 @@ function apply(state, entity, row) {
     }
   }
 }
+function applyPatch(row, op) {
+  const patch = op.patch;
+  if (patch.decision && patch.decision !== row.decision) row.disposed_at = null;
+  if (patch.disposed !== undefined) row.disposed_at = patch.disposed ? op.updated_at : null;
+  if (patch.pack_status) {
+    row.box_id = null;
+    row.box = patch.box || '';
+  }
+  Object.assign(row, patch);
+  return row;
+}
 function project(state) {
   // load() returns a fresh value; never write this derived copy back.
   state.queue.forEach(op => {
     if (op.to_phase) {
       const scene = state.scenes[op.scene];
       if (scene) scene.phase = op.to_phase;
-    } else {
-      const row = state.entries[op.id];
-      if (!row) return;
-      const patch = op.patch;
-      if (patch.decision && patch.decision !== row.decision) row.disposed_at = null;
-      if (patch.disposed !== undefined) row.disposed_at = patch.disposed ? op.updated_at : null;
-      if (patch.pack_status) {
-        row.box_id = null;
-        row.box = patch.box || '';
-      }
-      Object.assign(row, patch);
-    }
+    } else if (state.entries[op.id]) applyPatch(state.entries[op.id], op);
   });
   return state;
+}
+
+// Before a phase boundary, only edits on the same entry depend on the head.
+// Crossing that boundary makes every later edit in that scene dependent.
+function dependents(queue) {
+  const head = queue[0];
+  let crossed = false;
+  return queue.filter(op => {
+    if (op.context.scene !== head.context.scene) return false;
+    if (op.to_phase) crossed = true;
+    return crossed || op.id === head.id;
+  });
+}
+function describe(row, boxes) {
+  const box = row.box || (boxes[row.box_id] || {}).code || row.box_id;
+  return [row.title, labels[row.decision], row.disposed_at ? '已处理' : '未处理',
+    labels[row.pack_status] || '待打包', box && '箱号 ' + box,
+    labels[row.unpack_status] || '待核对'].filter(Boolean).join(' · ');
+}
+function describeOp(op, boxes) {
+  if (op.to_phase) return '进入' + phaseNames[phases.indexOf(op.to_phase)];
+  return describe(applyPatch({ ...op.context }, op), boxes);
 }
 function group(state, id) {
   const scene = state.scenes[id];
@@ -119,12 +152,23 @@ function createMoving(send = request) {
   let migration = null;
 
   function snapshot(id) {
-    const state = load(owner);
+    const state = cacheFor(owner);
+    if (!state) return { owner, connected: !!token, obsolete: true, scenes: [], scene: null, queued: 0,
+      conflict: null, blocked: false, pendingAdvance: null, discardList: [], serverSummary: '' };
+    const discarded = state.blocked ? dependents(state.queue) : [];
+    const conflict = state.conflict;
+    if (conflict) {
+      const head = state.queue[0];
+      conflict.local = applyPatch({ ...head.context }, head);
+    }
     if (!state.blocked) project(state);
     const scenes = Object.values(state.scenes).filter(s => !s.archived);
     const selected = scenes.find(s => s.id === id) || scenes[0];
     const scene = selected ? group(state, selected.id) : null;
-    return { owner, connected: !!token, scenes, scene, queued: state.queue.length,
+    return { owner, connected: !!token, scenes, scene, queued: state.queue.length, obsolete: false,
+      discardList: discarded.map(op => describeOp(op, state.boxes)),
+      blockedTitle: discarded.length ? discarded[0].context.sceneTitle : '',
+      serverSummary: conflict ? describe(conflict.current, state.boxes) : '请重新获取服务器进度',
       migrated: !!state.migrated, conflict: state.conflict || null, blocked: !!state.blocked, blockedID: state.blocked && state.queue.length ? state.queue[0].client_op_id : null,
       pendingAdvance: pending && pending.account === owner ? pending.view : null };
   }
@@ -152,11 +196,19 @@ function createMoving(send = request) {
     if (!owner) throw new Error('请先连接账号');
     const state = load(owner);
     if (state.blocked) throw new Error('请先处理暂停的队列');
+    const entries = {};
+    updates.forEach(({ id }) => { entries[id] = { ...state.entries[id] }; });
+    const projected = project({ queue: state.queue, entries, scenes: {} });
     updates.forEach(({ id, patch }) => {
       const row = state.entries[id];
       if (!row) throw new Error('物品已变更，请刷新');
-      state.queue.push({ entity: 'scene_items', id, patch, base_version: row.version,
-        updated_at: new Date().toISOString(), client_op_id: generateUUID() });
+      const context = pick(projected.entries[id], 'title decision disposed_at pack_status box_id box unpack_status');
+      context.scene = row.scene_id;
+      context.sceneTitle = state.scenes[row.scene_id].title || row.scene_id;
+      const op = { context, entity: 'scene_items', id, patch, base_version: row.version,
+        updated_at: new Date().toISOString(), client_op_id: generateUUID() };
+      applyPatch(projected.entries[id], op);
+      state.queue.push(op);
     });
     save(owner, state);
   }
@@ -168,8 +220,17 @@ function createMoving(send = request) {
     }
     const state = load(owner);
     if (state.blocked) throw new Error('请先处理暂停的队列');
-    state.queue.push({ scene: id, to_phase: phases[phases.indexOf(scene.phase) + 1], client_op_id: generateUUID() });
+    state.queue.push({ context: { scene: id, sceneTitle: scene.title || id }, scene: id, to_phase: phases[phases.indexOf(scene.phase) + 1], client_op_id: generateUUID() });
     save(owner, state);
+  }
+  async function pull(cache, account, pat) {
+    let page;
+    do {
+      page = await send(pat, '/sync/changes?limit=100&since=' + encodeURIComponent(cache.cursor));
+      if (owner !== account || token !== pat) throw new Error('连接已变更');
+      page.changes.forEach(change => apply(cache, change.entity, change.row));
+      cache.cursor = page.cursor;
+    } while (page.has_more);
   }
   async function flush(account, pat) {
     // Acknowledge only the exact head we sent. Read again after every await:
@@ -196,7 +257,8 @@ function createMoving(send = request) {
             }
             result = await send(pat, path, { to_phase: head.to_phase, confirm: true, preview_token: head.proof }, head.client_op_id);
           } else {
-            result = await send(pat, '/sync/push', { operations: [head] });
+            const { context, ...operation } = head;
+            result = await send(pat, '/sync/push', { operations: [operation] });
           }
         } catch (err) {
           if ([400, 404, 409].includes(err.status)) {
@@ -209,7 +271,7 @@ function createMoving(send = request) {
             }
             state.blocked = true;
             if (details.code === 'sync_conflict' && details.client_op_id === head.client_op_id) {
-              state.conflict = { current: details.current, local: head.patch, id: head.client_op_id };
+              state.conflict = { current: details.current, id: head.client_op_id };
             }
             save(account, state);
           }
@@ -219,7 +281,7 @@ function createMoving(send = request) {
         if (!state.queue.length || state.queue[0].client_op_id !== head.client_op_id) return;
         if (!head.to_phase && result.results[0].conflicts.length) {
           state.blocked = true;
-          state.conflict = { current: result.results[0].row, local: head.patch, id: head.client_op_id };
+          state.conflict = { current: result.results[0].row, id: head.client_op_id };
           save(account, state);
           return;
         }
@@ -242,13 +304,7 @@ function createMoving(send = request) {
       }
       // A page may contain an older version than a push just acknowledged.
       // Publish only a complete pull; preserve edits queued during the pull.
-      let page;
-      do {
-        page = await send(pat, '/sync/changes?limit=100&since=' + encodeURIComponent(cache.cursor));
-        if (owner !== account || token !== pat) return;
-        page.changes.forEach(change => apply(cache, change.entity, change.row));
-        cache.cursor = page.cursor;
-      } while (page.has_more);
+      await pull(cache, account, pat);
       const state = load(account);
       const { scenes, boxes, entries, cursor } = cache;
       save(account, { ...state, scenes, boxes, entries, cursor });
@@ -272,24 +328,34 @@ function createMoving(send = request) {
     save(owner, state);
     pending = null;
   }
-  function resetBlocked(choice, id) {
+  async function resetBlocked(choice, id) {
     if (running || !token) throw new Error('请连接后再试');
-    const state = load(owner);
-    if (!state.blocked || !state.queue.length || state.queue[0].client_op_id !== id) throw new Error('请重新核对');
-    if (choice === 'local' && state.conflict && state.conflict.id === id) {
-      const head = state.queue[0];
-      head.client_op_id = generateUUID();
-      head.base_version = state.conflict.current.version;
-    } else if (choice === 'server') state.queue = [];
-    else throw new Error('请选择处理方式');
-    state.blocked = false;
-    state.conflict = null;
-    save(owner, state);
+    const account = owner, pat = token;
+    const state = load(account);
+    if (choice !== 'server' || !state.blocked || !state.queue.length || state.queue[0].client_op_id !== id) {
+      throw new Error('请重新核对');
+    }
+    const drop = new Set(dependents(state.queue).map(op => op.client_op_id));
+    // Commit the refresh and queue decision together. A failed pull or storage
+    // write leaves the original queue and conflict intact for the next try.
+    running = pull(state, account, pat).then(() => {
+      if (owner !== account || token !== pat) throw new Error('连接已变更');
+      const latest = load(account);
+      if (!latest.blocked || latest.queue[0].client_op_id !== id) throw new Error('请重新核对');
+      save(account, { ...latest, scenes: state.scenes, boxes: state.boxes, entries: state.entries,
+        cursor: state.cursor, queue: latest.queue.filter(op => !drop.has(op.client_op_id)), blocked: false, conflict: null });
+    }).finally(() => { running = null; });
+    return running;
+  }
+  function resetTrial(account) {
+    if (running || !owner || account !== owner || cacheFor(owner)) throw new Error('请重新核对账号与缓存');
+    store.remove('moving_v1:' + owner);
   }
   function previewMigration() {
     if (!token) throw new Error('请先连接账号');
+    load(owner);
     const snapshot = store.legacySnapshot();
-    const view = { account: owner, batch: generateUUID(), titles: snapshot.checklists.map(row => row.title) };
+    const view = { account: owner, batch: store.findLegacyBatch(owner, snapshot) || generateUUID(), titles: snapshot.checklists.map(row => row.title) };
     migration = { view, snapshot, session };
     return view;
   }
@@ -304,10 +370,14 @@ function createMoving(send = request) {
       const payload = approveChange && batch.proof ? { ...backup, confirm: true, preview_token: batch.proof } : backup;
       result = await send(pat, '/import/local', payload);
     } catch (err) {
-      if (err.details && err.details.code === 'migration_changed') {
+      if (err.details && ['migration_changed', 'migration_deleted'].includes(err.details.code)) {
+        const state = load(account);
+        state.migrated = false;
+        save(account, state);
         const preview = await send(pat, '/import/local', { ...backup, dry_run: true });
         batch.proof = preview.preview_token;
         err.changed = preview.changed;
+        err.deleted = preview.deleted;
       }
       throw err;
     }
@@ -317,7 +387,7 @@ function createMoving(send = request) {
     if (migration === batch) migration = null;
     return result.scenes.length;
   }
-  return { connect, disconnect, snapshot, enqueue, advance, sync, previewMigration, migrate, resetBlocked, approveAdvance };
+  return { connect, disconnect, snapshot, enqueue, advance, sync, previewMigration, migrate, resetTrial, resetBlocked, approveAdvance };
 }
 
 module.exports = { createMoving, phases, phaseNames, labels };

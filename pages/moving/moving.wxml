@@ -11,8 +11,15 @@
   </view>
   <view wx:if="{{error}}" class="hint warning">{{error}}</view>
   <view wx:if="{{pendingAdvance}}" class="notice" bindtap="confirmAdvance">点此核对并确认同步阶段：{{pendingAdvance.next}}</view>
-  <view wx:if="{{blocked || conflict}}" class="notice" bindtap="resolveConflict">
-    {{blocked ? '场景已变化，队列已暂停。点此处理' : '有多端修改，请点此核对'}}
+  <view wx:if="{{obsolete}}" class="notice">
+    旧版搬家缓存或队列无法升级，已停止同步。重置前请先核对账号并另行保留需要的试用数据。
+    <button class="secondary" disabled="{{syncing || connecting}}" bindtap="resetTrial">重置旧版搬家缓存</button>
+  </view>
+  <view wx:if="{{blocked}}" class="notice">
+    <view>「{{blockedTitle}}」已暂停。服务器：{{serverSummary}}</view>
+    <view class="hint">如以服务器为准，以下本机操作将作废，请记下后重新操作。暂不处理会保留队列。</view>
+    <view wx:for="{{discardList}}" wx:key="index">{{index + 1}}. {{item}}</view>
+    <button class="secondary" disabled="{{!connected || syncing}}" bindtap="resolveConflict">{{connected ? '以服务器为准' : '请先重新连接'}}</button>
   </view>
 
   <view wx:if="{{!owner || settings}}" class="card setup">
@@ -24,10 +31,11 @@
     </block>
     <block wx:else>
       <view class="hint">本机清单和搬家数据分开保存。断开连接不会删除本机待同步的操作。</view>
-      <button wx:if="{{hasLegacy}}" class="primary" bindtap="migrate" disabled="{{syncing}}">{{migrated ? '预览新的迁移批次' : '迁移本机通用清单'}}</button>
+      <button wx:if="{{hasLegacy && !obsolete}}" class="primary" bindtap="migrate" disabled="{{syncing}}">{{migrated ? '预览新的迁移批次' : '迁移本机通用清单'}}</button>
     </block>
     <button wx:if="{{owner}}" class="secondary" disabled="{{syncing || connecting}}" bindtap="disconnect">断开并隐藏缓存</button>
   </view>
+  <view wx:elif="{{obsolete}}"></view>
   <view wx:elif="{{!scene}}" class="card setup">
     <image class="package" src="/static/icons/package.svg" />
     <view class="heading">{{syncing ? '正在读取清单' : '还没有搬家清单'}}</view>

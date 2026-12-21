@@ -80,6 +80,18 @@ function legacySnapshot() {
   return { categories, checklists };
 }
 
+// The immutable backup is also the durable retry record. Only exact matches
+// from this account can supply a batch ID. Never replace an unfinished copy.
+function findLegacyBatch(account, snapshot) {
+  const prefix = 'legacy_backup_v2:' + account + ':';
+  const keys = access(() => wx.getStorageInfoSync().keys, '无法核对本机备份');
+  const content = JSON.stringify(snapshot);
+  for (const key of keys) {
+    if (key.startsWith(prefix) && JSON.stringify(raw(key)) === content) return key.slice(prefix.length);
+  }
+  return null;
+}
+
 function backupLegacy(account, batch, snapshot) {
   if (!account || !batch || !snapshot) throw new Error('请重新预览');
   const key = 'legacy_backup_v2:' + account + ':' + batch;
@@ -89,4 +101,4 @@ function backupLegacy(account, batch, snapshot) {
   return previous || snapshot;
 }
 
-module.exports = { get, set, remove, mergeChecklists, legacySnapshot, backupLegacy };
+module.exports = { get, set, remove, mergeChecklists, legacySnapshot, findLegacyBatch, backupLegacy };

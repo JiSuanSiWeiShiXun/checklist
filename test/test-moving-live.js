@@ -10,6 +10,7 @@ const storage = new Map();
 let online = true;
 
 global.wx = {
+  getStorageInfoSync: () => ({ keys: Array.from(storage.keys()) }),
   getStorageSync: key => structuredClone(storage.get(key)),
   setStorageSync: (key, value) => storage.set(key, structuredClone(value)),
   removeStorageSync: key => storage.delete(key),
@@ -23,9 +24,9 @@ global.wx = {
   },
 };
 
-async function api(path, data) {
+async function api(path, data, method = data ? 'POST' : 'GET') {
   const response = await fetch(endpoint(root + path), {
-    method: data ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + pat },
+    method, headers: { Authorization: 'Bearer ' + pat },
     body: JSON.stringify(data), redirect: 'error',
   });
   assert.equal(response.status, 200, path);
@@ -104,9 +105,35 @@ async function main() {
   assert.equal(blocked.conflict.local.decision,'sell');
   assert.equal((await api('/scene-items/' + entry.id)).disposed_at,null);
   assert.equal((await api('/scenes/' + other.id)).phase,'sorting');
-  client.resetBlocked('server',blocked.blockedID);
+  await client.resetBlocked('server',blocked.blockedID);
   await client.sync();
   assert.equal(client.snapshot(other.id).queued,0);
+  client.enqueue([{id:entry.id, patch:{decision:'sell'}}]);
+  const independent = await api('/scenes', { type:'move', title:'第二次搬家' });
+  const keep = await api('/scenes/' + independent.id + '/items',{item_id:items[1].id});
+  await client.sync();
+  client.enqueue([{id:entry.id,patch:{disposed:true}}]);
+  client.advance(other.id,'sorting');
+  client.enqueue([{id:keep.id,patch:{decision:'keep'}}]);
+  await api('/scenes/' + other.id + '/items:batch', {updates:[{entry:entry.id,decision:'discard'}]});
+  await assert.rejects(client.sync(), e => e.status === 409);
+  client=createMoving(); await client.connect(pat); await client.sync();
+  const paused=client.snapshot(other.id);
+  assert.equal(paused.conflict.local.decision,'sell');
+  assert.equal(paused.discardList.length,2);
+  await client.resetBlocked('server',paused.blockedID); await client.sync();
+  assert.equal((await api('/scene-items/' + keep.id)).decision,'keep');
+  assert.equal((await api('/scene-items/' + entry.id)).disposed_at,null);
+  assert.equal((await api('/scenes/' + other.id)).phase,'sorting');
+  const target='/scenes/'+general.id;
+  const proof=await api(target,{dry_run:true},'DELETE');
+  await api(target,{confirm:true,preview_token:proof.preview_token},'DELETE');
+  const batch=client.previewMigration();
+  await assert.rejects(client.migrate(batch), e => e.deleted[0] === '购物');
+  assert(!client.snapshot().migrated);
+  assert(!(await api('/scenes')).items.some(s=>s.type==='general'));
+  await client.migrate(batch,true);
+  assert.equal((await api('/scenes')).items.filter(s=>s.type==='general').length,1);
   console.log('PASS Compose: offline restart, 13 ordered operations, report, legacy import and deduplication');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

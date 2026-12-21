@@ -2,6 +2,8 @@
 
 在 `server/` 下运行，需要 Docker Desktop（Linux 容器，amd64）、Compose v2、可用的 Go 1.26.8 工具链和 PowerShell。`local.ps1` 交叉编译静态 Go 二进制再构建镜像，不需在容器里下载依赖。Compose 仅映射 `127.0.0.1:18771`，独立 PG17 没有宿主机端口。库密码是本地开发常量，**不要将此配置发布到公网**。无照片、微信登录、统一登录或生产路由。
 
+**试用数据边界**：`23ff554` 及更早的搬家试用数据不支持升级。此版 Compose 改用全新空卷 `trial_data`，不导入或删除原试用卷；重新签发令牌。小程序遇到旧格式搬家缓存或队列会停止同步，核对账号后点「重置旧版搬家缓存」并确认，再同步。重置仅移除所选账号的旧搬家缓存和未同步队列，不清除 `checklists`、`categories` 或迁移备份。不要清空微信存储。
+
 ```powershell
 cd server
 ./local.ps1 -Test  # 在随机项目和临时卷跑 PG 集成测试，结束后只清理该测试项目
@@ -20,7 +22,7 @@ Invoke-RestMethod "$api/me" -Headers $headers
 $tokenID = $env:QINGDAN_PAT.Split('.')[2]
 docker compose exec -T qingdan-api /qingdan-api revoke $sub $tokenID
 Remove-Item Env:QINGDAN_PAT
-docker compose down  # 保留 qingdan_data；不要带 -v
+docker compose down  # 保留 qingdan_trial_data；不要带 -v
 ```
 
 ## 连到 AI 客户端
@@ -46,8 +48,8 @@ claude mcp get qingdan
 1. 启动上面的 Compose 服务，用 MCP 或 REST 录入物品、创建 `move` 场景并复制物品进去。为小程序使用**相同的 `$sub`、单独的短期 PAT**（例如 `docker compose exec -T qingdan-api /qingdan-api issue $sub 1h`），注意不要录屏或共享终端；试用后按上文撤销该令牌。
 2. 在本机微信开发者工具打开仓库根目录，开发配置 `urlCheck: false`。仅调试模拟器使用回环 HTTP 地址，手机上的回环地址无法访问电脑服务。首页点「搬家」，或「我的 → 搬家与同步」，粘贴 PAT 连接，点「同步」拉取场景。
 3. 点物品取舍，对不带走的物品可「标为已处理」。确认推进后输入或选择箱号再点物品装箱，也可选「随身带」。拆箱时逐件标记异常或整箱核对剩余物品；结束后请 AI 读取报告，预览并确认后再写回物品库。
-4. 首次同步后可断网勾选。应用回前台或网络恢复时尝试重放队列；重启后仍可读写上次的本机缓存，但需重新输入 PAT 才能同步。主动断开会隐藏缓存，不会删除该账号的数据。阶段推进同步时点提示核对服务器预览，确认后才继续。多端冲突时队列暂停，请核对双方再选用本机修改或服务器版本；若 400/404/409 导致队列暂停，先记下未同步内容，再决定是否「放弃并刷新」（丢弃该账号**全部**待同步操作）。
-5. 旧清单仍可离线使用。先核对完整目标账号、批次和标题，再确认上传该批快照为 `general`。本机按账号和批次备份，不读取旧的全局备份。后续编辑不会自动上传，主动迁移时若同一来源有变更，需另行预览、确认后另存副本。备份、按账号缓存和队列共用微信本机存储额度；请留足空间，不要在未同步时清除应用数据。
+4. 首次同步后可断网勾选。应用回前台或网络恢复时尝试重放队列；重启后仍可读写上次的本机缓存，但需重新输入 PAT 才能同步。主动断开会隐藏缓存，不会删除该账号的数据。阶段推进同步时点提示核对服务器预览，确认后才继续。多端冲突时队列暂停。先记下页面列出的本机操作，确认以服务器为准后，仅放弃所列操作，再按最新状态重新勾选。暂不处理或刷新失败，队列原样保留。
+5. 旧清单仍可离线使用。先核对完整目标账号、批次和标题，再确认上传该批快照为 `general`。本机按账号和批次备份；重试相同快照会复用同一批次，不读取旧的全局备份。后续编辑不会自动上传，主动迁移时若同一来源有变更或对应副本已删除，需另行预览、确认后另存副本。备份、按账号缓存和队列共用微信本机存储额度；请留足空间，不要在未同步时清除应用数据。
 
 在 `server/` 下用 Node 18+ 联调真实服务（仅临时测试账号；撤销 PAT 不会删除该账号的样例数据）：
 
@@ -84,7 +86,7 @@ POST /scenes/{id}/finalize          {"confirm":true,"preview_token":"<本次预�
 
 - `GET /sync/changes?since=0` 返回 `{changes:[{entity,row,action}],cursor,has_more}`；按实体 ID 覆盖，`deleted_at` 非空即移除，持久化后再推进游标。后续使用原样游标。事件包含历史快照，和幂等结果一样随数据增长，适用于个人本机规模。
 - `POST /sync/push`：`{"operations":[{"client_op_id":"唯一值","entity":"scene_items","id":"条目 UUID","base_version":1,"updated_at":"2026-12-21T00:00:00Z","patch":{"decision":"keep"}}]}`。一次请求原子执行，支持五类业务表的更新；新增、删除、阶段推进用相应 REST 路由及幂等键。不同字段可合并；同字段变更或场景条目版本过期返回 409 `sync_conflict`，含 `current`、`local` 与 `conflicts`，不提交整批操作，等待用户选择。
-- `POST /import/local` 接收 `{checklists,categories}`，按账号和旧清单 ID 逐份规范化去重，内容变化返回 409 `migration_changed`，需预览后决定是否另存。无 ID 时仅按规范化内容识别。保留 general 层级、勾选、分类；CSV 接受旧清单或 `name,category,brand,model,quantity,price,purchase_date,location_path,tags,notes`（标签用 `|` 分隔）。场景 CSV 按旧清单格式，不包含完整搬家审计数据，不能替代数据库备份。
+- `POST /import/local` 接收 `{checklists,categories}`，按账号和旧清单 ID 逐份规范化去重，内容变化或目标已删除返回 409 `migration_changed` / `migration_deleted`，需预览后决定是否另存。无 ID 时仅按规范化内容识别。保留 general 层级、勾选、分类；CSV 接受旧清单或 `name,category,brand,model,quantity,price,purchase_date,location_path,tags,notes`（标签用 `|` 分隔）。场景 CSV 按旧清单格式，不包含完整搬家审计数据，不能替代数据库备份。
 
 ## 开发
 

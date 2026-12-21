@@ -67,7 +67,7 @@ Page({
       this.setData({ settings: false, box: '' });
       this.render();
       await this.refresh();
-      if (this.visible && !this.data.migrated && this.data.hasLegacy && !store.get('moving_prompt:' + this.data.owner)) {
+      if (this.visible && !this.data.obsolete && !this.data.migrated && this.data.hasLegacy && !store.get('moving_prompt:' + this.data.owner)) {
         store.set('moving_prompt:' + this.data.owner, true);
         this.migrate();
       }
@@ -91,8 +91,13 @@ Page({
         toast('已迁移 ' + count + ' 份清单');
       } catch (err) {
         if (!err.changed || !this.visible || this.data.owner !== view.account) return toast(err.message);
-        wx.showModal({ title: '另存变更的清单',
-          content: '账号 ' + view.account + ' 已有其他版本：' + err.changed.join('、') + '。保留原版并另存新副本？',
+        const reasons = [];
+        if (err.deleted && err.deleted.length) reasons.push('服务器已删除：' + err.deleted.join('、'));
+        if (err.changed.length) reasons.push('已有其他版本：' + err.changed.join('、'));
+        if (!reasons.length) return toast('状态已变化，请重新预览');
+        wx.showModal({ title: '另存清单',
+          content: '账号 ' + view.account + '\n' + reasons.join('\n') + '\n另存为新副本？不会恢复或覆盖原版。',
+          confirmText: '另存副本',
           success: ({ confirm }) => { if (confirm) upload(true); } });
       }
     };
@@ -111,24 +116,26 @@ Page({
         try { app.moving.approveAdvance(preview.id); this.refresh(); } catch (err) { toast(err.message); }
       } });
   },
+  resetTrial() {
+    const { owner } = this.data;
+    wx.showModal({ title: '重置旧版搬家缓存',
+      content: '仅移除账号 ' + owner + ' 的旧版搬家数据和未同步操作。保留通用清单、分类和迁移备份。确认重置？',
+      confirmText: '重置', success: ({ confirm }) => {
+        if (!confirm || !this.visible || this.data.owner !== owner) return;
+        try { app.moving.resetTrial(owner); this.render(); this.refresh(); } catch (err) { toast(err.message); }
+      } });
+  },
   resolveConflict() {
-    const { conflict, blockedID, queued, owner } = this.data;
-    const resolve = choice => {
-      if (!this.visible || this.data.owner !== owner) return;
-      const local = choice === 'local';
-      wx.showModal({ title: local ? '使用本机修改' : '重新加载服务器进度',
-        content: local ? '确认应用本机修改并继续同步后续操作？' : '放弃本账号全部 ' + queued + ' 条未同步操作，重新获取进度？',
-        confirmText: local ? '继续同步' : '放弃并刷新', success: ({ confirm }) => {
-          if (!confirm || !this.visible || this.data.owner !== owner) return;
-          try { app.moving.resetBlocked(choice, blockedID); this.render(); this.refresh(); } catch (err) { toast(err.message); }
-        } });
-    };
-    if (!conflict || !conflict.current) return resolve('server');
-    const row = conflict.current;
-    const remote = { decision: row.decision, disposed: !!row.disposed_at, pack_status: row.pack_status, box_id: row.box_id, unpack_status: row.unpack_status };
-    wx.showModal({ title: row.title || '核对变更', content: '本机：' + JSON.stringify(conflict.local) + '\n服务器：' + JSON.stringify(remote),
-      confirmText: '选择版本', cancelText: '稍后', success: ({ confirm }) => {
-        if (confirm) wx.showActionSheet({ itemList: ['使用本机修改', '以服务器为准'], success: ({ tapIndex }) => resolve(tapIndex === 0 ? 'local' : 'server') });
+    const { blockedID, discardList, owner } = this.data;
+    wx.showModal({ title: '以服务器为准',
+      content: '放弃上方列出的 ' + discardList.length + ' 条操作，重新获取进度？其余操作会保留。请在最新进度上重新勾选。',
+      confirmText: '放弃并刷新', cancelText: '稍后', success: async ({ confirm }) => {
+        if (!confirm || !this.visible || this.data.owner !== owner || this.data.syncing) return;
+        this.setData({ syncing: true });
+        try { await app.moving.resetBlocked('server', blockedID); }
+        catch (err) { toast(err.message); return; }
+        finally { if (!this.unloaded) this.setData({ syncing: false }); }
+        if (this.visible) { this.render(); this.refresh(); }
       } });
   },
   chooseScene(e) {

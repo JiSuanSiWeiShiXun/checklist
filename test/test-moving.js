@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { createMoving } = require('../utils/moving');
 const storage = new Map();
 global.wx = {
+  getStorageInfoSync: () => ({ keys: Array.from(storage.keys()) }),
   getStorageSync: key => structuredClone(storage.get(key)),
   setStorageSync: (key, value) => storage.set(key, structuredClone(value)),
   removeStorageSync: key => storage.delete(key),
@@ -107,7 +108,8 @@ async function retryAndConcurrentEdit() {
   assert.equal(again.snapshot().conflict.local.decision, 'sell');
   assert.equal(again.snapshot().queued, 1);
   assert(again.snapshot().conflict);
-  again.resetBlocked('local', again.snapshot().blockedID);
+  await assert.rejects(again.resetBlocked('local', again.snapshot().blockedID));
+  await again.resetBlocked('server', again.snapshot().blockedID);
   assert(!again.snapshot().conflict);
 }
 
@@ -148,7 +150,7 @@ async function blockedAndInvalidToken() {
   await client.sync();
   assert.equal(attempts, 2);
   assert.throws(() => client.enqueue(edit('sell')), /暂停/);
-  client.resetBlocked('server', client.snapshot().blockedID);
+  await client.resetBlocked('server', client.snapshot().blockedID);
   await client.sync();
   assert.equal(client.snapshot().queued, 0);
   assert.equal(client.snapshot().scene, null);

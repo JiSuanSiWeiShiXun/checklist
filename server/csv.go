@@ -43,6 +43,7 @@ func (a *service) importData(m obj) obj {
 	run := func() obj {
 		out := []obj{}
 		changed := []string{}
+		deleted := []string{}
 		batch := []string{}
 		seen := map[string]bool{}
 		for _, v := range array(m["checklists"]) {
@@ -64,11 +65,19 @@ func (a *service) importData(m obj) obj {
 			batch = append(batch, key+revision)
 			prior, err := a.GetRequest(a.ctx, db.GetRequestParams{OwnerID: a.OwnerID, Key: key})
 			if err == nil {
-				if prior.Fingerprint == revision {
-					out = append(out, decode(prior.Result))
+				target := decode(prior.Result)
+				active := a.rows("scenes", "AND id=$2", target["id"])
+				if len(active) == 0 {
+					deleted = append(deleted, str(c, "title"))
+					if !flag(m, "dry_run") && !flag(m, "confirm") {
+						fail(409, "migration_deleted")
+					}
+				} else if prior.Fingerprint == revision {
+					out = append(out, active[0])
 					continue
+				} else {
+					changed = append(changed, str(c, "title"))
 				}
-				changed = append(changed, str(c, "title"))
 				if !flag(m, "dry_run") && !flag(m, "confirm") {
 					fail(409, "migration_changed")
 				}
@@ -94,7 +103,7 @@ func (a *service) importData(m obj) obj {
 			must(err)
 			out = append(out, sc)
 		}
-		return obj{"scenes": out, "changed": changed, "import_batch_id": fmt.Sprintf("%x", digest(string(encode(batch))))}
+		return obj{"scenes": out, "changed": changed, "deleted": deleted, "import_batch_id": fmt.Sprintf("%x", digest(string(encode(batch))))}
 	}
 	if m["dry_run"] != nil || m["confirm"] != nil || m["preview_token"] != nil {
 		return a.guarded("import/local", m, run)

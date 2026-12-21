@@ -44,7 +44,20 @@ func (s server) rest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out, p := s.run(r.Context(), via, m, func(a *service) obj {
-		return a.once(key, []any{r.Method, path, m}, func() obj { return a.route(r.Method, path, m) })
+		replay := true
+		result := a.once(key, []any{r.Method, path, m}, func() obj {
+			replay = false
+			return a.route(r.Method, path, m)
+		})
+		// A saved receipt is not proof that the copies still exist.
+		if replay && path == "import/local" && !flag(m, "dry_run") {
+			for _, entry := range array(result["scenes"]) {
+				if len(a.rows("scenes", "AND id=$2", object(entry)["id"])) == 0 {
+					fail(409, "migration_deleted")
+				}
+			}
+		}
+		return result
 	})
 	if p != nil {
 		writeError(w, *p)

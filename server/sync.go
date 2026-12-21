@@ -147,12 +147,28 @@ func (a *service) undo(m obj) obj {
 		for _, ev := range events {
 			table := str(ev, "table")
 			next := object(ev["next"])
-			if table == "scenes" && ev["prev"] != nil && object(ev["prev"])["phase"] != next["phase"] {
-				var dependent bool
-				must(a.QueryRowContext(a.ctx, `SELECT EXISTS(SELECT 1 FROM events WHERE owner_id=$1 AND entity IN ('scene_items','boxes') AND after_row->>'scene_id'=$2 AND seq>(SELECT max(seq) FROM events WHERE owner_id=$1 AND operation=$3))`, a.OwnerID, next["id"], operation).Scan(&dependent))
-				if dependent {
-					fail(409, "dependent_changes")
-				}
+			// Check each step inside the transaction: earlier steps in a multi-step
+			// undo have already marked their original events as undone.
+			var dependent bool
+			switch {
+			case table == "scene_items" || table == "boxes":
+				must(a.QueryRowContext(a.ctx, `SELECT EXISTS(
+                  SELECT 1 FROM scenes WHERE owner_id=$1 AND id=$2 AND finalized_at IS NOT NULL
+                  UNION ALL
+                  SELECT 1 FROM events WHERE owner_id=$1 AND entity='scenes' AND entity_id=$2
+                    AND action <> 'undo' AND undone_by IS NULL
+                    AND before_row->>'phase' IS DISTINCT FROM after_row->>'phase'
+                    AND seq>(SELECT max(seq) FROM events WHERE owner_id=$1 AND operation=$3)
+                )`, a.OwnerID, next["scene_id"], operation).Scan(&dependent))
+			case table == "scenes" && ev["prev"] != nil && object(ev["prev"])["phase"] != next["phase"]:
+				must(a.QueryRowContext(a.ctx, `SELECT EXISTS(
+                  SELECT 1 FROM events WHERE owner_id=$1 AND entity IN ('scene_items','boxes')
+                    AND after_row->>'scene_id'=$2 AND action <> 'undo' AND undone_by IS NULL
+                    AND seq>(SELECT max(seq) FROM events WHERE owner_id=$1 AND operation=$3)
+                )`, a.OwnerID, next["id"], operation).Scan(&dependent))
+			}
+			if dependent {
+				fail(409, "dependent_changes")
 			}
 			var raw []byte
 			must(a.QueryRow(`SELECT after_row FROM events WHERE owner_id=$1 AND entity=$2 AND entity_id=$3 ORDER BY seq DESC LIMIT 1`, a.OwnerID, table, next["id"]).Scan(&raw))

@@ -173,3 +173,60 @@ func TestPreviewScope(t *testing.T) {
 	c.post(path, m)
 	c.request("POST", path, m, 409, "")
 }
+
+func TestEntryUndoOrder(t *testing.T) {
+	for _, decision := range []string{"keep", "sell"} {
+		t.Run(decision, func(t *testing.T) {
+			c := newClient(t)
+			item := c.post("items", obj{"name": "book"})
+			s := str(c.post("scenes", obj{"title": "move", "type": "move"}), "id")
+			path := "scenes/" + s + "/"
+			e := str(c.post(path+"items", obj{"item_id": item["id"]}), "id")
+			c.call("set_decisions", obj{"scene": s, "updates": []obj{{"entry": e, "decision": decision, "disposed": decision == "sell"}}})
+			c.confirmed("POST", path+"advance", obj{"to_phase": "packing"})
+			if decision == "sell" {
+				for _, phase := range []string{"unpacking", "done"} {
+					c.confirmed("POST", path+"advance", obj{"to_phase": phase})
+				}
+				c.confirmed("POST", path+"finalize", obj{})
+				equal(t, c.get("items/" + str(item, "id"))["status"], "sold")
+			}
+			equal(t, c.call("undo_last", obj{"dry_run": true}, true)["code"], "dependent_changes")
+			equal(t, c.get("scene-items/" + e)["decision"], decision)
+		})
+	}
+}
+
+func TestSequentialUndo(t *testing.T) {
+	for _, mode := range []string{"one-by-one", "together"} {
+		t.Run(mode, func(t *testing.T) {
+			c := newClient(t)
+			s, e, _ := move(c)
+			c.approved("advance_scene_phase", obj{"scene": s, "to_phase": "packing"})
+			c.call("set_pack_status", obj{"scene": s, "updates": []obj{{"entry": e, "status": "packed", "box": "A"}}})
+			if mode == "together" {
+				c.approved("undo_last", obj{"steps": 2})
+			} else {
+				c.approved("undo_last", obj{})
+				c.approved("undo_last", obj{})
+			}
+			equal(t, c.get("scenes/" + s)["phase"], "sorting")
+			equal(t, c.get("scene-items/" + e)["pack_status"], "pending")
+		})
+	}
+}
+
+func TestLegacyCopyChoice(t *testing.T) {
+	c := newClient(t)
+	m := obj{"checklists": []obj{{"id": "old", "title": "one"}}}
+	first := object(array(c.request("POST", "import/local", m, 200, "first")["scenes"])[0])
+	c.confirmed("DELETE", "scenes/"+str(first, "id"), obj{})
+	equal(t, c.request("POST", "import/local", m, 409, "")["code"], "migration_deleted")
+	equal(t, c.request("POST", "import/local", m, 409, "first")["code"], "migration_deleted")
+	preview := c.post("import/local", obj{"checklists": m["checklists"], "dry_run": true})
+	equal(t, array(preview["deleted"])[0], "one")
+	equal(t, len(array(c.get("scenes")["items"])), 0)
+	c.confirmed("POST", "import/local", m)
+	c.post("import/local", m)
+	equal(t, len(array(c.get("scenes")["items"])), 1)
+}
