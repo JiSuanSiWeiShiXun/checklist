@@ -253,7 +253,7 @@ function group(state, id) {
       if (pending) report.outstanding += n;
     }
     total++;
-    if (pending) section.pending++;
+    if (pending) section.pending += row.quantity || 1;
     else completed++;
     const label = labels[status] || (phase === 'packing' ? '待打包' : '待核对');
     const damageLabel = phase === 'done' && status === 'damaged' ?

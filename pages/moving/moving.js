@@ -412,7 +412,7 @@ Page({
     const action = intent(this.data, 'box', code);
     if (!action) return;
     const group = this.data.scene.groups.find(g => g.code === code);
-    const count = group && group.rows.reduce((n, r) => n + (r.pending ? r.quantity || 1 : 0), 0);
+    const count = group && group.pending;
     if (!count) return;
     if (action.guard.rows.length > 2000) return toast('整箱超过 2000 件，请逐件核对');
     const scope = this.data.list.active ? '核对整箱，包括筛选隐藏的物品。' : '';

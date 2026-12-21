@@ -41,6 +41,8 @@ button::after { border: none; }
 .flags { color: var(--warn); margin-top: 6rpx; font-size: 24rpx; }
 .status { margin-left: 16rpx; color: var(--ink-2); font-size: 26rpx; }
 .warning { color: var(--danger); }
+.status.warning { font-weight: 600; padding: 6rpx 10rpx; background: var(--danger-soft); border-radius: var(--radius-2); }
+.check-all { min-width: 44px; flex-shrink: 0; max-width: 55%; }
 .box-choice { border-top: 1px solid var(--hairline); font-size: var(--fs-body); word-break: break-all; }
 .box-choice text + text { flex-shrink: 0; }
 .sticky { position: sticky; top: 0; z-index: 5; background: var(--paper); }

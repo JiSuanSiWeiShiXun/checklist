@@ -111,6 +111,30 @@ async function undoPack() {
   page.onUnload();
   assert.equal(createMoving().snapshot().scene.completed, 2);
 }
+async function remainingPieces() {
+  seed(5, 'unpacking');
+  const rows = Object.values(cache().entries);
+  rows.forEach(r => Object.assign(r, { pack_status: 'packed', box_id: '1' }));
+  rows[0].unpack_status = 'ok';
+  rows[1].unpack_status = 'damaged';
+  rows[2].unpack_status = 'missing';
+  rows[3].quantity = 3;
+  const page = open(createMoving());
+  const box = () => page.data.scene.groups[0];
+  assert.equal(box().pending, 4);
+  assert.deepEqual(box().rows.filter(r => r.warning).map(r => r.label), ['损坏', '丢失']);
+  page.search(input('物品5'));
+  page.checkAll(tap({ code: 'A01' }));
+  assert.match(modal.content, /隐藏.*剩余 4 件/);
+  modal.success({ confirm: true });
+  assert.equal(box().pending, 0);
+  assert.deepEqual(box().rows.map(r => r.unpack_status), ['ok', 'damaged', 'missing', 'ok', 'ok']);
+  page.onUnload();
+  const read = file => require('node:fs').readFileSync(require.resolve(file), 'utf8');
+  assert.match(read('../pages/moving/moving.wxml'), /class="link check-all" bindtap="checkAll"[^>]+>其余 {{section.pending}} 件完好/);
+  assert.match(read('../pages/moving/moving.wxss'), /\.link\s*\{[^}]*min-height: var\(--tap-min\)/);
+  assert.match(read('../app.wxss'), /page\s*\{[^}]*--tap-min:\s*44px/);
+}
 async function filters() {
   for (const count of [60, 300]) {
     seed(count, 'unpacking');
@@ -611,6 +635,7 @@ async function account() {
   await boxes();
   await emptyOfflineBox();
   await undoPack();
+  await remainingPieces();
   await filters();
   await phases();
   await twoPreviews();
