@@ -15,9 +15,9 @@ const tap = dataset => ({ currentTarget: { dataset } });
 const input = value => ({ detail: { value } });
 const cache = () => storage.get('moving_v1:alice');
 const turn = () => new Promise(resolve => setImmediate(resolve));
-function open(moving) {
+function open(moving, app = { moving }) {
   let screen;
-  global.getApp = () => ({ moving });
+  global.getApp = () => app;
   global.Page = def => { screen = { ...def, visible: true, setData(v) { Object.assign(this.data, v); } }; };
   delete require.cache[require.resolve('../pages/moving/moving')];
   require('../pages/moving/moving');
@@ -299,6 +299,26 @@ async function mergeRows() {
   assert.equal(cache().merges.s.length, 0);
   resumed.onUnload();
 }
+async function networkStatus() {
+  seed(60);
+  let app, change;
+  global.App = config => { app = config; };
+  wx.onNetworkStatusChange = fn => { change = fn; };
+  require('../app');
+  app.onLaunch();
+  const page = open(app.moving, app);
+  page.onShow();
+  change({ isConnected: false });
+  assert.equal(page.data.offline, true);
+  page.onHide();
+  assert.equal(app.movingNetwork, null);
+  page.onShow();
+  assert.equal(page.data.offline, true);
+  change({ isConnected: true });
+  assert.equal(page.data.offline, false);
+  await turn();
+  page.onUnload();
+}
 async function account() {
   seed(1);
   storage.set('checklists', [{ id: 'old', title: '旧清单' }]);
@@ -339,6 +359,7 @@ async function account() {
   await phases();
   await distinctions();
   await mergeRows();
+  await networkStatus();
   await account();
   console.log('PASS moving flow');
 })().catch(err => { console.error(err); process.exitCode = 1; });

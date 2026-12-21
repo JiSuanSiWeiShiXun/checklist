@@ -53,3 +53,4 @@ button::after { border: none; }
 .filters picker { max-width: 50%; word-break: break-all; }
 .phase-status { padding: 8rpx 16rpx; word-break: break-all; }
 .spec { color: var(--ink-2); font-size: var(--fs-small); }
+.phase-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -20,6 +20,8 @@ App({
   onLaunch() {
     this.moving = createMoving();
     wx.onNetworkStatusChange(({ isConnected }) => {
+      this.networkOffline = !isConnected;
+      if (this.movingNetwork) this.movingNetwork(this.networkOffline);
       if (isConnected) this.resumeMoving();
     });
     this.loginReady = new Promise((resolve) => {

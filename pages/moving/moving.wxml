@@ -7,14 +7,15 @@
 </template>
 <view class="moving">
   <view class="sticky">
-    <view wx:if="{{awaitingPhase && !settings}}" class="notice phase-status" bindtap="continueAdvance">
-      <view>「{{awaitingPhase.title}}」已在本机进入{{awaitingPhase.next}}，{{pendingAdvance ? '待确认' : '待联网确认'}}</view>
-      <view class="link">{{syncing ? '正在同步' : pendingAdvance ? '核对服务器预览 · ' + pendingAdvance.next : connected ? '继续确认' : '重新连接并确认'}}</view>
+    <view wx:if="{{awaitingPhase}}" class="notice phase-status" bindtap="continueAdvance">
+      <view class="phase-title">{{awaitingPhase.title}}</view>
+      <view>已在本机进入{{awaitingPhase.next}}，{{pendingAdvance ? '待确认' : '待联网确认'}}</view>
+      <view wx:if="{{!settings}}" class="link">{{syncing ? '正在同步' : pendingAdvance ? '核对服务器预览 · ' + pendingAdvance.next : connected ? '继续确认' : '重新连接并确认'}}</view>
     </view>
     <block wx:if="{{scene && scene.phase === 'packing' && !settings}}">
       <view class="bar">
         <view class="link box-current" bindtap="switchBox"><text>{{box ? '装入 ' + box : '未选箱'}}</text> · {{switchingBox ? '收起' : '换箱'}}</view>
-        <view class="connection" bindtap="refresh">{{!connected || error ? '离线' : syncing ? '同步中' : '已连接'}} · {{queued}} 条待同步</view>
+        <view class="connection" bindtap="refresh">{{offline || !connected || error ? '离线' : syncing ? '同步中' : '已连接'}} · {{queued}} 条待同步</view>
       </view>
       <scroll-view wx:if="{{switchingBox}}" scroll-y class="box-menu">
         <template is="boxes" data="{{boxes: scene.boxList, box: box}}" />
@@ -27,8 +28,8 @@
   </view>
   <view class="bar">
     <view wx:if="{{!scene || scene.phase !== 'packing' || settings}}" class="connection">
-      <view class="dot {{connected && !error ? 'online' : ''}}"></view>
-      <text>{{!owner ? '本机模式' : syncing ? '同步中' : !connected || error ? '离线' : '已连接'}}{{queued ? ' · ' + queued + ' 条待同步' : ''}}</text>
+      <view class="dot {{connected && !offline && !error ? 'online' : ''}}"></view>
+      <text>{{!owner ? '本机模式' : syncing ? '同步中' : offline || !connected || error ? '离线' : '已连接'}}{{queued ? ' · ' + queued + ' 条待同步' : ''}}</text>
     </view>
     <view class="actions">
       <view wx:if="{{connected}}" class="link" bindtap="refresh">同步</view>

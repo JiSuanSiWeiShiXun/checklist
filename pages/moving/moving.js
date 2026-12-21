@@ -53,6 +53,8 @@ Page({
   onShow() {
     this.visible = true;
     app.movingRefresh = () => this.refresh();
+    app.movingNetwork = offline => this.setData({ offline });
+    app.movingNetwork(!!app.networkOffline);
     this.render();
     this.refresh();
   },
@@ -63,6 +65,7 @@ Page({
     this.visible = false;
     this.pat = '';
     app.movingRefresh = null;
+    app.movingNetwork = null;
   },
   onPullDownRefresh() {
     this.refresh().finally(() => wx.stopPullDownRefresh());
