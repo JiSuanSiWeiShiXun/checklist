@@ -73,7 +73,7 @@ func (a *service) push(m obj) obj {
 	results := []obj{}
 	for _, v := range array(m["operations"]) {
 		op := object(v)
-		check(op, "client_op_id entity id base_version updated_at patch")
+		check(op, "client_op_id entity id base_version updated_at patch guard")
 		key := str(op, "client_op_id")
 		require(key != "")
 		result := a.once("op:"+key, op, func() obj {
@@ -115,7 +115,11 @@ func (a *service) push(m obj) obj {
 			var out obj
 			switch {
 			case entity == "scene_items":
-				out = a.patchEntry(a.get("scenes", str(row, "scene_id")), row, patch, action)
+				sc := a.get("scenes", str(row, "scene_id"))
+				if op["guard"] != nil {
+					a.checkSelection(sc, row, object(op["guard"]))
+				}
+				out = a.patchEntry(sc, row, patch, action)
 			default:
 				out = a.editAction(entity, row, patch, action)
 			}

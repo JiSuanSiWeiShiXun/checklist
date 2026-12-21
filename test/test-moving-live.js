@@ -33,6 +33,120 @@ async function api(path, data, method = data ? 'POST' : 'GET') {
   return response.json();
 }
 
+async function approved(path, data = {}) {
+  const preview = await api(path, { ...data, dry_run: true });
+  const result = await api(path, { ...data, confirm: true, preview_token: preview.preview_token });
+  return { preview, result };
+}
+
+async function verifyBoxDialogs(client) {
+  let screen, modal;
+  global.getApp = () => ({ moving: client });
+  global.Page = def => { screen = { ...def, visible: true, setData(v) { Object.assign(this.data, v); } }; };
+  wx.showModal = opts => { modal = opts; };
+  wx.showToast = () => {};
+  require('../pages/moving/moving');
+  for (const order of ['refresh-first', 'confirm-first', 'offline', 'unchanged']) {
+    const { id } = await api('/scenes', { type: 'move', title: order });
+    const path = '/scenes/' + id;
+    const rows = [];
+    const { items } = await api('/items', { items: [{ name: order }, { name: order + '-2' }] });
+    for (const item of items) rows.push(await api(path + '/items', { item_id: item.id }));
+    const patch = (row, data) => api('/scene-items/' + row.id, data, 'PATCH');
+    if (order === 'unchanged') {
+      screen.selected = id;
+      await screen.refresh();
+      online = false;
+      wx.showActionSheet = opts => opts.success({ tapIndex: 0 });
+      const tapBoth = () => rows.forEach(r => screen.onRow({ currentTarget: { dataset: { id: r.id } } }));
+      const advance = () => { screen.advance(); modal.success({ confirm: true }); };
+      tapBoth(); advance();
+      screen.inputBox({ detail: { value: 'A01' } });
+      tapBoth(); advance();
+      screen.checkAll({ currentTarget: { dataset: { code: 'A01' } } });
+      modal.success({ confirm: true }); advance();
+      await assert.rejects(client.sync());
+      online = true;
+      const reboot = createMoving(); await reboot.connect(pat);
+      for (let step = 0; step < 3; step++) {
+        await reboot.sync();
+        reboot.approveAdvance(reboot.snapshot(id).pendingAdvance.id);
+      }
+      await reboot.sync();
+      assert.equal(reboot.snapshot(id).queued, 0);
+      assert.equal((await api(path)).phase, 'done');
+      for (const r of rows) assert.equal((await api('/scene-items/' + r.id)).unpack_status, 'ok');
+      assert.equal((await api(path + '/report')).missing.length, 0);
+      assert.deepEqual((await approved(path + '/finalize')).result.changes, []);
+      console.log('PASS box confirmation', order);
+      continue;
+    }
+    for (const r of rows) await patch(r, { decision: 'keep' });
+    await approved(path + '/advance', { to_phase: 'packing' });
+    for (const r of rows) await patch(r, { pack_status: 'packed', box: 'A01' });
+    await approved(path + '/advance', { to_phase: 'unpacking' });
+    if (order !== 'confirm-first') await patch(rows[0], { unpack_status: 'ok' });
+    screen.selected = id;
+    await screen.refresh();
+    const last = rows[1];
+    if (order === 'offline') {
+      // The previously checked member also belongs to the confirmed roster.
+      online = false;
+      screen.checkAll({ currentTarget: { dataset: { index: 0 } } });
+      modal.success({ confirm: true });
+      await assert.rejects(client.sync());
+      online = true;
+      await patch(rows[0], { unpack_status: 'damaged' });
+      const reboot = createMoving();
+      await reboot.connect(pat);
+      await assert.rejects(reboot.sync(), err => err.status === 409);
+      assert.equal((await api('/scene-items/' + last.id)).unpack_status, 'pending');
+      await reboot.resetBlocked('server', reboot.snapshot(id).blockedID);
+      await patch(last, { unpack_status: 'missing' });
+    } else {
+      await patch(last, { unpack_status: 'missing' });
+      const request = wx.request;
+      let release;
+      const held = new Promise(resolve => {
+        wx.request = opts => request({ ...opts, success(result) {
+          wx.request = request;
+          release = () => opts.success(result);
+          resolve();
+        } });
+      });
+      const refreshing = screen.refresh();
+      await held;
+      screen.checkAll({ currentTarget: { dataset: { index: 0 } } });
+      const dialog = modal;
+      if (order === 'refresh-first') {
+        release(); await refreshing;
+        dialog.success({ confirm: true });
+        await client.sync();
+        assert.equal(client.snapshot(id).queued, 0);
+      } else {
+        dialog.success({ confirm: true });
+        release(); await refreshing;
+        const paused = client.snapshot(id);
+        assert(paused.blocked);
+        assert.equal(paused.discardList.length, 2);
+        assert.equal((await api('/scene-items/' + rows[0].id)).unpack_status, 'pending');
+        await client.resetBlocked('server', paused.blockedID);
+        await patch(rows[0], { unpack_status: 'ok' });
+      }
+    }
+    assert.equal((await api('/scene-items/' + last.id)).unpack_status, 'missing', order);
+    await approved(path + '/advance', { to_phase: 'done' });
+    const report = await api(path + '/report');
+    assert.deepEqual(report.missing.map(r => r.id), [last.id]);
+    assert.equal(report.damaged.length, order === 'offline' ? 1 : 0);
+    const { preview, result } = await approved(path + '/finalize');
+    assert.deepEqual(preview.changes.map(c => [c.item_id, c.after.status]), [[items[1].id, 'lost']]);
+    assert.deepEqual(result.changes, preview.changes);
+    assert.equal((await api('/items/' + items[1].id)).status, 'lost');
+    console.log('PASS box confirmation', order);
+  }
+}
+
 async function main() {
   assert(pat, 'Set QINGDAN_TEST_PAT to a fresh test PAT');
   assert.equal((await api('/scenes')).items.length, 0, 'Use a new test account');
@@ -134,6 +248,7 @@ async function main() {
   assert(!(await api('/scenes')).items.some(s=>s.type==='general'));
   await client.migrate(batch,true);
   assert.equal((await api('/scenes')).items.filter(s=>s.type==='general').length,1);
+  await verifyBoxDialogs(client);
   console.log('PASS Compose: offline restart, 13 ordered operations, report, legacy import and deduplication');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

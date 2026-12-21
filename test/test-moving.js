@@ -70,6 +70,13 @@ async function offlinePage() {
   const again = createMoving(send);
   assert.equal(again.snapshot().scene.phase, 'done');
   assert.equal(again.snapshot().queued, 11);
+  const queued = storage.get('moving_v1:alice').queue;
+  const batch = queued.find(op => op.guard && op.guard.scope === 'box');
+  assert.equal(batch.context.account, 'alice');
+  assert.equal(batch.guard.scene, 's');
+  assert.equal(batch.guard.phase, 'unpacking');
+  assert.equal(batch.guard.target, 'A01');
+  assert.deepEqual(batch.guard.rows.map(r => [r.id, r.version, r.status]), [['a', 1, 'damaged'], ['b', 1, 'pending']]);
   again.disconnect();
   assert.equal(again.snapshot().scene, null);
   await again.connect('other');
@@ -78,6 +85,72 @@ async function offlinePage() {
   assert.equal(again.snapshot().queued, 0);
   await again.connect('secret');
   assert.equal(again.snapshot().queued, 11);
+}
+
+async function staleChoices() {
+  const { client, send } = await setup();
+  const moving = createMoving(send); // offline, rendered data may lag the durable cache
+  let screen, choose, confirm, prompts = 0;
+  global.getApp = () => ({ moving });
+  global.Page = def => { screen = { ...def, visible: true, setData(v) { Object.assign(this.data, v); } }; };
+  wx.showToast = () => {};
+  wx.showActionSheet = opts => { choose = opts.success; prompts++; };
+  wx.showModal = opts => { confirm = opts.success; prompts++; };
+  delete require.cache[require.resolve('../pages/moving/moving')];
+  require('../pages/moving/moving');
+  const key = 'moving_v1:alice';
+  const cache = storage.get(key);
+  const { a, b } = cache.entries;
+  const event = { currentTarget: { dataset: { id: 'a', disposed: false } } };
+  const tap = () => screen.onRow(event);
+  const box = () => screen.checkAll({ currentTarget: { dataset: { index: 0 } } });
+  const unchanged = () => assert.equal(moving.snapshot().queued, 0);
+  screen.render(); tap();
+  a.version++; a.decision = 'sell';
+  screen.render(); choose({ tapIndex: 0 }); unchanged();
+  a.version++; a.decision = 'discard';
+  screen.dispose(event); unchanged();
+  a.decision = b.decision = 'keep'; screen.render(); screen.advance();
+  b.version++; screen.render(); confirm({ confirm: true }); unchanged();
+  cache.scenes.s.phase = 'packing'; screen.render();
+  screen.inputBox({ detail: { value: 'A01' } });
+  a.version++; tap(); unchanged();
+  a.pack_status = b.pack_status = 'packed'; a.box_id = b.box_id = 'x';
+  cache.boxes.x = { code: 'A01', id: 'x', scene_id: 's' };
+  screen.render(); tap(); screen.inputBox({ detail: { value: 'A02' } });
+  choose({ tapIndex: 0 }); unchanged();
+  cache.scenes.s.phase = 'unpacking'; screen.render(); tap();
+  a.unpack_status = 'missing'; a.version++; screen.render(); choose({ tapIndex: 0 }); unchanged();
+  box(); const count = prompts;
+  a.unpack_status = 'damaged'; a.version++; screen.render(); confirm({ confirm: true }); unchanged();
+  assert.equal(prompts, count + 1, 'ask again with the new box roster');
+  cache.boxes.x.code = 'B01'; screen.render(); confirm({ confirm: true }); unchanged();
+  box(); cache.scenes.s.version++; screen.render(); confirm({ confirm: true }); unchanged();
+  box(); cache.entries.c = { ...b, id: 'c' }; screen.render(); confirm({ confirm: true }); unchanged();
+  box(); cache.scenes.s.phase = 'done'; screen.render(); confirm({ confirm: true }); unchanged();
+  cache.scenes.s.phase = 'unpacking'; screen.render(); box();
+  cache.scenes.other = { ...cache.scenes.s, id: 'other' };
+  screen.selected = 'other'; screen.render(); confirm({ confirm: true }); unchanged();
+  screen.selected = 's'; screen.render();
+  box(); screen.onHide(); confirm({ confirm: true }); unchanged();
+  screen.visible = true; screen.render(); box();
+  storage.set('moving_v1:bob', structuredClone(cache));
+  await moving.connect('other'); screen.render(); confirm({ confirm: true }); unchanged();
+  assert.equal(client.snapshot().queued, 0);
+}
+
+async function renewedPreview() {
+  const { client } = await setup(async () => ({ preview_token: 'token', scene: { ...scene, phase: 'packing' } }));
+  client.enqueue([...edit('keep'), { id: 'b', patch: { decision: 'keep' } }]);
+  client.advance('s', 'sorting');
+  const state = storage.get('moving_v1:alice');
+  state.queue.splice(0, 2);
+  await client.sync();
+  const first = client.snapshot().pendingAdvance;
+  await client.connect('secret');
+  await client.sync();
+  assert.throws(() => client.approveAdvance(first.id));
+  client.approveAdvance(client.snapshot().pendingAdvance.id);
 }
 
 async function retryAndConcurrentEdit() {
@@ -176,7 +249,7 @@ async function migration() {
 }
 
 (async () => {
-  for (const run of [offlinePage, retryAndConcurrentEdit, interruptedPull, blockedAndInvalidToken, migration]) {
+  for (const run of [offlinePage, renewedPreview, staleChoices, retryAndConcurrentEdit, interruptedPull, blockedAndInvalidToken, migration]) {
     await run();
     console.log('PASS', run.name);
   }

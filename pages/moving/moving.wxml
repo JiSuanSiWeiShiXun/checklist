@@ -64,7 +64,7 @@
       <view class="bar group">
         <view class="group-title">{{section.title}} · {{section.rows.length}}</view>
         <view wx:if="{{section.code && scene.phase === 'packing'}}" class="link" bindtap="chooseBox" data-code="{{section.code}}">{{box === section.code ? '当前箱' : '选此箱'}}</view>
-        <view wx:if="{{section.code && section.pending && scene.phase === 'unpacking'}}" class="link" bindtap="checkAll" data-index="{{sectionIndex}}">整箱完好</view>
+        <view wx:if="{{section.code && section.pending && scene.phase === 'unpacking'}}" class="link" bindtap="checkAll" data-code="{{section.code}}">整箱完好</view>
       </view>
       <view wx:for="{{section.rows}}" wx:key="id" class="row" data-id="{{item.id}}" bindtap="onRow">
         <view class="mark {{item.pending ? '' : item.warning ? 'bad' : 'checked'}}">{{item.pending ? '' : item.warning ? '!' : '✓'}}</view>

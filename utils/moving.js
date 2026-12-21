@@ -90,15 +90,22 @@ function project(state) {
   return state;
 }
 
-// Before a phase boundary, only edits on the same entry depend on the head.
+// A box confirmation depends on every member and commits as a unit.
+// Before a phase boundary, unrelated single-entry edits remain independent.
 // Crossing that boundary makes every later edit in that scene dependent.
 function dependents(queue) {
   const head = queue[0];
+  const entries = new Set([head.id]);
+  const batches = new Set();
   let crossed = false;
   return queue.filter(op => {
     if (op.context.scene !== head.context.scene) return false;
     if (op.to_phase) crossed = true;
-    return crossed || op.id === head.id;
+    if (op.context.batch && (entries.has(op.id) || (op.guard && op.guard.rows.some(r => entries.has(r.id))))) {
+      batches.add(op.context.batch);
+    }
+    if (batches.has(op.context.batch)) entries.add(op.id);
+    return crossed || entries.has(op.id);
   });
 }
 function describe(row, boxes) {
@@ -192,27 +199,40 @@ function createMoving(send = request) {
     owner = '';
     token = '';
   }
-  function enqueue(updates) {
+  function enqueue(updates, action) {
+    if (action && action.owner !== owner) throw new Error('账号已变化，请重新核对');
+    const guard = action && action.guard;
     if (!owner) throw new Error('请先连接账号');
     const state = load(owner);
     if (state.blocked) throw new Error('请先处理暂停的队列');
+    const batch = guard && guard.scope === 'box' ? generateUUID() : null;
+    const versions = guard && new Map(guard.rows.map(row => [row.id, row.version]));
     const entries = {};
     updates.forEach(({ id }) => { entries[id] = { ...state.entries[id] }; });
     const projected = project({ queue: state.queue, entries, scenes: {} });
-    updates.forEach(({ id, patch }) => {
+    updates.forEach(({ id, patch }, index) => {
       const row = state.entries[id];
-      if (!row) throw new Error('物品已变更，请刷新');
+      if (!row || (guard && (row.scene_id !== guard.scene || versions.get(id) !== row.version))) {
+        throw new Error('物品已变更，请刷新');
+      }
       const context = pick(projected.entries[id], 'title decision disposed_at pack_status box_id box unpack_status');
+      context.account = owner;
       context.scene = row.scene_id;
       context.sceneTitle = state.scenes[row.scene_id].title || row.scene_id;
       const op = { context, entity: 'scene_items', id, patch, base_version: row.version,
         updated_at: new Date().toISOString(), client_op_id: generateUUID() };
+      if (batch) context.batch = batch;
+      // Only the first operation checks the roster; the entire box commits in
+      // one transaction, including its idempotency receipts.
+      if (guard && index === 0) op.guard = guard;
       applyPatch(projected.entries[id], op);
       state.queue.push(op);
     });
     save(owner, state);
   }
-  function advance(id, expectedPhase) {
+  function advance(id, expectedPhase, action) {
+    if (action && action.owner !== owner) throw new Error('账号已变化，请重新核对');
+    const guard = action && action.guard;
     const { scene } = snapshot(id);
     if (scene && expectedPhase !== scene.phase) throw new Error('阶段已变化，请重新确认');
     if (!scene || scene.id !== id || scene.completed < scene.total || scene.phase === 'done') {
@@ -220,7 +240,7 @@ function createMoving(send = request) {
     }
     const state = load(owner);
     if (state.blocked) throw new Error('请先处理暂停的队列');
-    state.queue.push({ context: { scene: id, sceneTitle: scene.title || id }, scene: id, to_phase: phases[phases.indexOf(scene.phase) + 1], client_op_id: generateUUID() });
+    state.queue.push({ guard, context: { account: owner, scene: id, sceneTitle: scene.title || id }, scene: id, to_phase: phases[phases.indexOf(scene.phase) + 1], client_op_id: generateUUID() });
     save(owner, state);
   }
   async function pull(cache, account, pat) {
@@ -240,25 +260,27 @@ function createMoving(send = request) {
       if (cache.blocked) return;
       const head = cache.queue[0];
       if (head) {
+        const batch = head.context.batch ? cache.queue.filter(op => op.context.batch === head.context.batch) : [head];
+        if (batch.some(op => op.context.account && op.context.account !== account)) throw new Error('账号已变化，请重新核对');
         let result;
         try {
           if (head.to_phase) {
             const path = '/scenes/' + head.scene + '/advance';
             if (!head.proof) {
-              if (pending && pending.view.id === head.client_op_id) return;
-              const preview = await send(pat, path, { to_phase: head.to_phase, dry_run: true });
+              if (pending && pending.op === head.client_op_id) return;
+              const preview = await send(pat, path, { guard: head.guard, to_phase: head.to_phase, dry_run: true });
               if (owner !== account || token !== pat) return;
               if (!preview.preview_token || preview.scene.id !== head.scene || preview.scene.phase !== head.to_phase) {
                 throw new Error('阶段预览不匹配');
               }
-              pending = { account, proof: preview.preview_token, view: { id: head.client_op_id,
+              pending = { account, op: head.client_op_id, proof: preview.preview_token, view: { id: generateUUID(),
                 title: preview.scene.title, next: phaseNames[phases.indexOf(head.to_phase)], report: preview.report || null } };
               return;
             }
-            result = await send(pat, path, { to_phase: head.to_phase, confirm: true, preview_token: head.proof }, head.client_op_id);
+            result = await send(pat, path, { guard: head.guard, to_phase: head.to_phase, confirm: true, preview_token: head.proof }, head.client_op_id);
           } else {
-            const { context, ...operation } = head;
-            result = await send(pat, '/sync/push', { operations: [operation] });
+            const operations = batch.map(({ context, ...operation }) => operation);
+            result = await send(pat, '/sync/push', { operations });
           }
         } catch (err) {
           if ([400, 404, 409].includes(err.status)) {
@@ -285,18 +307,34 @@ function createMoving(send = request) {
           save(account, state);
           return;
         }
-        state.queue.shift();
+        state.queue.splice(0, batch.length);
         state.blocked = false;
-        if (head.to_phase) apply(state, 'scenes', result.scene);
-        else {
-          const ack = result.results[0];
-          if (ack.client_op_id !== head.client_op_id) throw new Error('同步响应不匹配');
-          apply(state, 'scene_items', ack.row);
-          // Later edits to the same item were made on top of this one.
-          const next = state.queue.find(op => op.id === head.id);
-          if (next) next.base_version = ack.row.version;
-          if (!ack.conflicts.length && ack.row.box_id && head.patch.box && !state.boxes[ack.row.box_id]) {
-            state.boxes[ack.row.box_id] = { id: ack.row.box_id, code: head.patch.box, scene_id: ack.row.scene_id };
+        // Only an acknowledgement of our own preceding operation can resolve
+        // an offline dependency. A pull must never rewrite a queued guard.
+        if (head.to_phase) {
+          apply(state, 'scenes', result.scene);
+          for (const op of state.queue) {
+            if (op.guard && op.guard.scene === head.scene) op.guard.version = result.scene.version;
+          }
+        } else {
+          const acknowledged = new Map();
+          batch.forEach((op, i) => {
+            const ack = result.results[i];
+            if (!ack || ack.client_op_id !== op.client_op_id || ack.row.id !== op.id || ack.conflicts.length) {
+              throw new Error('同步响应不匹配');
+            }
+            apply(state, 'scene_items', ack.row);
+            acknowledged.set(op.id, ack.row);
+            if (ack.row.box_id && op.patch.box && !state.boxes[ack.row.box_id]) {
+              state.boxes[ack.row.box_id] = { id: ack.row.box_id, code: op.patch.box, scene_id: ack.row.scene_id };
+            }
+          });
+          for (const op of state.queue) {
+            if (acknowledged.has(op.id)) op.base_version = acknowledged.get(op.id).version;
+            if (op.guard) for (const row of op.guard.rows) {
+              const ack = acknowledged.get(row.id);
+              if (ack) row.version = ack.version;
+            }
           }
         }
         save(account, state);
@@ -323,7 +361,7 @@ function createMoving(send = request) {
   function approveAdvance(id) {
     if (!pending || pending.account !== owner || !token || running || pending.view.id !== id) throw new Error('请重新同步');
     const state = load(owner);
-    if (!state.queue.length || state.queue[0].client_op_id !== id) throw new Error('请重新同步');
+    if (!state.queue.length || state.queue[0].client_op_id !== pending.op) throw new Error('请重新同步');
     state.queue[0].proof = pending.proof;
     save(owner, state);
     pending = null;

@@ -161,8 +161,63 @@ func (a *service) view(sc, m obj) obj {
 	return out
 }
 
+// Check the same visible selection the mini program confirmed. This runs in
+// the write transaction, after deduplication and before the first batch edit.
+func (a *service) checkSelection(sc, row, guard obj) {
+	stale := func() { fail(409, "selection_changed") }
+	if sc["id"] != guard["scene"] || sc["phase"] != guard["phase"] || sc["version"] != guard["version"] || sc["archived"] == true {
+		stale()
+	}
+	scope, target := str(guard, "scope"), str(guard, "target")
+	entries := []obj{row}
+	boxes := map[string]string{}
+	if scope == "row" {
+		require(row != nil && row["id"] == target)
+		if id := str(row, "box_id"); id != "" {
+			boxes[id] = str(a.get("boxes", id), "code")
+		}
+	} else {
+		require(scope == "scene" && row == nil || scope == "box" && row != nil && sc["phase"] == "unpacking" && target != "")
+		entries = a.entries(sc)
+		for _, box := range a.rows("boxes", "AND scene_id=$2", sc["id"]) {
+			boxes[str(box, "id")] = str(box, "code")
+		}
+		if row != nil && (boxes[str(row, "box_id")] != target || row["unpack_status"] != "pending") {
+			stale()
+		}
+	}
+	selected := map[string]obj{}
+	for _, raw := range array(guard["rows"]) {
+		r := object(raw)
+		selected[str(r, "id")] = r
+	}
+	for _, entry := range entries {
+		status, _ := phaseStatus(sc, entry)
+		boxID := str(entry, "box_id")
+		code := boxes[boxID]
+		if status == nil || scope == "box" && code != target {
+			continue
+		}
+		id := str(entry, "id")
+		r := selected[id]
+		// A box first created offline has a code but no server ID yet.
+		if r == nil || r["version"] != entry["version"] || r["status"] != status ||
+			r["disposed"] != (entry["disposed_at"] != nil) || r["code"] != code ||
+			(r["box_id"] != "" && r["box_id"] != boxID) {
+			stale()
+		}
+		delete(selected, id)
+	}
+	if len(selected) != 0 {
+		stale()
+	}
+}
+
 func (a *service) advance(sc, m obj) obj {
-	check(m, "to_phase expected_version force confirm dry_run scene")
+	check(m, "to_phase expected_version force confirm dry_run scene guard")
+	if m["guard"] != nil {
+		a.checkSelection(sc, nil, object(m["guard"]))
+	}
 	expect(sc, m)
 	p := phases[str(sc, "type")]
 	i := slices.Index(p, str(sc, "phase"))

@@ -8,6 +8,25 @@ function toast(title) {
   wx.showToast({ title, icon: 'none' });
 }
 
+// Capture what the user saw, not whatever version happens to be cached when
+// a modal callback runs. Keep account and the input field off the wire.
+function intent({ owner, scene, box, blocked }, scope, target = '') {
+  if (!scene || blocked) return null;
+  const rows = [];
+  for (const group of scene.groups) {
+    if (scope === 'box' && target !== group.code) continue;
+    for (const row of group.rows) {
+      if (scope === 'row' && target !== row.id) continue;
+      const status = scene.phase === 'sorting' ? row.decision :
+        scene.phase === 'packing' ? row.pack_status : row.unpack_status;
+      rows.push({ id: row.id, version: row.version, status, disposed: !!row.disposed_at,
+        code: group.code, box_id: row.box_id || '' });
+    }
+  }
+  const guard = { scene: scene.id, version: scene.version, phase: scene.phase, scope, target, rows };
+  return { owner, box: (box || '').trim(), guard };
+}
+
 Page({
   data: {
     settings: false, syncing: false, error: '', scene: null, scenes: [],
@@ -145,21 +164,39 @@ Page({
   },
   inputBox(e) { this.setData({ box: e.detail.value }); },
   chooseBox(e) { this.setData({ box: e.currentTarget.dataset.code }); },
-  change(updates) {
-    try { app.moving.enqueue(updates); this.render(); this.refresh(); }
-    catch (err) { toast(err.message); }
+  submit(action, updates, askAgain) {
+    if (!action || !this.visible) return;
+    const { scene, phase, scope, target } = action.guard;
+    try {
+      // Refresh from the durable projection as well: a sync can have published
+      // changes before its page callback has had a chance to render them.
+      const current = intent(this.data, scope, target);
+      const latest = intent({ ...app.moving.snapshot(this.selected), box: this.data.box }, scope, target);
+      const expected = JSON.stringify(action);
+      if (expected !== JSON.stringify(current) || expected !== JSON.stringify(latest)) {
+        this.render();
+        toast('进度已变化，请重新核对');
+        if (askAgain && latest && latest.owner === action.owner && latest.guard.scene === scene &&
+            latest.guard.phase === phase && current && current.owner === action.owner && current.guard.scene === scene) askAgain();
+        return;
+      }
+      if (updates) app.moving.enqueue(updates, action);
+      else app.moving.advance(scene, phase, action);
+      this.render(); this.refresh();
+    } catch (err) { toast(err.message); }
   },
-  onRow(e) {
+  onRow(e, ask = false) {
     const { id } = e.currentTarget.dataset;
     const scene = this.data.scene;
+    if (!scene || scene.phase === 'done') return;
     const phase = scene.phase;
-    if (phase === 'done') return;
-    const row = scene.groups.reduce((all, g) => all.concat(g.rows), []).find(r => r.id === id);
-    const update = patch => this.change([{ id, patch }]);
-    if (!row) return;
+    const action = intent(this.data, 'row', id);
+    if (!action || !action.guard.rows.length) return;
+    const row = action.guard.rows[0];
+    const update = patch => this.submit(action, [{ id, patch }], () => this.onRow(e, true));
     if (phase === 'packing') {
-      const box = this.data.box.trim();
-      if (row.pack_status === 'pending' && box) return update({ pack_status: 'packed', box });
+      const box = action.box;
+      if (!ask && row.status === 'pending' && box) return update({ pack_status: 'packed', box });
       const options = ['随身带', '恢复待打包'];
       if (box) options.unshift('装入 ' + box);
       wx.showActionSheet({ itemList: options, success: ({ tapIndex }) => {
@@ -177,24 +214,33 @@ Page({
   },
   dispose(e) {
     const { id, disposed } = e.currentTarget.dataset;
-    this.change([{ id, patch: { disposed: !disposed } }]);
+    const action = intent(this.data, 'row', id);
+    const row = action && action.guard.rows[0];
+    if (!row || action.guard.phase !== 'sorting' || row.disposed !== disposed || ['keep', 'undecided'].includes(row.status)) return;
+    this.submit(action, [{ id, patch: { disposed: !disposed } }]);
   },
   checkAll(e) {
-    const group = this.data.scene.groups[e.currentTarget.dataset.index];
-    const updates = group.rows.filter(r => r.pending).map(r => ({ id: r.id, patch: { unpack_status: 'ok' } }));
+    const scene = this.data.scene;
+    if (!scene || scene.phase !== 'unpacking') return;
+    const { code, index } = e.currentTarget.dataset;
+    const group = code ? scene.groups.find(g => g.code === code) : scene.groups[index];
+    if (group && group.code) this.askBox(group.code);
+  },
+  askBox(code) {
+    const action = intent(this.data, 'box', code);
+    if (!action) return;
+    const updates = action.guard.rows.filter(r => r.status === 'pending').map(r => ({ id: r.id, patch: { unpack_status: 'ok' } }));
     if (!updates.length) return;
-    wx.showModal({ title: '整箱核对', content: '将 ' + group.title + ' 剩余 ' + updates.length + ' 件标为完好？已记录的异常会保留。',
-      success: ({ confirm }) => { if (confirm) this.change(updates); } });
+    wx.showModal({ title: '整箱核对', content: '将 ' + code + ' 剩余 ' + updates.length + ' 件标为完好？已记录的异常会保留。',
+      success: ({ confirm }) => { if (confirm) this.submit(action, updates, () => this.askBox(code)); } });
   },
   advance() {
     const scene = this.data.scene;
+    if (!scene || scene.phase === 'done' || scene.completed < scene.total) return;
+    const action = intent(this.data, 'scene');
     const next = phaseNames[this.data.phaseIndex + 1];
     wx.showModal({ title: '结束' + scene.phaseName, content: '进入「' + next + '」后，不能再修改上一阶段。确认继续？',
-      success: ({ confirm }) => {
-        if (!confirm) return;
-        try { app.moving.advance(scene.id, scene.phase); this.render(); this.refresh(); }
-        catch (err) { toast(err.message); }
-      },
+      success: ({ confirm }) => { if (confirm) this.submit(action, null, () => this.advance()); },
     });
   },
 });

@@ -72,3 +72,4 @@ Phase: 8 (P2) — 2/2 完成；新基线上 P1、P2 回归和本机联调通过�
 - [Phase 05-ui-redesign-verified]: Modal buttons fixed, search layout adjusted, category active state enhanced, duplicate category check added
 - 261221-dqo — 数据流程回归：小程序与本机服务验证通过。
 - 261221-eh3 — 搬家流程连续性本机验收通过。
+- 261221-f0w — 搬家操作确认与离线队列本机验收通过。
