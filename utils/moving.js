@@ -76,6 +76,7 @@ function apply(state, entity, row) {
       entry.spec = Array.from(new Set(fields.filter(Boolean))).join(' ');
       entry.distinction = snap.distinction || '';
       entry.damage_choice = snap.damage_choice || '';
+      entry.writeback = snap.writeback && { written: snap.writeback.written === true, reason: snap.writeback.reason || '' };
       // Null is a known empty field. Missing keys in historical snapshots
       // cannot be inferred from today's inventory or from display text.
       const identity = ['brand', 'model', 'size_hint', 'tags', 'unit', 'fragile', 'valuable'];
@@ -222,7 +223,7 @@ function group(state, id) {
   if (!scene) return null;
   const phase = scene.phase;
   const groups = new Map();
-  const report = { packed: 0, checked: 0, outstanding: 0, damaged: 0, missing: 0, undecidedDamage: 0 };
+  const report = { packed: 0, checked: 0, outstanding: 0, damaged: 0, missing: 0, undecidedDamage: 0, writebackWritten: 0, writebackSkipped: 0, writebackUnknown: 0 };
   let total = 0, completed = 0;
   Object.values(state.entries).forEach(row => {
     if (row.scene_id !== id) return;
@@ -243,6 +244,11 @@ function group(state, id) {
     const pending = status === 'pending' || status === 'undecided' || awaitingDisposal;
     if (phase === 'done') {
       const n = row.quantity || 1;
+      if (scene.finalized_at) {
+        if (row.writeback && row.writeback.written) report.writebackWritten += n;
+        else if (row.writeback && row.writeback.written === false) report.writebackSkipped += n;
+        else report.writebackUnknown += n;
+      }
       if (row.decision === 'keep' && row.pack_status === 'packed') {
         report.packed += n;
         if (!pending) report.checked += n;
@@ -257,7 +263,10 @@ function group(state, id) {
     else completed++;
     const label = labels[status] || (phase === 'packing' ? '待打包' : '待核对');
     const damageLabel = phase === 'done' && status === 'damaged' ?
-      (row.damage_choice === 'repair' && !scene.to_location_id ? '未设置新家，不写回' : damageOptions[row.damage_choice] || '待选择去向') : '';
+      (scene.finalized_at && row.writeback && row.writeback.written === false ?
+        (row.writeback.reason || '未写回，需另行核对') :
+        scene.finalized_at && !row.writeback ? '写回结果未记录，需另行核对' :
+        row.damage_choice === 'repair' && !scene.to_location_id ? '未设置新家，不写回' : damageOptions[row.damage_choice] || '待选择去向') : '';
     // Push acknowledgements can refresh individual rows before a full replay.
     section.rows.push({ ...row, damageLabel, identity: state.hasNamedIdentityProjection ? row.identity : undefined,
       label: (awaitingDisposal ? '待' : '') + label + (row.disposed_at ? ' · 已处理' : ''), pending, disposal,

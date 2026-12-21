@@ -109,5 +109,113 @@ func TestWritebackLocationPaths(t *testing.T) {
 	result := c.post(path, obj{"confirm": true, "preview_token": p["preview_token"], "damage_choices": choices})
 	committed := object(object(array(result["changes"])[0])["after"])
 	equal(t, committed["location_path"], after["location_path"])
-	equal(t, committed["location_id"], c.get("items/" + i)["location_id"])
+	saved := c.get("items/" + i)
+	equal(t, committed["location_id"], saved["location_id"])
+	room := c.get("locations/" + str(saved, "location_id"))
+	home := c.get("locations/" + str(room, "parent_id"))
+	actual := str(home, "name") + " / " + str(room, "name")
+	equal(t, actual, "新家 / 书房")
+	equal(t, after["location_path"], actual)
+	for _, field := range []string{"status", "condition"} {
+		equal(t, after[field], saved[field])
+	}
+	equal(t, object(c.get("scene-items/" + e)["snapshot"])["writeback"], obj{"written": true, "reason": ""})
+}
+
+func TestWritebackQuantityAndUnit(t *testing.T) {
+	c := newClient(t)
+	s := str(c.post("scenes", obj{"type": "move", "title": "核对数量", "to_location": "新家"}), "id")
+	path := "scenes/" + s + "/"
+	entries, items := map[string]string{}, map[string]string{}
+	states := []string{"ok", "damaged", "missing", "disposed", "matched"}
+	for _, state := range states {
+		it := c.post("items", obj{"name": state, "quantity": 1, "unit": "件", "location": "旧家"})
+		items[state] = str(it, "id")
+		entries[state] = str(c.post(path+"items", obj{"item_id": it["id"]}), "id")
+		decision := obj{"decision": "keep"}
+		if state == "disposed" {
+			decision = obj{"decision": "donate", "disposed": true}
+		}
+		c.request("PATCH", "scene-items/"+entries[state], decision, 200, "")
+	}
+	c.confirmed("POST", path+"advance", obj{"to_phase": "packing"})
+	for _, state := range states {
+		if state != "disposed" {
+			c.request("PATCH", "scene-items/"+entries[state], obj{"pack_status": "packed", "box": "A01"}, 200, "")
+		}
+	}
+	c.confirmed("POST", path+"advance", obj{"to_phase": "unpacking"})
+	before := map[string]obj{}
+	for _, state := range states {
+		status := state
+		if state == "matched" {
+			status = "ok"
+		}
+		if state != "disposed" {
+			c.request("PATCH", "scene-items/"+entries[state], obj{"unpack_status": status}, 200, "")
+		}
+		if state == "matched" {
+			continue
+		}
+		patch := obj{"quantity": 12}
+		if state == "missing" {
+			patch = obj{"unit": "盒"}
+		}
+		before[state] = c.request("PATCH", "items/"+items[state], patch, 200, "")
+	}
+	c.confirmed("POST", path+"advance", obj{"to_phase": "done"})
+	choices := []obj{{"entry_id": entries["damaged"], "choice": "repair"}}
+	preview := c.post(path+"finalize", obj{"dry_run": true, "damage_choices": choices})
+	mcp := c.call("finalize_scene", obj{"scene": s, "dry_run": true, "damage_choices": choices})
+	equal(t, preview["skipped"], mcp["skipped"])
+	equal(t, object(array(mcp["damaged"])[0])["inventory_quantity"], 12)
+	equal(t, len(array(preview["changes"])), 1)
+	equal(t, len(array(preview["skipped"])), 4)
+	equal(t, object(c.get("scene-items/" + entries["damaged"])["snapshot"])["writeback"], nil)
+	res := c.approved("finalize_scene", obj{"scene": s, "damage_choices": choices})
+	equal(t, res["skipped"], preview["skipped"])
+	for _, raw := range array(res["skipped"]) {
+		skip := object(raw)
+		state := str(skip, "name")
+		equal(t, skip["quantity"], 1)
+		equal(t, skip["unit"], "件")
+		equal(t, skip["inventory_unit"], before[state]["unit"])
+		equal(t, skip["inventory_quantity"], before[state]["quantity"])
+		equal(t, skip["reason"], "清单与库存的数量或单位不一致")
+		equal(t, c.get("items/"+items[state]), before[state])
+		equal(t, object(c.get("scene-items/" + entries[state])["snapshot"])["writeback"], obj{"written": false, "reason": skip["reason"]})
+	}
+	equal(t, c.get("items/" + items["matched"])["location_id"], c.get("scenes/" + s)["to_location_id"])
+}
+
+func TestSkippedRepairReceipt(t *testing.T) {
+	c := newClient(t)
+	s, e, i := damagedMove(c)
+	before := c.get("items/" + i)
+	c.request("PATCH", "scenes/"+s, obj{"to_location_id": nil}, 200, "")
+	res := c.confirmed("POST", "scenes/"+s+"/finalize", obj{"damage_choices": []obj{{"entry_id": e, "choice": "repair"}}})
+	equal(t, len(array(res["changes"])), 0)
+	c.request("PATCH", "scenes/"+s, obj{"to_location": "新家"}, 200, "")
+	equal(t, object(c.get("scene-items/" + e)["snapshot"])["writeback"], obj{"written": false, "reason": "未设置新家位置"})
+	equal(t, c.get("items/"+i), before)
+}
+
+func TestLegacyTargetRoom(t *testing.T) {
+	c := newClient(t)
+	s, _, _ := move(c)
+	path := "scenes/" + s + "/"
+	c.post(path+"boxes", obj{"code": "A01"})
+	c.request("POST", path+"boxes", obj{"code": "A02", "target_room": "书房/桌边"}, 400, "")
+	s, e, _ := damagedMove(c)
+	id := str(c.get("scene-items/"+e), "box_id")
+	tx := c.begin(t.Context(), c.owner)
+	defer tx.Rollback()
+	_, err := tx.Exec(`UPDATE boxes SET target_room='书房/桌边' WHERE id=$1`, id)
+	must(err)
+	must(tx.Commit())
+	c.request("PATCH", "boxes/"+id, obj{"target_room": "书房/桌边"}, 400, "")
+	c.request("PATCH", "boxes/"+id, obj{"target_room": "书房", "label": "x"}, 400, "")
+	c.request("PATCH", "boxes/"+id, obj{"target_room": "书房"}, 200, "")
+	c.request("PATCH", "boxes/"+id, obj{"target_room": "厨房"}, 400, "")
+	c.confirmed("POST", "scenes/"+s+"/finalize", obj{"damage_choices": []obj{{"entry_id": e, "choice": "repair"}}})
 }

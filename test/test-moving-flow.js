@@ -403,7 +403,7 @@ async function reconciliation() {
   const page = open(createMoving());
   const scene = page.data.scene;
   assert.equal(scene.phaseName, '核对结果');
-  assert.deepEqual(scene.report, { packed: 56, checked: 56, outstanding: 3, damaged: 1, missing: 1, undecidedDamage: 1 });
+  assert.deepEqual(scene.report, { packed: 56, checked: 56, outstanding: 3, damaged: 1, missing: 1, undecidedDamage: 1, writebackWritten: 0, writebackSkipped: 0, writebackUnknown: 0 });
   assert.deepEqual(scene.groups.flatMap(g => g.rows.filter(r => r.pending).map(r => r.label)), ['待捐赠', '待丢弃', '待出售']);
   page.dispose(tap({ id: '57', disposed: false }));
   assert.equal(cache().queue[0].guard.rows[0].status, 'done');

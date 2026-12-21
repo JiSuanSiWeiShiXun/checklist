@@ -414,30 +414,48 @@ func (a *service) finalize(sc, m obj) obj {
 	changes, skipped, damaged := []obj{}, []obj{}, []obj{}
 	for _, e := range a.entries(sc) {
 		id := str(e, "id")
-		info := obj{"entry_id": id, "item_id": e["item_id"], "name": e["title"], "quantity": e["quantity"]}
+		snap := maps.Clone(object(e["snapshot"]))
+		unit, knownUnit := snap["unit"]
+		info := obj{"entry_id": id, "item_id": e["item_id"], "name": e["title"], "quantity": e["quantity"], "unit": unit}
+		var it obj
+		reason := ""
+		if e["item_id"] != nil {
+			it = a.get("items", str(e, "item_id"))
+			info["inventory_quantity"], info["inventory_unit"] = it["quantity"], it["unit"]
+			// Never apply a partial decision to an entire inventory row. Check
+			// before resolving a destination, which can itself create a room.
+			if !knownUnit {
+				reason = "清单未记录单位，无法核对库存"
+			} else if e["quantity"] != it["quantity"] || unit != it["unit"] {
+				reason = "清单与库存的数量或单位不一致"
+			}
+		}
 		choice := ""
 		if e["unpack_status"] == "damaged" {
-			choice = str(object(e["snapshot"]), "damage_choice")
+			choice = str(snap, "damage_choice")
 			if requested, ok := choices[id]; ok {
 				delete(choices, id)
-				if requested != choice {
-					// Same transaction (including rollback on dry run) as inventory edits.
-					a.patchEntry(sc, e, obj{"damage_choice": requested}, "finalize")
-					choice = requested
-				}
+				require(requested == choice || sc["archived"] != true)
+				snap["damage_choice"], choice = requested, requested
 			}
 			detail := maps.Clone(info)
 			detail["choice"] = choice
 			detail["options"] = damageOptions
 			damaged = append(damaged, detail)
 		}
-		patch, reason := a.inventoryPatch(sc, e, choice)
+		var patch obj
+		if reason == "" {
+			patch, reason = a.inventoryPatch(sc, e, choice)
+		}
+		// The receipt, choice and inventory change commit (or roll back)
+		// together. Later scene edits must never rewrite this outcome.
+		snap["writeback"] = obj{"written": reason == "", "reason": reason}
+		a.save("scene_items", e, obj{"snapshot": snap}, "finalize")
 		if reason != "" {
 			info["reason"] = reason
 			skipped = append(skipped, info)
 			continue
 		}
-		it := a.get("items", str(e, "item_id"))
 		before := maps.Clone(patch)
 		for k := range patch {
 			before[k] = it[k]

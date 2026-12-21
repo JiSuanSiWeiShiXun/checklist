@@ -80,6 +80,7 @@ try { node ../test/test-moving-live.js } finally {
 
 - 拆箱进度只计已装箱的物品。另列待处理、损坏、丢失件数。取舍时选择出售、丢弃、捐赠、送人，不代表已经实际处理。在核对结果页仍可补记或撤销处理；写回后再补记只改变搬家记录。
 - REST `POST /scenes/{id}/finalize` 与 MCP `finalize_scene` 都先传 `dry_run: true`。请逐项核对 `changes`、不写回清单 `skipped`（含 `reason`）和损坏件 `damaged`（含 `entry_id`、`choice` 和 `options`）。位置变更用 `before.location_path`、`after.location_path`（如「新家 / 书房」）核对，确认结果才包含目标 `location_id`。
+- 写回按整行核对清单 `quantity`、`unit` 和 `inventory_quantity`、`inventory_unit`。数量或单位不符、旧快照未记录单位时，跳过该行，不拆分、不改变库存。确认时将每条实际结果保存至 `snapshot.writeback`（`written`、`reason`）；旧记录没有回执时须另行核对。目标房间是单个名称，不能含 `/`；历史非法房间在核对结束但尚未确认写回时仍可单独修改 `target_room`。
 - 损坏件没有默认去向。手机可在写回前选择并同步，也可在写回参数里传 `damage_choices: [{"entry_id":"条目 UUID","choice":"repair"}]`。`repair` 表示已搬到新家、待维修，写入目标位置、`condition=broken`、`status=stored`；未设置新家、选择留在原处（`stay`）、稍后决定（`later`）或未选都保留库存原值。未决定的在核对结果页继续提醒。
 - 确认使用相同参数、`confirm: true` 和本次 `preview_token`，不传 `dry_run`。改选或数据变化须重新预览。每张搬家清单只能写回一次，之后的库存变化请单独核对。
 - 同步暂停不代表断网。可稍后处理保留队列，或核对将撤回的关联操作后采用服务器版本。对于可安全重试的单行版本冲突，也可按展示的服务器版本重新提交本机操作；合并行仍整批校验，再次变化会再次暂停。阶段、整箱或无法核实的冲突不会强制覆盖。

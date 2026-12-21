@@ -164,7 +164,15 @@ func (a *service) editAction(table string, old, m obj, action string) obj {
 			m["code"] = manualBoxCode(str(m, "code"))
 		}
 		scene := a.get("scenes", id)
-		require(scene["phase"] != "done" && scene["type"] != "general")
+		require(scene["type"] != "general")
+		if strings.Contains(str(m, "target_room"), "/") {
+			panic(problem{400, obj{"code": "invalid_target_room", "message": "目标房间名称不能包含 /"}})
+		}
+		if scene["phase"] == "done" {
+			// Allow only a one-time correction of an invalid legacy room.
+			_, fixing := m["target_room"]
+			require(scene["type"] == "move" && fixing && len(m) == 1 && strings.Contains(str(old, "target_room"), "/"))
+		}
 	}
 	return a.save(table, old, m, action)
 }
