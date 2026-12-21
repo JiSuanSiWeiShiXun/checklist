@@ -10,7 +10,7 @@ page {
   font-family: var(--font-sans); /* PingFang SC */
 }
 
-:root {
+page {
   /* ---------- COLOR ---------- */
 
   /* Surfaces — warm paper, not cold white */

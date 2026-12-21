@@ -1,6 +1,1 @@
-{
-  "component": true,
-  "usingComponents": {
-    "tree-item-child": "./tree-item"
-  }
-}
+{ "component": true }

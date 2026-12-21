@@ -1,71 +1,118 @@
 <view class="page-container">
-  <!-- Detail header -->
-  <view class="detail-header" style="padding-top: {{statusBarHeight + 20}}px">
-    <view class="header-back" bindtap="onBack">
-      <image src="/static/icons/chevron-left.svg" class="back-icon-svg" />
+  <view class="top">
+    <view class="detail-header" style="padding-top: {{statusBarHeight + 4}}px">
+      <view class="header-back" bindtap="onBack">
+        <image src="/static/icons/chevron-left.svg" class="back-icon-svg" />
+      </view>
+      <text class="header-title">{{title}}</text>
+      <view wx:if="{{!tab}}" class="header-action move" bindtap="onMove">{{move ? '继续搬家' : '搬家'}}</view>
+      <view class="header-action more" bindtap="onMore">更多</view>
     </view>
-    <text class="header-title">{{checklist.title}}</text>
-    <view class="header-actions-group">
-      <view class="header-action" bindtap="onEditChecklist">
-        <text class="action-text">编辑</text>
-      </view>
-      <view class="header-action" bindtap="onCheckAll">
-        <text class="action-text">全选</text>
-      </view>
-      <view class="header-action" bindtap="onResetAll">
-        <text class="action-text">重置</text>
-      </view>
-      <view class="export-btn" bindtap="onExportCSV">
-        <text class="export-text">导出</text>
-      </view>
+    <view wx:if="{{tab}}" class="tabs">
+      <view class="tab {{tab === 'sort' ? 'active' : ''}}" data-tab="sort" bindtap="onTab">清单</view>
+      <view class="tab {{tab === 'pack' ? 'active' : ''}}" data-tab="pack" bindtap="onTab">装箱 {{packed}}/{{total}}</view>
+      <view class="tab {{tab === 'arrive' ? 'active' : ''}}" data-tab="arrive" bindtap="onTab">到新家 {{received}}/{{total}}</view>
     </view>
   </view>
-
-  <!-- Description -->
-  <view wx:if="{{checklist.description}}" class="detail-desc">
-    {{checklist.description}}
-  </view>
-
-  <!-- All complete banner -->
-  <view wx:if="{{allComplete}}" class="all-complete-banner">
+  <view wx:if="{{!tab && description}}" class="detail-desc">{{description}}</view>
+  <view wx:if="{{!tab && allComplete}}" class="all-complete-banner">
     <image src="/static/icons/check.svg" class="complete-icon-svg" />
     <text class="complete-text">全部完成</text>
   </view>
-
-  <!-- Empty state -->
-  <view wx:if="{{checklist.items.length === 0}}" class="empty-state">
+  <view wx:if="{{!rows.length}}" class="empty-state">
     <image src="/static/icons/file-text.svg" class="empty-icon-svg" />
     <text class="empty-text">还没有项目。在下方添加。</text>
   </view>
-
-  <!-- Tree -->
-  <view wx:if="{{checklist.items.length > 0}}" class="tree-container">
-    <tree-item
-      wx:for="{{checklist.items}}"
-      wx:key="id"
-      wx:for-item="node"
-      node="{{node}}"
-      depth="0"
-      bind:toggle="onToggleItem"
-      bind:collapse="onCollapseItem"
-      bind:delete="onDeleteItem"
-    />
+  <view class="tree-container">
+    <view wx:if="{{tab === 'pack'}}" class="box-card" bindtap="onBoxes">
+      <view>正在装：<text class="accent">{{move.box}}</text></view>
+      <text class="header-action">换箱子</text>
+    </view>
+    <block wx:for="{{rows}}" wx:key="id">
+      <view wx:if="{{item.section}}" class="section"><text>{{item.section}}</text><text>{{item.count}}</text></view>
+      <view wx:elif="{{item.boxTitle}}" class="box-row" data-name="{{item.name}}" bindtap="onFoldBox">
+        <text>{{item.closed ? '›' : '⌄'}} {{item.boxTitle}}</text><text class="small">{{item.count}}</text>
+      </view>
+      <tree-item wx:else node="{{item}}" tab="{{tab}}" bind:toggle="onToggle" bind:collapse="onCollapse"
+        bind:add="onAddUnder" bind:edit="onEditItem" bind:condition="onCondition" />
+    </block>
+    <view wx:if="{{tab === 'arrive'}}" class="primary finish" bindtap="onSummary">搬完了</view>
   </view>
 
-  <!-- Bottom input -->
   <view class="bottom-input">
-    <input
-      class="input-field"
-      placeholder="添加新项目..."
-      value="{{newItemTitle}}"
-      bind:input="onNewItemInput"
-      bind:confirm="onAddItem"
-    />
-    <view class="add-btn" bindtap="onAddItem">
-      <image src="/static/icons/plus.svg" class="add-icon-svg" />
+    <view wx:if="{{addUnder}}" class="target">
+      <text>加到「{{addUnder.title}}」下面</text><text bindtap="onCancelUnder">取消</text>
+    </view>
+    <view class="input-row">
+      <textarea class="input-field" maxlength="-1" focus="{{focusInput}}" value="{{newItemTitle}}" fixed
+        placeholder="{{tab === 'pack' ? '漏了什么？加进' + move.box : tab === 'arrive' ? '没录过的，加进来' : '加东西，多件用顿号隔开'}}"
+        bind:input="onNewItemInput" bind:blur="onBlur" />
+      <view class="add-btn" bindtap="onAddItem"><image src="/static/icons/plus.svg" class="add-icon-svg" /></view>
     </view>
   </view>
 
+  <view wx:if="{{sheet}}" class="overlay sheet-mask" bindtap="onCloseSheet">
+    <view class="sheet" catchtap="stopPropagation">
+      <block wx:if="{{sheet === 'more'}}">
+        <view class="modal-title">更多</view>
+        <view class="options">
+          <view class="choice pause" wx:if="{{tab}}" bindtap="onPause">先退出搬家</view>
+          <view class="choice" bindtap="onEditChecklist">编辑清单</view>
+          <view class="choice" data-checked="{{true}}" bindtap="onCheckAll">全选</view>
+          <view class="choice" data-checked="{{false}}" bindtap="onCheckAll">重置</view>
+          <view class="choice" bindtap="onExportCSV">导出</view>
+        </view>
+        <view wx:if="{{tab}}" class="small">全选和重置只改平时的勾选。退出后搬家进度会留着，点「继续搬家」接着来。</view>
+      </block>
+      <block wx:elif="{{sheet === 'item' || sheet === 'destination'}}">
+        <view class="modal-title">{{editing.title}}</view>
+        <block wx:if="{{sheet === 'item'}}">
+          <input class="modal-input" value="{{editing.title}}" data-field="title" bindinput="onItemInput" placeholder="名字" maxlength="-1" />
+          <input class="modal-input" value="{{editing.note}}" data-field="note" bindinput="onItemInput" placeholder="备注：型号、价格、买的时间" maxlength="-1" />
+        </block>
+        <view wx:if="{{tab && !editing.group}}" class="options">
+          <view wx:for="{{destinations}}" wx:key="*this" class="choice destination {{editing.destination === item ? 'selected' : ''}}"
+            data-value="{{item}}" bindtap="onDestination">{{item}}</view>
+        </view>
+        <block wx:if="{{sheet === 'item'}}">
+          <block wx:if="{{groups.length > 1}}">
+            <view class="small">放在哪一组</view>
+            <view class="options">
+              <view wx:for="{{groups}}" wx:key="id" class="choice {{editing.parentId === item.id ? 'selected' : ''}}"
+                data-id="{{item.id}}" bindtap="onRegroup">{{item.title}}</view>
+            </view>
+          </block>
+          <view class="options">
+            <view class="choice" bindtap="onAddUnder">在它下面加东西</view>
+            <view class="choice" bindtap="onDeleteItem">删除</view>
+          </view>
+          <view class="primary" bindtap="onCloseSheet">好了</view>
+        </block>
+      </block>
+      <block wx:elif="{{sheet === 'box'}}">
+        <view class="modal-title">正在装哪个箱子？</view>
+        <view class="options">
+          <view wx:for="{{move.boxes}}" wx:key="*this" class="choice {{item === move.box ? 'selected' : ''}}"
+            data-name="{{item}}" bindtap="onChooseBox">{{item}}</view>
+        </view>
+        <view class="input-row">
+          <input class="input-field" value="{{newBox}}" placeholder="新箱子，例如：书房箱" bindinput="onBoxInput" bindconfirm="onChooseBox" />
+          <view class="add-btn" bindtap="onChooseBox"><image src="/static/icons/plus.svg" class="add-icon-svg" /></view>
+        </view>
+      </block>
+      <block wx:elif="{{sheet === 'summary'}}">
+        <view class="modal-title">搬完了</view>
+        <view class="summary">
+          <view wx:for="{{summary}}" wx:key="label" class="stat"><view>{{item.count}}</view>{{item.label}}</view>
+        </view>
+        <block wx:for="{{summary}}" wx:key="label">
+          <view wx:if="{{item.names}}" class="names">{{item.label}}：{{item.names}}</view>
+        </block>
+        <view class="primary confirm-finish" bindtap="onFinish">变回普通清单</view>
+        <view class="primary secondary" bindtap="onCloseSheet">再找找</view>
+      </block>
+    </view>
+  </view>
   <!-- Edit dialog -->
   <view class="overlay" wx:if="{{showEditDialog}}" catch:touchmove="stopPropagation">
     <view class="modal">

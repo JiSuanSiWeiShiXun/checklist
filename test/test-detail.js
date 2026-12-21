@@ -1,0 +1,211 @@
+const assert = require('node:assert/strict');
+const { exportChecklistToCSV, importCSVToChecklist } = require('../utils/csv');
+const { locate } = require('../pages/detail/items');
+
+// Exercise the detail page through its events, checking the persisted copy after each action.
+const copy = value => JSON.parse(JSON.stringify(value));
+const item = (id, children = []) => ({ id, title: id, checked: false, collapsed: false, indeterminate: false, children });
+const old = {
+  id: 'list', title: '我的东西', description: '旧清单', createdAt: 12, categoryId: 'other', pinned: true,
+  items: [item('客厅', [item('显示器'), item('主机'), item('沙发')]), item('厨房', [item('杯子'), item('碗')]), item('台灯')],
+};
+old.items[0].children[0].checked = true;
+old.items[0].indeterminate = true;
+let stored = [copy(old), { id: 'other' }];
+let toast, dialog, failWrite = false, page;
+global.wx = {
+  getSystemInfoSync: () => ({ statusBarHeight: 24 }), pageScrollTo() {},
+  getStorageSync(key) { assert.equal(key, 'checklists'); return copy(stored); },
+  setStorageSync(key, value) {
+    assert.equal(key, 'checklists');
+    if (failWrite) throw new Error('已满');
+    stored = copy(value);
+  },
+  showToast(options) { toast = options.title; },
+  showModal(options) { dialog = options; },
+};
+global.Page = definition => {
+  page = { ...definition, setData(patch) {
+    for (const [path, value] of Object.entries(patch)) {
+      const parts = path.split('.');
+      const key = parts.pop();
+      parts.reduce((target, k) => target[k], this.data)[key] = value;
+    }
+  } };
+};
+require('../pages/detail/detail');
+const open = () => { page.onLoad({ id: old.id }); page.onShow(); };
+const node = id => locate(stored[0].items, id)?.node;
+const row = id => page.data.rows.find(n => n.id === id);
+const event = (dataset, value) => ({ currentTarget: { dataset }, detail: { value } });
+const tap = id => ({ detail: { id } });
+const toggle = id => page.onToggle(tap(id));
+const tab = tab => page.onTab(event({ tab }));
+const add = value => { page.onNewItemInput(event({}, value)); page.onAddItem(); };
+const destination = (id, value) => {
+  page.onEditItem({ detail: { id, destinationOnly: true } });
+  page.onDestination(event({ value }));
+};
+
+open();
+assert.deepEqual(stored[0], old);
+assert.equal(row('客厅').count, '1/3');
+toggle('客厅');
+assert(node('客厅').checked && node('沙发').checked);
+page.onCheckAll(event({ checked: false }));
+assert(!node('客厅').checked && !node('显示器').checked);
+toggle('显示器');
+page.onCollapse(tap('客厅'));
+assert(node('客厅').collapsed && !row('沙发'));
+page.onAddUnder(tap('客厅'));
+add(' A、 B , C，D\r\nE\nE 、 ');
+const added = node('客厅').children.slice(3);
+assert.deepEqual(added.map(n => n.title), ['A', 'B', 'C', 'D', 'E', 'E']);
+assert.equal(new Set(added.map(n => n.id)).size, 6);
+assert(row(added[0].id));
+page.onCancelUnder();
+page.onEditItem(tap(added[0].id));
+assert.equal(dialog, undefined);
+page.onItemInput(event({ field: 'title' }, '书桌'));
+page.onItemInput(event({ field: 'note' }, '原备注'));
+page.onRegroup(event({ id: '厨房' }));
+assert.equal(node('厨房').children[2].title, '书桌');
+assert.equal(node(added[0].id).note, '原备注');
+page.onDeleteItem();
+dialog.success({ confirm: false });
+assert(node(added[0].id));
+page.onDeleteItem();
+dialog.success({ confirm: true });
+assert(!node(added[0].id));
+page.onEditItem(tap('客厅'));
+page.onRegroup(event({ id: '客厅' }));
+assert.equal(node('客厅').children.length, 8);
+assert.equal(stored[0].createdAt, 12);
+assert.equal(stored[0].categoryId, 'other');
+assert(stored[0].pinned);
+assert.deepEqual(stored[1], { id: 'other' });
+failWrite = true;
+add('写不进去');
+assert.match(toast, /存储失败/);
+assert.equal(page.data.newItemTitle, '写不进去');
+assert(!page.data.rows.some(n => n.title === '写不进去'));
+failWrite = false;
+console.log('PASS 旧数据、普通勾选、批量添加、改名、换组、删除确认、写入失败');
+
+stored[0] = copy(old);
+open();
+page.onMove();
+assert.equal(page.data.tab, 'sort');
+assert.equal(row('主机').destination, '带走');
+page.onAddUnder(tap('厨房'));
+add('勺子');
+const spoon = node('厨房').children[2].id;
+assert.equal(row(spoon).destination, '带走');
+destination('沙发', '卖掉');
+toggle('沙发');
+assert.equal(node('沙发').moveState, 'handled');
+assert.equal(page.data.rows.at(-1).id, '沙发');
+tab('pack');
+toggle('显示器');
+assert.equal(node('显示器').box, '单独搬');
+page.onBoxInput(event({}, '客厅箱'));
+page.onChooseBox(event({}));
+toggle('客厅');
+assert.equal(node('显示器').box, '单独搬');
+assert.equal(node('主机').box, '客厅箱');
+assert(!node('沙发').box && !row('沙发'));
+add('线材');
+assert.equal(toast, '已加入，原来的清单里也有了');
+const cable = stored[0].items.at(-1).id;
+assert.equal(node(cable).box, '客厅箱');
+page.onPause();
+assert.equal(page.data.tab, '');
+assert(row('显示器').checked && !row('主机').checked);
+toggle('主机');
+open();
+page.onMove();
+assert.equal(page.data.tab, 'pack');
+assert.equal(page.data.move.box, '客厅箱');
+assert.equal(node('主机').moveState, 'packed');
+tab('sort');
+destination('主机', '送人');
+assert(!node('主机').box && !node('主机').moveState);
+destination('主机', '带走');
+tab('arrive');
+toggle('主机');
+assert.equal(node('主机').moveState, 'arrived');
+toggle('主机');
+assert(!node('主机').moveState && !node('主机').box);
+toggle('显示器');
+page.onCondition(tap('显示器'));
+assert.equal(node('显示器').moveState, 'broken');
+toggle('显示器');
+assert.equal(node('显示器').moveState, 'packed');
+toggle('显示器');
+tab('pack');
+toggle('显示器');
+assert(!node('显示器').moveState && !node('显示器').box);
+toggle('厨房');
+tab('arrive');
+add('纸巾');
+assert.equal(toast, '已加入，原来的清单里也有了');
+assert.equal(stored[0].items.at(-1).moveState, 'arrived');
+toggle('显示器');
+toggle('杯子');
+page.onCondition(tap('杯子'));
+page.onCondition(tap('杯子'));
+assert.equal(node('杯子').moveState, 'arrived');
+page.onCondition(tap('杯子'));
+console.log('PASS 去向、同组分箱、三处添加、暂停恢复、未装直达、取消到达和退箱');
+
+tab('sort');
+destination('台灯', '扔掉');
+for (const id of ['杯子', '主机', '台灯']) {
+  page.onEditItem(tap(id));
+  page.onItemInput(event({ field: 'note' }, '旧备注'));
+  page.onCloseSheet();
+}
+tab('arrive');
+page.onSummary();
+assert.deepEqual(page.data.summary.map(s => [s.count, s.names]), [
+  [3, '显示器、杯子、纸巾'], [1, '杯子'], [4, '主机、碗、勺子、线材'],
+]);
+page.onCloseSheet();
+assert(stored[0].move);
+page.onSummary();
+page.onFinish();
+assert.equal(page.data.tab, '');
+assert(!node('沙发'));
+assert.equal(node('杯子').note, '旧备注；搬家时坏了');
+assert.equal(node('台灯').note, '旧备注；搬家时没处理完');
+assert.equal(node('主机').note, '旧备注；搬家后没找到');
+assert.equal(node('碗').note, '搬家后没找到');
+assert.equal(node('显示器').note, undefined);
+assert(node('主机').checked && node('显示器').checked && !node('杯子').checked);
+assert(!/"(move|moveState|box|destination)":/.test(JSON.stringify(stored[0])));
+assert.deepEqual(node('厨房').children.map(n => n.title), ['杯子', '碗', '勺子']);
+const csv = exportChecklistToCSV(stored[0]);
+assert.equal(exportChecklistToCSV(importCSVToChecklist(csv)), csv);
+const legacy = 'type,indent,title,checked,createdAt,updatedAt,categoryId,pinned,collapsed,indeterminate\nchecklist_title,0,清单,,,,,,,,\nitem,0,组,false,,,,,,\nitem,1,物件,true,,,,,,';
+assert(importCSVToChecklist(legacy).items[0].children[0].checked);
+console.log('PASS 搬完小结、备注追加、清理状态、普通勾选独立、原格式 CSV 往返');
+
+// Finishing a move must not turn a cleared nested group into a new missing item.
+stored[0] = { ...copy(old), items: [item('外层', [item('内层', [item('纸箱')])])] };
+open();
+page.onMove();
+page.onEditItem(tap('外层'));
+assert.deepEqual(page.data.groups.map(g => g.id), ['']);
+page.onRegroup(event({ id: '内层' }));
+assert.equal(node('外层').children[0].id, '内层');
+destination('纸箱', '扔掉');
+toggle('纸箱');
+toggle('纸箱');
+assert(!node('纸箱').moveState);
+toggle('纸箱');
+tab('arrive');
+page.onSummary();
+assert.deepEqual(page.data.summary.map(s => s.count), [0, 0, 0]);
+page.onFinish();
+assert.deepEqual(stored[0].items, []);
+console.log('PASS 深层分组防止循环，处理完不留空分组');

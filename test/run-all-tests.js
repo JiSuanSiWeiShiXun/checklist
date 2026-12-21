@@ -7,6 +7,7 @@ const { execSync } = require('child_process');
 const path = require('path');
 
 const testFiles = [
+  'test-detail.js',
   'test-csv.js',
   'test-search.js',
   'test-uuid.js',
@@ -36,6 +37,7 @@ for (const file of testFiles) {
     passedSuites++;
   } catch (e) {
     console.log(e.stdout || e.message);
+    if (e.stderr) console.error(e.stderr);
     failedSuites++;
   }
 }

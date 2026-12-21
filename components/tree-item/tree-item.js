@@ -1,53 +1,13 @@
 Component({
-  properties: {
-    node: {
-      type: Object,
-      value: null,
-    },
-    depth: {
-      type: Number,
-      value: 0,
-    },
-  },
-
+  properties: { node: Object, tab: String },
   methods: {
-    onToggle() {
-      const { node } = this.data;
-      if (!node.children || node.children.length === 0) {
-        this.triggerEvent('toggle', { id: node.id });
-      }
+    onTap(e) {
+      const { node, tab } = this.data;
+      const action = e.currentTarget.dataset.action || (tab === 'sort' ? 'edit' : 'toggle');
+      this.triggerEvent(action, { id: node.id, destinationOnly: !!e.currentTarget.dataset.destination });
     },
-
-    onCollapse() {
-      const { node } = this.data;
-      if (node.children && node.children.length > 0) {
-        this.triggerEvent('collapse', { id: node.id });
-      }
-    },
-
-    onDelete() {
-      const { node } = this.data;
-      wx.showModal({
-        title: '删除项目',
-        content: `删除"${node.title}"？`,
-        success: (res) => {
-          if (res.confirm) {
-            this.triggerEvent('delete', { id: node.id });
-          }
-        },
-      });
-    },
-
-    onChildToggle(e) {
-      this.triggerEvent('toggle', e.detail);
-    },
-
-    onChildCollapse(e) {
-      this.triggerEvent('collapse', e.detail);
-    },
-
-    onChildDelete(e) {
-      this.triggerEvent('delete', e.detail);
+    onEdit() {
+      this.triggerEvent('edit', { id: this.data.node.id });
     },
   },
 });
