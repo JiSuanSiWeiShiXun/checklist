@@ -117,9 +117,10 @@
       <view wx:for="{{section.rows}}" wx:if="{{list.visible[item.id]}}" wx:key="id" class="row" data-id="{{item.id}}" bindtap="onRow">
         <view class="mark {{item.pending ? '' : item.warning ? 'bad' : 'checked'}}">{{item.pending ? '' : item.warning ? '!' : '✓'}}</view>
         <view class="details">
-          <view class="name">{{item.title}}<text wx:if="{{item.quantity > 1}}"> × {{item.quantity}}</text></view>
+          <view class="name">{{item.title}}<text wx:if="{{list.merges[item.id].merged}}"> ×{{list.merges[item.id].quantity}}</text><text wx:elif="{{item.quantity > 1}}"> ×{{item.quantity}}</text></view>
           <view wx:if="{{item.spec || item.distinction}}" class="spec">{{item.spec}} {{item.distinction}}</view>
-          <view wx:if="{{list.editable[item.id] && scene.phase !== 'done'}}" class="link" catchtap="editDistinction" data-id="{{item.id}}">{{list.ambiguous[item.id] ? '同名，待补充区别' : '修改区别'}}</view>
+          <view wx:if="{{!list.merges[item.id].merged && list.editable[item.id] && scene.phase !== 'done'}}" class="link" catchtap="editDistinction" data-id="{{item.id}}">{{list.ambiguous[item.id] ? '同名，待补充区别' : '修改区别'}}</view>
+          <view wx:if="{{list.merges[item.id]}}" class="link" catchtap="toggleMerge" data-id="{{item.id}}">{{list.merges[item.id].merged ? '撤销合并' : '合并相同物品 · 预览'}}</view>
           <view wx:if="{{item.fragile || item.valuable}}" class="flags">{{item.fragile ? '易碎 ' : ''}}{{item.valuable ? '贵重' : ''}}</view>
           <view wx:if="{{scene.phase === 'sorting' && item.decision !== 'keep' && item.decision !== 'undecided'}}" class="link" catchtap="dispose" data-id="{{item.id}}" data-disposed="{{!!item.disposed_at}}">{{item.disposed_at ? '撤销处理' : '标为已处理'}}</view>
         </view>
@@ -127,7 +128,7 @@
       </view>
     </view>
     <button wx:if="{{phaseIndex < 3}}" class="primary" disabled="{{scene.completed < scene.total || blocked}}" bindtap="advance">
-      {{scene.completed < scene.total ? '还有 ' + (scene.total - scene.completed) + ' 件待确认' : '下一步 · ' + phaseNames[phaseIndex + 1]}}
+      {{scene.completed < scene.total ? '还有 ' + (scene.total - scene.completed) + ' 条待确认' : '下一步 · ' + phaseNames[phaseIndex + 1]}}
     </button>
     <view wx:else class="hint">核对结束。请通过 AI 查看报告，预览并确认后再写回物品库。</view>
   </block>

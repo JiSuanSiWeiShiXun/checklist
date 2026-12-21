@@ -225,6 +225,80 @@ async function distinctions() {
   assert.deepEqual(next.data.list.visible, { 3: true });
   next.onUnload();
 }
+async function mergeRows() {
+  seed(3);
+  Object.assign(cache().entries[1], { title: '杯子', room: '书房', quantity: 2 });
+  Object.assign(cache().entries[2], { title: '杯子', room: '客厅' });
+  Object.assign(cache().entries[3], { title: '杯子', spec: '蓝色' });
+  const page = open(createMoving());
+  const first = tap({ id: '1' });
+  page.toggleMerge(first);
+  assert.match(modal.content, /2 条 → 杯子 ×3/);
+  modal.success({ confirm: false });
+  assert.equal(page.data.list.merges[1].merged, false);
+  page.toggleMerge(first);
+  cache().entries[2].quantity++;
+  modal.success({ confirm: true });
+  assert.match(message, /重新预览/);
+  assert.equal(page.data.list.merges[1].merged, false);
+  page.toggleMerge(first);
+  modal.success({ confirm: true });
+  assert.deepEqual(page.data.list.visible, { 1: true, 3: true });
+  assert.equal(cache().queue.length, 0);
+  page.onUnload();
+  const reboot = open(createMoving());
+  assert.equal(reboot.data.list.merges[1].quantity, 4);
+  assert.equal(reboot.data.list.merges[1].merged, true);
+  reboot.chooseRoom(input(reboot.data.list.options.indexOf('客厅')));
+  assert.deepEqual(reboot.data.list.visible, { 2: true });
+  assert.deepEqual(reboot.data.list.merges, {});
+  reboot.clearFilters();
+  reboot.chooseBox(tap({ code: 'A01' }));
+  reboot.onRow(first);
+  const ops = cache().queue;
+  assert.equal(ops.length, 2);
+  assert(ops[0].context.batch && ops[1].context.batch === ops[0].context.batch);
+  for (const op of ops) {
+    assert.equal(op.guard.target, op.id);
+    assert.equal(op.guard.rows.length, 1);
+    assert.equal(op.guard.rows[0].id, op.id);
+    assert.deepEqual(op.patch, { pack_status: 'packed', existing_box: 'A01' });
+  }
+  assert.equal(reboot.data.scene.completed, 2);
+  assert.equal(reboot.data.scene.boxList[0].count, 4);
+  reboot.undoPack();
+  assert.equal(cache().queue.length, 4);
+  assert.equal(reboot.data.scene.completed, 0);
+  reboot.toggleMerge(first);
+  assert.equal(reboot.data.list.merges[1].merged, false);
+  assert.equal(reboot.data.scene.total, 3);
+  reboot.onUnload();
+  let pushes = 0;
+  const client = createMoving(async (_, path, data) => {
+    if (path === '/me') return { sub: 'alice' };
+    if (path !== '/sync/push') return { cursor: '5', changes: [] };
+    pushes++;
+    assert.equal(data.operations.length, 2);
+    return { results: data.operations.map(op => {
+      assert.equal(op.guard.rows[0].version, pushes);
+      assert.equal(op.base_version, pushes);
+      return { client_op_id: op.client_op_id, conflicts: [], row: { ...cache().entries[op.id],
+        pack_status: op.patch.pack_status, box_id: pushes === 1 ? '1' : null, version: pushes + 1 } };
+    }) };
+  });
+  await client.connect('test');
+  await client.sync();
+  assert.equal(pushes, 2);
+  assert.equal(client.snapshot().queued, 0);
+  assert.equal(client.snapshot().scene.completed, 0);
+  assert.equal(cache().entries[1].quantity + cache().entries[2].quantity, 4);
+  const resumed = open(client);
+  resumed.toggleMerge(first);
+  client.disconnect();
+  modal.success({ confirm: true });
+  assert.equal(cache().merges.s.length, 0);
+  resumed.onUnload();
+}
 async function account() {
   seed(1);
   storage.set('checklists', [{ id: 'old', title: '旧清单' }]);
@@ -264,6 +338,7 @@ async function account() {
   await filters();
   await phases();
   await distinctions();
+  await mergeRows();
   await account();
   console.log('PASS moving flow');
 })().catch(err => { console.error(err); process.exitCode = 1; });

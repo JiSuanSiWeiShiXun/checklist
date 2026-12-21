@@ -17,13 +17,15 @@ function toast(title) {
 
 // Capture what the user saw, not whatever version happens to be cached when
 // a modal callback runs. Keep account and the input field off the wire.
-function intent({ owner, scene, box, existingBox, blocked }, scope, target = '') {
+function intent({ owner, scene, box, existingBox, blocked, list }, scope, target = '', undoIds) {
   if (!scene || blocked) return null;
+  const merge = scope === 'row' && list && list.merges[target];
+  const selection = new Set(undoIds || (merge && merge.merged ? merge.ids : [target]));
   const rows = [];
   for (const group of scene.groups) {
     if (scope === 'box' && target !== group.code) continue;
     for (const row of group.rows) {
-      if (scope === 'row' && target !== row.id) continue;
+      if (scope === 'row' && !selection.has(row.id)) continue;
       const status = scene.phase === 'sorting' ? row.decision :
         scene.phase === 'packing' ? row.pack_status : row.unpack_status;
       rows.push({ id: row.id, version: row.version, status, disposed: !!row.disposed_at,
@@ -240,32 +242,38 @@ Page({
     const patch = { pack_status: before.status };
     if (before.status === 'packed') patch.existing_box = before.code;
     this.clearUndo();
+    const members = action.guard.rows.map(({ id }) => ({ id, version: packedRow(this.data.scene, id, action.box).projectedVersion }));
     this.setData({ undo: { owner: action.owner, scene: action.guard.scene, id: row.id, title: row.title,
-      code: action.box, version: row.projectedVersion, patch } });
+      code: action.box, members, patch } });
     this.undoTimer = setTimeout(() => this.clearUndo(), 4500);
   },
   canUndo(view) {
     const undo = this.data.undo;
     if (!undo || view.blocked || view.owner !== undo.owner || !view.scene || view.scene.id !== undo.scene) return false;
-    const row = packedRow(view.scene, undo.id, undo.code);
-    return row && (row.projectedVersion || row.version) === undo.version;
+    return undo.members.every(({ id, version }) => {
+      const row = packedRow(view.scene, id, undo.code);
+      return row && (row.projectedVersion || row.version) === version;
+    });
   },
   undoPack() {
     if (!this.canUndo(this.data) || !this.canUndo(app.moving.snapshot(this.selected))) {
       this.clearUndo();
       return toast('进度已变化，请重新核对');
     }
-    const { id, patch } = this.data.undo;
-    this.submit(intent(this.data, 'row', id), [{ id, patch }], null, true);
+    const { id, patch, members } = this.data.undo;
+    const ids = members.map(m => m.id);
+    this.submit(intent(this.data, 'row', id, ids), [{ id, patch }], null, ids);
   },
-  submit(action, updates, askAgain, undoing = false) {
+  submit(action, updates, askAgain, undoIds) {
     if (!action || !this.visible) return;
     const { scene, phase, scope, target } = action.guard;
     try {
       // Refresh from the durable projection as well: a sync can have published
       // changes before its page callback has had a chance to render them.
-      const current = intent(this.data, scope, target);
-      const latest = intent({ ...app.moving.snapshot(this.selected), box: this.data.box, existingBox: this.data.existingBox }, scope, target);
+      const current = intent(this.data, scope, target, undoIds);
+      const view = app.moving.snapshot(this.selected);
+      const list = view.scene && scope === 'row' && filterList(view.scene, this.data.list);
+      const latest = intent({ ...view, list, box: this.data.box, existingBox: this.data.existingBox }, scope, target, undoIds);
       const expected = JSON.stringify(action);
       if (expected !== JSON.stringify(current) || expected !== JSON.stringify(latest)) {
         this.render();
@@ -274,17 +282,46 @@ Page({
             latest.guard.phase === phase && current && current.owner === action.owner && current.guard.scene === scene) askAgain();
         return;
       }
+      if (updates && scope === 'row' && action.guard.rows.length > 1) {
+        updates = action.guard.rows.map(({ id }) => ({ id, patch: updates[0].patch }));
+      }
       if (updates || scope === 'box') app.moving.enqueue(updates, action);
       else app.moving.advance(scene, phase, action);
       this.render();
-      if (!undoing && updates && updates[0].patch.pack_status === 'packed') this.offerUndo(action);
+      if (!undoIds && updates && updates[0].patch.pack_status === 'packed') this.offerUndo(action);
       this.refresh();
     } catch (err) { toast(err.message); }
+  },
+  toggleMerge(e) {
+    const { id } = e.currentTarget.dataset;
+    const { owner, scene, list } = this.data;
+    const merge = list.merges[id];
+    if (!merge) return;
+    const apply = () => {
+      if (!this.visible) return;
+      const latest = app.moving.snapshot(this.selected);
+      const current = latest.scene && filterList(latest.scene, this.data.list).merges[id];
+      if (owner !== latest.owner || !current || latest.scene.id !== scene.id || scene.phase !== latest.scene.phase ||
+          merge.key !== current.key || merge.merged !== current.merged) {
+        this.render();
+        return toast('清单已变化，请重新预览');
+      }
+      try { app.moving.setMerge(owner, scene.id, merge.key, !merge.merged); this.render(); }
+      catch (err) { toast(err.message); }
+    };
+    if (merge.merged) return apply();
+    const group = scene.groups.find(g => g.rows.some(r => r.id === id));
+    const row = group.rows.find(r => r.id === id);
+    const title = [row.title, row.spec, row.distinction].filter(Boolean).join(' ');
+    const usage = merge.ids.length > 200 ? '超过 200 条，操作前需撤销合并。' : '点这一行将一起操作。';
+    wx.showModal({ title: '合并预览', confirmText: '合并显示',
+      content: `${group.title} · ${row.label}\n${merge.ids.length} 条 → ${title} ×${merge.quantity}\n确认是无需区分的相同物品？仅在本机合并显示，不删除原记录，可随时撤销。${usage}`,
+      success: ({ confirm }) => { if (confirm) apply(); } });
   },
   editDistinction(e) {
     const { id } = e.currentTarget.dataset;
     const action = intent(this.data, 'row', id);
-    if (!action || !action.guard.rows.length || action.guard.phase === 'done') return;
+    if (!action || action.guard.rows.length !== 1 || action.guard.phase === 'done') return;
     const find = scene => scene && scene.groups.reduce((found, g) => found || g.rows.find(r => r.id === id), null);
     const row = find(this.data.scene);
     wx.showModal({ title: '补充区别', editable: true, content: row.distinction || '', placeholderText: '如：65W 白色、手机用（仅本次搬家）',
@@ -343,7 +380,8 @@ Page({
   askBox(code) {
     const action = intent(this.data, 'box', code);
     if (!action) return;
-    const count = action.guard.rows.filter(r => r.status === 'pending').length;
+    const group = this.data.scene.groups.find(g => g.code === code);
+    const count = group && group.rows.reduce((n, r) => n + (r.pending ? r.quantity || 1 : 0), 0);
     if (!count) return;
     if (action.guard.rows.length > 2000) return toast('整箱超过 2000 件，请逐件核对');
     const scope = this.data.list.active ? '核对整箱，包括筛选隐藏的物品。' : '';

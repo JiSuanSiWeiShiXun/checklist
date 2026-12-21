@@ -56,3 +56,31 @@ func TestSceneDistinction(t *testing.T) {
 	equal(t, object(packed["snapshot"])["distinction"], "备用")
 	equal(t, packed["pack_status"], "pending")
 }
+
+// The app submits merged row actions as one guarded batch, not separate writes.
+func TestMergedRowAtomicity(t *testing.T) {
+	c := newClient(t)
+	scene := c.post("scenes", obj{"type": "move", "title": "搬家"})
+	path := "scenes/" + str(scene, "id") + "/items"
+	ops := []obj{}
+	for range 2 {
+		item := c.post("items", obj{"name": "杯子"})
+		row := c.post(path, obj{"item_id": item["id"]})
+		id := row["id"]
+		guard := obj{"scene": scene["id"], "phase": "sorting", "scope": "row", "target": id, "version": scene["version"], "rows": []obj{{"id": id, "version": row["version"], "status": "undecided", "disposed": false, "code": "", "box_id": ""}}}
+		ops = append(ops, obj{"client_op_id": id, "entity": "scene_items", "id": id, "guard": guard, "base_version": 1, "patch": obj{"decision": "keep"}})
+	}
+	body := obj{"operations": ops}
+	stale := ops[1]["guard"].(obj)
+	stale["phase"] = "packing"
+	c.request("POST", "sync/push", body, 409, "")
+	for _, row := range array(c.get(path)["items"]) {
+		equal(t, object(row)["decision"], "undecided")
+	}
+	stale["phase"] = "sorting"
+	res := c.post("sync/push", body)
+	equal(t, c.post("sync/push", body), res)
+	for _, row := range array(c.get(path)["items"]) {
+		equal(t, object(row)["decision"], "keep")
+	}
+}

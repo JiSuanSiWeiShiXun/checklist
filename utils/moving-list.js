@@ -1,3 +1,26 @@
+// Only combine identical rows with the same available actions and box. Room
+// filters are independent: never include a hidden member in a row action.
+function collectMerges(group, visible, confirmed, merges) {
+  const matching = new Map();
+  for (const row of group.rows) {
+    const key = JSON.stringify([row.title, row.spec, row.distinction, !!row.fragile, !!row.valuable, row.label]);
+    if (!matching.has(key)) matching.set(key, []);
+    matching.get(key).push(row);
+  }
+  for (const rows of matching.values()) {
+    if (rows.length < 2 || !rows.every(r => visible[r.id])) continue;
+    const first = rows[0];
+    const ids = rows.map(r => r.id);
+    // A changed specification, quantity or roster needs a new confirmation.
+    const key = JSON.stringify([first.title, first.spec, first.distinction, !!first.fragile, !!first.valuable,
+      rows.map(r => [r.id, r.quantity || 1]).sort()]);
+    const merged = confirmed.has(key);
+    const quantity = rows.reduce((n, r) => n + (r.quantity || 1), 0);
+    merges[first.id] = { ids, key, merged, quantity };
+    if (merged) for (const id of ids.slice(1)) delete visible[id];
+  }
+}
+
 // Keep the displayed subset separate from the complete roster used by guards.
 function filterList(scene, filters = {}) {
   const query = filters.query || '';
@@ -15,6 +38,7 @@ function filterList(scene, filters = {}) {
   const room = rooms.has(filters.room) ? filters.room : null;
   const active = !!needle || pendingOnly || room !== null;
   const visible = {}, counts = [], ambiguous = {}, editable = {};
+  const confirmed = new Set(scene.merges || []), merges = {};
   let count = 0;
   for (const group of scene.groups) {
     const before = count;
@@ -29,8 +53,9 @@ function filterList(scene, filters = {}) {
       count++;
     }
     counts.push(count - before);
+    collectMerges(group, visible, confirmed, merges);
   }
-  return { query, pendingOnly, room, active, count, visible, counts, options, ambiguous, editable,
+  return { query, pendingOnly, room, active, count, visible, counts, options, ambiguous, editable, merges,
     roomIndex: options.indexOf(room), roomLabels: options.map(r => r === null ? '全部房间' : r || '未设房间') };
 }
 

@@ -118,7 +118,14 @@ function project(state) {
 function dependents(queue) {
   const head = queue[0];
   const entries = new Set([head.id]);
-  const batches = new Set();
+  // If a later atomic batch depends on this entry, retain/drop the whole
+  // batch even when the affected member isn't first in its request.
+  const members = new Map();
+  for (const op of queue) {
+    if (!op.context.batch) continue;
+    if (!members.has(op.context.batch)) members.set(op.context.batch, []);
+    members.get(op.context.batch).push(op.id);
+  }
   let crossed = false;
   return queue.filter(op => {
     if (op.context.scene !== head.context.scene) return false;
@@ -127,11 +134,11 @@ function dependents(queue) {
       for (const row of pendingRows(op)) entries.add(row.id);
       return true;
     }
-    // Older caches stored one operation per pending member.
-    if (op.context.batch && (entries.has(op.id) || (op.guard && op.guard.rows.some(r => entries.has(r.id))))) {
-      batches.add(op.context.batch);
+    const batch = members.get(op.context.batch);
+    if (batch && (batch.some(id => entries.has(id)) || (op.guard && op.guard.rows.some(r => entries.has(r.id))))) {
+      for (const id of batch) entries.add(id);
+      members.delete(op.context.batch);
     }
-    if (batches.has(op.context.batch)) entries.add(op.id);
     return crossed || entries.has(op.id);
   });
 }
@@ -199,7 +206,7 @@ function group(state, id) {
     }
   }
   const boxList = Array.from(boxes.values()).sort((a, b) => a.code.localeCompare(b.code));
-  return { ...scene, boxList, phaseName: phaseNames[phases.indexOf(phase)], total, completed, groups: list };
+  return { ...scene, merges: (state.merges || {})[id] || [], boxList, phaseName: phaseNames[phases.indexOf(phase)], total, completed, groups: list };
 }
 
 function createMoving(send = request) {
@@ -258,6 +265,16 @@ function createMoving(send = request) {
     owner = '';
     token = '';
   }
+  function setMerge(account, scene, key, merged) {
+    if (!owner || account !== owner) throw new Error('请重新核对账号');
+    const state = load(owner);
+    if (!state.merges) state.merges = {};
+    const keys = new Set(state.merges[scene] || []);
+    if (merged) keys.add(key);
+    else keys.delete(key);
+    state.merges[scene] = Array.from(keys);
+    save(owner, state);
+  }
   function enqueue(updates, action) {
     if (action && action.owner !== owner) throw new Error('账号已变化，请重新核对');
     const guard = action && action.guard;
@@ -273,6 +290,8 @@ function createMoving(send = request) {
       save(owner, state);
       return;
     }
+    const batch = guard && guard.scope === 'row' && guard.rows.length > 1 ? generateUUID() : null;
+    if (batch && (guard.rows.length > 200 || guard.rows.length !== updates.length)) throw new Error('超过批量上限，请撤销合并后逐条操作');
     const versions = guard && new Map(guard.rows.map(row => [row.id, row.version]));
     const entries = {};
     updates.forEach(({ id }) => { entries[id] = { ...state.entries[id] }; });
@@ -288,7 +307,11 @@ function createMoving(send = request) {
       context.sceneTitle = state.scenes[row.scene_id].title || row.scene_id;
       const op = { context, entity: 'scene_items', id, patch, base_version: row.version,
         updated_at: new Date().toISOString(), client_op_id: generateUUID() };
-      if (guard && index === 0) op.guard = guard;
+      if (batch) {
+        if (guard.rows[index].id !== id) throw new Error('物品已变更，请刷新');
+        context.batch = batch;
+        op.guard = { ...guard, target: id, rows: [guard.rows[index]] };
+      } else if (guard && index === 0) op.guard = guard;
       applyPatch(projected.entries[id], op);
       state.queue.push(op);
     });
@@ -532,7 +555,7 @@ function createMoving(send = request) {
     if (migration === batch) migration = null;
     return result.scenes.length;
   }
-  return { connect, disconnect, snapshot, enqueue, advance, sync, previewMigration, migrate, resetTrial, clearTrial, withdrawRejected, resetBlocked, approveAdvance };
+  return { connect, disconnect, snapshot, setMerge, enqueue, advance, sync, previewMigration, migrate, resetTrial, clearTrial, withdrawRejected, resetBlocked, approveAdvance };
 }
 
 module.exports = { createMoving, phases, phaseNames, labels };
