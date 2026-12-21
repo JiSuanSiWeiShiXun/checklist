@@ -328,7 +328,7 @@ function createMoving(send = request) {
     // Projected phase can be several confirmations ahead of the server.
     const advances = state.blocked ? [] : state.queue.filter(op => op.to_phase);
     const first = advances[0];
-    const local = pending && pending.account === owner ? first : (advances.reverse().find(op => scene && op.scene === scene.id) || first);
+    const local = advances.reverse().find(op => scene && op.scene === scene.id) || first;
     const awaitingPhase = local ? { title: local.context.sceneTitle, next: phaseNames[phases.indexOf(local.to_phase)] } : null;
     const pendingAdvance = pending && pending.account === owner ? pending.view : null;
     if (awaitingPhase && pendingAdvance) {
