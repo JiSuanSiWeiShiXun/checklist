@@ -89,11 +89,11 @@
 /* Both scrollers share the remaining height, never behind the footer. */
 .footer, .panel { flex-shrink: 0; border-top: 2px solid var(--ink); background: var(--mark); padding: 8px 16px calc(8px + env(safe-area-inset-bottom)); }
 .footer { min-height: calc(74px + env(safe-area-inset-bottom)); gap: 8px; flex-wrap: wrap; }
-.destination { flex: 1 1 144px; min-width: 0; gap: 12px; }
+.destination { flex: 1 1 144px; min-width: 0; gap: 2px; flex-direction: column; align-items: stretch; justify-content: center; }
 .destination.wide { flex-basis: 220px; }
-.big { font-size: 36px; line-height: 1.05; font-weight: 700; }
+.big { width: 100%; min-width: 0; font-size: 30px; line-height: 1.05; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .big.compact { font-size: 16px; max-width: 50%; }
-.caption { flex: 1; min-width: 0; font-weight: 700; }
+.caption { display: flex; flex: 1; min-width: 0; gap: 0 8px; flex-wrap: wrap; align-items: center; font-weight: 700; }
 .small { font-weight: 700; color: var(--ink); }
 .caption, .big { max-height: 15vh; overflow: auto; }
 .footer .primary, .footer .check-all { flex-grow: 1; }
@@ -111,3 +111,5 @@
 .buttons { margin-top: 12px; gap: 12px; }
 .buttons .primary { flex: 2; }
 .buttons .secondary { flex: 1; }
+
+.local-items { min-height: 180px; padding: 8px; }

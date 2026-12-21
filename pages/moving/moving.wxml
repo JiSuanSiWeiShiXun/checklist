@@ -2,19 +2,19 @@
   <view class="stat" bindtap="toggleDetails">
     <view wx:if="{{scene && !settings}}" class="stage">{{scene.phaseName}}</view>
     <view class="state {{offline || unreachable || queued || blocked ? 'attention' : ''}}">
-      {{!owner ? '本机模式' : offline || unreachable ? '离线' : !connected ? '未连接' : syncing ? '同步中' : queued || blocked || error ? '已连接' : '已同步'}}{{queued ? ' · ' + queued + ' 项待同步' : ''}}{{blocked ? ' · 同步暂停' : ''}} ▾
+      {{localMode ? '本机模式 · 数据保存在这台手机' : !owner ? '本机模式' : offline || unreachable ? '离线' : !connected ? '未连接' : syncing ? '同步中' : queued || blocked || error ? '已连接' : '已同步'}}{{!localMode && queued ? ' · ' + queued + ' 项待同步' : ''}}{{!localMode && blocked ? ' · 同步暂停' : ''}} ▾
     </view>
     <view wx:if="{{scene && !settings}}" class="progress">{{scene.phase === 'done' ? '拆箱已核对 ' + scene.report.checked + '/' + scene.report.packed : (scene.phase === 'unpacking' ? '已核对 ' : '已处理 ') + scene.completed + '/' + scene.total}}</view>
   </view>
-  <view wx:if="{{awaitingPhase}}" class="awaiting" bindtap="continueAdvance">
+  <view wx:if="{{awaitingPhase && !localMode}}" class="awaiting" bindtap="continueAdvance">
     <view><text class="scene-title">「{{awaitingPhase.title}}」</text>已在本机进入{{awaitingPhase.next}} · {{pendingAdvance ? '待确认' : '等待联网确认'}}</view>
     <view>{{syncing ? '正在和服务器核对' : pendingAdvance ? awaitingPhase.review : connected ? '继续确认' : '重新连接并确认'}}</view>
   </view>
   <scroll-view scroll-y class="info {{!scene || settings || obsolete ? 'expand' : ''}}" wx:if="{{detailsOpen || !owner || settings || obsolete || !scene || blocked || rejected || error}}">
     <view class="bar" wx:if="{{owner}}">
       <picker wx:if="{{scene && !settings}}" mode="selector" range="{{scenes}}" range-key="title" bindchange="chooseScene"><view class="link">{{scene.title}} ▾</view></picker>
-      <view wx:if="{{connected}}" class="link" bindtap="refresh">同步</view>
-      <view class="link" bindtap="toggleSettings">{{settings ? '返回清单' : connected ? '账号' : '重新连接'}}</view>
+      <view wx:if="{{connected && !localMode}}" class="link" bindtap="refresh">同步</view>
+      <view class="link" bindtap="toggleSettings">{{settings ? '返回清单' : localMode ? '本机设置' : connected ? '账号' : '重新连接'}}</view>
     </view>
     <view wx:if="{{error}}" class="hint warning">{{error}}</view>
     <view wx:if="{{obsolete}}" class="notice">
@@ -44,21 +44,30 @@
       </block>
     </view>
 
-    <view wx:if="{{!owner || settings}}" class="card setup">
-      <view class="heading">{{owner ? '账号 ' + shortID : '连接搬家清单'}}</view>
-      <block wx:if="{{!connected}}">
+    <view wx:if="{{!owner || settings || (localMode && !scene)}}" class="card setup">
+      <view class="heading">{{localMode ? '本机搬家' : owner ? '账号 ' + shortID : '连接搬家清单'}}</view>
+      <block wx:if="{{localMode}}">
+        <view class="hint">数据保存在这台手机，不需要登录或联网。格式：每行「名称 | 数量 | 单位 | 型号/颜色/用途 | 房间」，后四列可省略。</view>
+        <input class="input" maxlength="80" value="{{draftTitle}}" placeholder-class="placeholder" placeholder="搬家名称，例如：搬到新家" bindinput="inputLocalTitle" />
+        <textarea class="input local-items" maxlength="20000" value="{{draftItems}}" placeholder-class="placeholder" placeholder="物品列表，每行一件：&#10;充电器 | 2 | 个 | 65W 白色 | 书房&#10;书 | 1 | 本 | 精装 | 客厅" bindinput="inputLocalItems" />
+        <button class="primary" bindtap="createLocalScene" disabled="{{syncing || creating}}">新建本机搬家清单</button>
+        <button class="secondary" bindtap="restoreBackup" disabled="{{syncing}}">从剪贴板恢复备份</button>
+        <button class="secondary" bindtap="enterServerMode" disabled="{{syncing}}">连接服务器账号</button>
+      </block>
+      <block wx:elif="{{!connected}}">
         <view class="hint">向服务管理员索取本账号的小程序令牌（REST，确认权限），粘贴完整的 qd. 开头的令牌。首次同步后可离线勾选。</view>
         <view class="hint">令牌只保留在内存中。重启后点「重新连接」，再次粘贴同一账号的有效令牌即可同步。</view>
         <input class="input" placeholder-class="placeholder" password maxlength="256" placeholder="粘贴个人访问令牌" bindinput="inputToken" bindconfirm="connect" />
         <button class="primary" bindtap="connect" disabled="{{connecting || syncing}}">{{connecting ? '连接中' : '连接并同步'}}</button>
+        <button class="secondary" bindtap="enterLocalMode" disabled="{{syncing}}">使用本机模式</button>
       </block>
       <block wx:else>
         <view class="hint">本机清单和搬家数据分开保存。断开连接不会删除本机待同步的操作。</view>
         <button wx:if="{{hasLegacy && !obsolete}}" class="primary" bindtap="migrate" disabled="{{syncing}}">{{migrated ? '预览新的迁移批次' : '迁移本机通用清单'}}</button>
       </block>
-      <view wx:if="{{owner && !obsolete}}" class="hint">清理缓存后，重新联网并同步前无法离线查看搬家清单。</view>
-      <button wx:if="{{owner && !obsolete}}" class="secondary" disabled="{{syncing || connecting || queued || rejected}}" bindtap="clearTrial">清理当前账号的搬家缓存</button>
-      <button wx:if="{{owner}}" class="secondary" disabled="{{syncing || connecting}}" bindtap="disconnect">断开并隐藏缓存</button>
+      <view wx:if="{{owner && !localMode && !obsolete}}" class="hint">清理缓存后，重新联网并同步前无法离线查看搬家清单。</view>
+      <button wx:if="{{owner && !localMode && !obsolete}}" class="secondary" disabled="{{syncing || connecting || queued || rejected}}" bindtap="clearTrial">清理当前账号的搬家缓存</button>
+      <button wx:if="{{owner && !localMode}}" class="secondary" disabled="{{syncing || connecting}}" bindtap="disconnect">断开并隐藏缓存</button>
     </view>
     <view wx:elif="{{obsolete}}"></view>
     <view wx:elif="{{!scene}}" class="card setup">
@@ -144,7 +153,7 @@
     </view>
     <view wx:elif="{{scene.phase !== 'done' && !blocked}}" class="footer">
       <view wx:if="{{scene.phase === 'packing' || scene.phase === 'unpacking'}}" class="destination {{box.length > 4 || (layout.current && layout.current.room.length > 8) ? 'wide' : ''}}">
-        <view class="big {{box.length > 4 ? 'compact' : ''}}" wx:if="{{box}}">{{box}}</view>
+        <view class="big {{box.length > 12 ? 'compact' : ''}}" wx:if="{{box}}" bindtap="showBoxName">{{box}}</view>
         <view class="caption">
           <view wx:if="{{layout.current && layout.current.countLabel}}">· {{layout.current.countLabel}}</view>
           <view wx:if="{{layout.current && layout.current.room}}">{{layout.current.room}}</view>

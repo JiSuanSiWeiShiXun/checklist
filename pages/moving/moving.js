@@ -47,9 +47,10 @@ Page({
   data: {
     settings: false, syncing: false, error: '', scene: null, scenes: [],
     phases, phaseNames, box: '', existingBox: false, hasLegacy: false, connecting: false,
+    localMode: false, creating: false, draftTitle: '', draftItems: '',
   },
   onLoad(options) {
-    this.setData({ settings: !!options.settings, hasLegacy: !!(store.get('checklists') || []).length });
+    this.setData({ settings: !!options.settings, localMode: !!app.moving.localMode, hasLegacy: !!(store.get('checklists') || []).length });
   },
   onShow() {
     this.visible = true;
@@ -110,7 +111,7 @@ Page({
     const center = autoSelect && this.data.box !== autoSelect.code;
     this.setData({ ...view, list, layout, ...(reset || view.blocked ? { box: '', existingBox: false, needBox: false, railTop: 0 } : {}),
       ...(autoSelect ? { box: autoSelect.code } : {}), shortID: view.owner.slice(0, 8),
-      phaseIndex: scene ? phases.indexOf(scene.phase) : 0 }, () => {
+      phaseIndex: scene ? phases.indexOf(scene.phase) : 0, localMode: !!view.localMode }, () => {
       if (center) this.centerBox(autoSelect.code);
     });
   },
@@ -145,6 +146,72 @@ Page({
     this.render();
   },
   inputToken(e) { this.pat = e.detail.value; },
+  enterServerMode() {
+    if (this.data.syncing || this.data.connecting) return;
+    try {
+      app.moving.switchMode('server');
+      this.selected = null;
+      this.setData({ localMode: false, settings: true, box: '', existingBox: false, error: '' });
+      this.render();
+    } catch (err) { toast(err.message); }
+  },
+  enterLocalMode() {
+    if (this.data.syncing || this.data.connecting) return;
+    try {
+      app.moving.switchMode('local');
+      this.selected = null;
+      this.setData({ localMode: true, settings: false, box: '', existingBox: false, error: '' });
+      this.render();
+    } catch (err) { toast(err.message); }
+  },
+  inputLocalTitle(e) { this.setData({ draftTitle: e.detail.value }); },
+  inputLocalItems(e) { this.setData({ draftItems: e.detail.value }); },
+  createLocalScene() {
+    const title = (this.data.draftTitle || '').trim();
+    const text = (this.data.draftItems || '').trim();
+    if (!title || !text) return toast('请输入搬家名称和物品');
+    const items = [];
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line) continue;
+      const parts = line.includes('|') ? line.split('|') : line.split('\t');
+      const name = (parts[0] || '').trim();
+      if (!name) continue;
+      const quantity = parts[1] ? Number(parts[1].trim()) : 1;
+      if (!Number.isInteger(quantity) || quantity < 1) return toast('数量必须是正整数：' + name);
+      items.push({ name, quantity, unit: (parts[2] || '件').trim(), spec: (parts[3] || '').trim(), room: (parts[4] || '').trim() });
+    }
+    if (!items.length) return toast('至少录入一件物品');
+    try {
+      this.selected = app.moving.createLocalScene(title, items);
+      this.setData({ creating: false, settings: false, draftTitle: '', draftItems: '', box: '', existingBox: false });
+      this.render();
+      toast('已保存到这台手机');
+    } catch (err) { toast(err.message); }
+  },
+  exportBackup() {
+    try {
+      const backup = app.moving.localBackup();
+      const text = JSON.stringify(backup);
+      wx.setClipboardData({ data: text, success: () => toast('备份已复制，可粘贴保存'), fail: () => toast('备份复制失败，请重试') });
+    } catch (err) { toast(err.message); }
+  },
+  restoreBackup() {
+    wx.getClipboardData({ success: ({ data }) => {
+      let backup;
+      try { backup = JSON.parse(data || ''); } catch (err) { return toast('剪贴板不是有效备份'); }
+      if (!backup || backup.format !== 'qingdan-local-moving-v1' || !backup.moving) return toast('剪贴板不是本机搬家备份');
+      const scenes = Object.keys(backup.moving.scenes || {}).length;
+      const entries = Object.keys(backup.moving.entries || {}).length;
+      const boxes = Object.keys(backup.moving.boxes || {}).length;
+      const queued = Array.isArray(backup.moving.queue) ? backup.moving.queue.length : 0;
+      wx.showModal({ title: '恢复本机搬家备份', content: `将覆盖本机搬家数据：${scenes} 份清单、${entries} 件物品、${boxes} 个箱子和 ${queued} 项待同步操作。普通清单不会改变。`, confirmText: '覆盖恢复', success: ({ confirm }) => {
+        if (!confirm || !this.visible) return;
+        try { const result = app.moving.localRestore(backup); this.selected = null; this.render(); toast(`已恢复 ${result.scenes} 份清单`); }
+        catch (err) { toast(err.message); }
+      } });
+    }, fail: () => toast('读取备份失败，请先复制备份文本') });
+  },
   async connect() {
     if (this.data.connecting || this.data.syncing) return;
     if (!tokenFormat(this.pat || '')) return toast('令牌格式不对，请完整粘贴');
@@ -162,9 +229,13 @@ Page({
   },
   disconnect() {
     if (this.data.syncing) return;
-    app.moving.disconnect();
-    this.setData({ box: '', existingBox: false, error: '' });
-    this.render();
+    try {
+      if (!this.data.localMode) app.moving.disconnect();
+      app.moving.switchMode('local');
+      this.selected = null;
+      this.setData({ localMode: true, settings: false, box: '', existingBox: false, error: '' });
+      this.render();
+    } catch (err) { toast(err.message); }
   },
   migrate() {
     let view;
@@ -310,6 +381,9 @@ Page({
       } });
   },
   chooseBox(e) { this.selectCode(e.currentTarget.dataset.code, true); },
+  showBoxName() {
+    if (this.data.box) wx.showModal({ title: '当前箱号', content: this.data.box, showCancel: false, confirmText: '知道了' });
+  },
   selectCode(box, existingBox) {
     const { scene, list } = this.data;
     const layout = boxLayout(scene, list, box);
@@ -536,10 +610,11 @@ Page({
     if (!scene || scene.phase === 'done' || scene.completed < scene.total) return;
     const action = intent(this.data, 'scene');
     const next = phaseNames[this.data.phaseIndex + 1];
+    const local = !!this.data.localMode;
     const offline = !this.data.connected || this.data.offline || this.data.unreachable;
     this.openPanel({ title: '开始' + next + '？', stats: this.data.layout.stats,
-      confirmText: offline ? '先在本机进入' : '进入' + next,
-      content: '进入后不能再改上一阶段记录。' + (offline ? '先在本机记录，联网后再核对。' : '本机先进入，再核对服务器预览。'),
+      confirmText: local ? '进入' + next : offline ? '先在本机进入' : '进入' + next,
+      content: '进入后不能再改上一阶段记录。' + (local ? '本机模式会继续保存在这台手机。' : offline ? '先在本机记录，联网后再核对。' : '本机先进入，再核对服务器预览。'),
       success: ({ confirm }) => { if (confirm) this.submit(action, null, () => this.advance()); },
     });
   },
