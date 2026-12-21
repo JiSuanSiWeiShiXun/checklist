@@ -697,3 +697,13 @@ page {
   background: var(--paper-deep) !important;
   color: var(--ink-3) !important;
 }
+
+.move-link {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  min-height: var(--tap-min);
+  font-size: 28rpx;
+  color: var(--accent);
+}
+.move-link image { width: 34rpx; height: 34rpx; }

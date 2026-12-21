@@ -1,0 +1,248 @@
+const { phases, phaseNames, labels } = require('../../utils/moving');
+const store = require('../../utils/store');
+const app = getApp();
+const decisions = ['keep', 'sell', 'discard', 'donate', 'give_away', 'undecided'];
+const outcomes = ['ok', 'damaged', 'missing', 'found_later', 'pending'];
+
+function toast(title) {
+  wx.showToast({ title, icon: 'none' });
+}
+
+// Capture what the user saw, not whatever version happens to be cached when
+// a modal callback runs. Keep account and the input field off the wire.
+function intent({ owner, scene, box, existingBox, blocked }, scope, target = '') {
+  if (!scene || blocked) return null;
+  const rows = [];
+  for (const group of scene.groups) {
+    if (scope === 'box' && target !== group.code) continue;
+    for (const row of group.rows) {
+      if (scope === 'row' && target !== row.id) continue;
+      const status = scene.phase === 'sorting' ? row.decision :
+        scene.phase === 'packing' ? row.pack_status : row.unpack_status;
+      rows.push({ id: row.id, version: row.version, status, disposed: !!row.disposed_at,
+        code: group.code, box_id: row.box_id || '' });
+    }
+  }
+  const guard = { scene: scene.id, version: scene.version, phase: scene.phase, scope, target, rows };
+  return { owner, box: (box || '').trim(), existingBox: !!existingBox, guard };
+}
+
+Page({
+  data: {
+    settings: false, syncing: false, error: '', scene: null, scenes: [],
+    phases, phaseNames, box: '', existingBox: false, hasLegacy: false, connecting: false,
+  },
+  onLoad(options) {
+    this.setData({ settings: !!options.settings, hasLegacy: !!(store.get('checklists') || []).length });
+  },
+  onShow() {
+    this.visible = true;
+    app.movingRefresh = () => this.refresh();
+    this.render();
+    this.refresh();
+  },
+  onHide() { this.leave(); },
+  onUnload() { this.unloaded = true; this.leave(); },
+  leave() {
+    this.visible = false;
+    this.pat = '';
+    app.movingRefresh = null;
+  },
+  onPullDownRefresh() {
+    this.refresh().finally(() => wx.stopPullDownRefresh());
+  },
+  render() {
+    if (!this.visible) return;
+    const view = app.moving.snapshot(this.selected);
+    const scene = view.scene;
+    const changed = this.data.owner !== view.owner || (this.data.scene && this.data.scene.id) !== (scene && scene.id);
+    this.selected = scene && scene.id;
+    this.setData({ ...view, ...(changed || view.blocked ? { box: '', existingBox: false } : {}), shortID: view.owner.slice(0, 8),
+      phaseIndex: scene ? phases.indexOf(scene.phase) : 0,
+      progress: scene && scene.total ? Math.round(100 * scene.completed / scene.total) : 0 });
+  },
+  async refresh() {
+    if (this.data.syncing || this.unloaded) return;
+    this.setData({ syncing: true, error: '' });
+    try { await app.moving.sync(); }
+    catch (err) { if (this.visible) this.setData({ error: err.message }); }
+    finally {
+      if (!this.unloaded) this.setData({ syncing: false });
+      this.render();
+    }
+  },
+  toggleSettings() {
+    this.pat = '';
+    this.setData({ settings: !this.data.settings });
+  },
+  inputToken(e) { this.pat = e.detail.value; },
+  async connect() {
+    if (this.data.connecting || this.data.syncing) return;
+    this.setData({ connecting: true });
+    try {
+      await app.moving.connect(this.pat || '');
+      if (this.unloaded) return;
+      this.pat = '';
+      this.selected = null;
+      this.setData({ settings: false, box: '', existingBox: false });
+      this.render();
+      await this.refresh();
+      if (this.visible && !this.data.obsolete && !this.data.migrated && this.data.hasLegacy && !store.get('moving_prompt:' + this.data.owner)) {
+        store.set('moving_prompt:' + this.data.owner, true);
+        this.migrate();
+      }
+    } catch (err) { toast(err.message); }
+    finally { if (!this.unloaded) this.setData({ connecting: false }); }
+  },
+  disconnect() {
+    if (this.data.syncing) return;
+    app.moving.disconnect();
+    this.setData({ box: '', existingBox: false, error: '' });
+    this.render();
+  },
+  migrate() {
+    let view;
+    try { view = app.moving.previewMigration(); } catch (err) { return toast(err.message); }
+    const upload = async (approved) => {
+      if (!this.visible || this.data.owner !== view.account) return;
+      try {
+        const count = await app.moving.migrate(view, approved);
+        this.render();
+        toast('已迁移 ' + count + ' 份清单');
+      } catch (err) {
+        if (!err.changed || !this.visible || this.data.owner !== view.account) return toast(err.message);
+        const reasons = [];
+        if (err.deleted && err.deleted.length) reasons.push('服务器已删除：' + err.deleted.join('、'));
+        if (err.changed.length) reasons.push('已有其他版本：' + err.changed.join('、'));
+        if (!reasons.length) return toast('状态已变化，请重新预览');
+        wx.showModal({ title: '另存清单',
+          content: '账号 ' + view.account + '\n' + reasons.join('\n') + '\n另存为新副本？不会恢复或覆盖原版。',
+          confirmText: '另存副本',
+          success: ({ confirm }) => { if (confirm) upload(true); } });
+      }
+    };
+    wx.showModal({ title: '迁移本机清单',
+      content: '目标账号：' + view.account + '\n批次：' + view.batch + '\n本机快照（' + view.titles.length + ' 份）：' + view.titles.join('、') + '。原清单保留，后续编辑不会自动上传。',
+      confirmText: '备份上传', cancelText: '稍后', success: ({ confirm }) => { if (confirm) upload(false); } });
+  },
+  confirmAdvance() {
+    const preview = this.data.pendingAdvance;
+    if (!preview) return;
+    const report = preview.report;
+    const summary = report ? ' 丢失 ' + report.missing.length + '，损坏 ' + report.damaged.length + '，未处理 ' + report.undisposed.length + '。' : '';
+    wx.showModal({ title: '确认服务器预览', content: '「' + preview.title + '」将进入「' + preview.next + '」。' + summary + '确认同步？',
+      success: ({ confirm }) => {
+        if (!confirm || !this.visible) return;
+        try { app.moving.approveAdvance(preview.id); this.refresh(); } catch (err) { toast(err.message); }
+      } });
+  },
+  resetTrial() {
+    const { owner } = this.data;
+    wx.showModal({ title: '重置旧版搬家缓存',
+      content: '仅移除账号 ' + owner + ' 的旧版搬家数据和未同步操作。保留通用清单、分类和迁移备份。确认重置？',
+      confirmText: '重置', success: ({ confirm }) => {
+        if (!confirm || !this.visible || this.data.owner !== owner) return;
+        try { app.moving.resetTrial(owner); this.render(); this.refresh(); } catch (err) { toast(err.message); }
+      } });
+  },
+  resolveConflict() {
+    const { blockedID, discardList, owner } = this.data;
+    wx.showModal({ title: '以服务器为准',
+      content: '放弃上方列出的 ' + discardList.length + ' 条操作，重新获取进度？其余操作会保留。请在最新进度上重新勾选。',
+      confirmText: '放弃并刷新', cancelText: '稍后', success: async ({ confirm }) => {
+        if (!confirm || !this.visible || this.data.owner !== owner || this.data.syncing) return;
+        this.setData({ syncing: true });
+        try { await app.moving.resetBlocked('server', blockedID); }
+        catch (err) { toast(err.message); return; }
+        finally { if (!this.unloaded) this.setData({ syncing: false }); }
+        if (this.visible) { this.render(); this.refresh(); }
+      } });
+  },
+  chooseScene(e) {
+    this.selected = this.data.scenes[Number(e.detail.value)].id;
+    this.setData({ box: '', existingBox: false });
+    this.render();
+  },
+  inputBox(e) { this.setData({ box: e.detail.value, existingBox: false }); },
+  chooseBox(e) { this.setData({ box: e.currentTarget.dataset.code, existingBox: true }); },
+  submit(action, updates, askAgain) {
+    if (!action || !this.visible) return;
+    const { scene, phase, scope, target } = action.guard;
+    try {
+      // Refresh from the durable projection as well: a sync can have published
+      // changes before its page callback has had a chance to render them.
+      const current = intent(this.data, scope, target);
+      const latest = intent({ ...app.moving.snapshot(this.selected), box: this.data.box, existingBox: this.data.existingBox }, scope, target);
+      const expected = JSON.stringify(action);
+      if (expected !== JSON.stringify(current) || expected !== JSON.stringify(latest)) {
+        this.render();
+        toast('进度已变化，请重新核对');
+        if (askAgain && latest && latest.owner === action.owner && latest.guard.scene === scene &&
+            latest.guard.phase === phase && current && current.owner === action.owner && current.guard.scene === scene) askAgain();
+        return;
+      }
+      if (updates) app.moving.enqueue(updates, action);
+      else app.moving.advance(scene, phase, action);
+      this.render(); this.refresh();
+    } catch (err) { toast(err.message); }
+  },
+  onRow(e, ask = false) {
+    const { id } = e.currentTarget.dataset;
+    const scene = this.data.scene;
+    if (!scene || scene.phase === 'done') return;
+    const phase = scene.phase;
+    const action = intent(this.data, 'row', id);
+    if (!action || !action.guard.rows.length) return;
+    const row = action.guard.rows[0];
+    const update = patch => this.submit(action, [{ id, patch }], () => this.onRow(e, true));
+    if (phase === 'packing') {
+      const box = action.box;
+      const pack = () => update({ pack_status: 'packed', [action.existingBox ? 'existing_box' : 'box']: box });
+      if (!ask && row.status === 'pending' && box) return pack();
+      const options = ['随身带', '恢复待打包'];
+      if (box) options.unshift('装入 ' + box);
+      wx.showActionSheet({ itemList: options, success: ({ tapIndex }) => {
+        if (box && tapIndex === 0) return pack();
+        update({ pack_status: tapIndex === options.length - 1 ? 'pending' : 'skipped' });
+      } });
+      return;
+    }
+    const sorting = phase === 'sorting';
+    const values = sorting ? decisions : outcomes;
+    wx.showActionSheet({
+      itemList: values.map(v => labels[v] || '待核对'),
+      success: ({ tapIndex }) => update({ [sorting ? 'decision' : 'unpack_status']: values[tapIndex] }),
+    });
+  },
+  dispose(e) {
+    const { id, disposed } = e.currentTarget.dataset;
+    const action = intent(this.data, 'row', id);
+    const row = action && action.guard.rows[0];
+    if (!row || action.guard.phase !== 'sorting' || row.disposed !== disposed || ['keep', 'undecided'].includes(row.status)) return;
+    this.submit(action, [{ id, patch: { disposed: !disposed } }]);
+  },
+  checkAll(e) {
+    const scene = this.data.scene;
+    if (!scene || scene.phase !== 'unpacking') return;
+    const { code, index } = e.currentTarget.dataset;
+    const group = code ? scene.groups.find(g => g.code === code) : scene.groups[index];
+    if (group && group.code) this.askBox(group.code);
+  },
+  askBox(code) {
+    const action = intent(this.data, 'box', code);
+    if (!action) return;
+    const updates = action.guard.rows.filter(r => r.status === 'pending').map(r => ({ id: r.id, patch: { unpack_status: 'ok' } }));
+    if (!updates.length) return;
+    wx.showModal({ title: '整箱核对', content: '将 ' + code + ' 剩余 ' + updates.length + ' 件标为完好？已记录的异常会保留。',
+      success: ({ confirm }) => { if (confirm) this.submit(action, updates, () => this.askBox(code)); } });
+  },
+  advance() {
+    const scene = this.data.scene;
+    if (!scene || scene.phase === 'done' || scene.completed < scene.total) return;
+    const action = intent(this.data, 'scene');
+    const next = phaseNames[this.data.phaseIndex + 1];
+    wx.showModal({ title: '结束' + scene.phaseName, content: '进入「' + next + '」后，不能再修改上一阶段。确认继续？',
+      success: ({ confirm }) => { if (confirm) this.submit(action, null, () => this.advance()); },
+    });
+  },
+});

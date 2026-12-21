@@ -1,0 +1,94 @@
+# qingdan-api（仅本机）
+
+在 `server/` 下运行，需要 Docker Desktop（Linux 容器，amd64）、Compose v2、可用的 Go 1.26.8 工具链和 PowerShell。`local.ps1` 交叉编译静态 Go 二进制再构建镜像，不需在容器里下载依赖。Compose 仅映射 `127.0.0.1:18771`，独立 PG17 没有宿主机端口。库密码是本地开发常量，**不要将此配置发布到公网**。无照片、微信登录、统一登录或生产路由。
+
+**试用数据边界**：`23ff554` 及更早的搬家试用数据不支持升级。此版 Compose 改用全新空卷 `trial_data`，不导入或删除原试用卷。更换数据卷后必须重新签发令牌。无论试用版本，所有没有 `format: 2` 标记的搬家缓存或队列都会停止同步，核对账号后点「重置旧版搬家缓存」并确认，再同步。重置仅移除所选账号的旧搬家缓存和未同步队列，不清除 `checklists`、`categories` 或迁移备份。不要清空微信存储。
+
+```powershell
+cd server
+./local.ps1 -Test  # 在随机项目和临时卷跑 PG 集成测试，结束后只清理该测试项目
+./local.ps1        # build + compose up -d；迁移服务运行 goose 后退出
+# 正式个人数据请填本人已核实的 Keycloak sub（UUID），不要使用按应用划分的 subject。
+$sub = [guid]::NewGuid().ToString()  # 仅测试账号！每个不同的 sub 都是独立账号
+$env:QINGDAN_PAT = (docker compose exec -T qingdan-api /qingdan-api issue $sub 720h).Trim()
+$headers = @{Authorization="Bearer $env:QINGDAN_PAT"}
+$api = 'http://127.0.0.1:18771/qingdan/api/v1'
+Invoke-RestMethod "$api/me" -Headers $headers
+```
+
+账户由本机容器命令管理，不对 HTTP 开放签发。`issue SUB [有效期]` 默认 30 天，格式 `qd.SUB.TOKEN_ID.随机串`，只输出一次，库中只存摘要和元数据。`users.keycloak_sub` 与内部 owner UUID 一致，以后可直接用经校验的 sub 查询；尚不验证 OAuth。显示名/邮箱未登记时为空，以 sub 确认身份。给每个客户端单独签发；不要把 PAT 写入项目、命令历史、日志或截图。用完执行：
+
+```powershell
+$tokenID = $env:QINGDAN_PAT.Split('.')[2]
+docker compose exec -T qingdan-api /qingdan-api revoke $sub $tokenID
+Remove-Item Env:QINGDAN_PAT
+docker compose down  # 保留 qingdan_trial_data；不要带 -v
+```
+
+## 连到 AI 客户端
+
+从已设置上述环境变量的终端启动客户端；重启终端后要从密码管理器重新加载。Codex：
+
+```powershell
+codex mcp add qingdan --url http://127.0.0.1:18771/qingdan/mcp --bearer-token-env-var QINGDAN_PAT
+codex mcp list
+```
+
+Claude Code（支持环境变量展开的版本；PowerShell 单引号保留占位符）：
+
+```powershell
+claude mcp add --transport http --scope local qingdan http://127.0.0.1:18771/qingdan/mcp --header 'Authorization: Bearer ${QINGDAN_PAT}'
+claude mcp get qingdan
+```
+
+先让客户端调用 `whoami`，再尝试：“录入电饭煲，位置旧家/厨房；建搬家场景，目的地新家，把电饭煲复制进去。”按场景查询 `get_scene`，重名会返回候选。服务使用官方 Go SDK 无会话 Streamable HTTP，提供 21 个工具、`moving_assistant` 和 `qingdan://scenes/{id}/report`。删除、推进、写回、撤销先 `dry_run:true`（回滚整个事务），核对预览并获得用户同意后用相同业务参数发送 `confirm:true` 及返回的 `preview_token`，不再传 `dry_run`。凭证与账号、PAT、通道、动作、参数和账号数据版本绑定，有效期 5 分钟；写操作、服务重启或超时后需重新预览。REST 的 DELETE、推进、写回同样适用。`undo_last` 按整次 MCP 操作撤销，遇到新修改或引用会拒绝。整箱 OK 只标记待核对项，不抹掉已报丢失/损坏。PAT 不适用于 Claude 网页版连接器。
+
+## 小程序本机试用
+
+1. 启动上面的 Compose 服务，用 MCP 或 REST 录入物品、创建 `move` 场景并复制物品进去。为小程序使用**相同的 `$sub`、单独的短期 PAT**（例如 `docker compose exec -T qingdan-api /qingdan-api issue $sub 1h`），注意不要录屏或共享终端；试用后按上文撤销该令牌。
+2. 在本机微信开发者工具打开仓库根目录，开发配置 `urlCheck: false`。仅调试模拟器使用回环 HTTP 地址，手机上的回环地址无法访问电脑服务。首页点「搬家」，或「我的 → 搬家与同步」，粘贴 PAT 连接，点「同步」拉取场景。
+3. 点物品取舍，对不带走的物品可「标为已处理」。确认推进后输入或选择箱号再点物品装箱，也可选「随身带」。同一场景内箱号固定，删除或撤销建箱后也不能复用；要改号请新建箱子再把物品移过去。目标房间和备注仍可修改。「选此箱」只使用已有箱，若已删除，请按提示处理暂停的操作后重新选择。拆箱时逐件标记异常或整箱核对剩余物品；结束后请 AI 读取报告，预览并确认后再写回物品库。
+4. 首次同步后可断网勾选。应用回前台或网络恢复时尝试重放队列；重启后仍可读写上次的本机缓存，但需重新输入 PAT 才能同步。主动断开会隐藏缓存，不会删除该账号的数据。阶段推进同步时点提示核对服务器预览，确认后才继续。多端冲突时队列暂停。先记下页面列出的本机操作，确认以服务器为准后，仅放弃所列操作，再按最新状态重新勾选。暂不处理或刷新失败，队列原样保留。
+5. 旧清单仍可离线使用。先核对完整目标账号、批次和标题，再确认上传该批快照为 `general`。本机按账号和批次备份；重试相同快照会复用同一批次，不读取旧的全局备份。后续编辑不会自动上传，主动迁移时若同一来源有变更或对应副本已删除，需另行预览、确认后另存副本。备份、按账号缓存和队列共用微信本机存储额度；请留足空间，不要在未同步时清除应用数据。
+
+在 `server/` 下用 Node 18+ 联调真实服务（仅临时测试账号；撤销 PAT 不会删除该账号的样例数据）：
+
+```powershell
+$testSub = [guid]::NewGuid().ToString()
+$env:QINGDAN_TEST_PAT = (docker compose exec -T qingdan-api /qingdan-api issue $testSub 5m).Trim()
+try { node ../test/test-moving-live.js } finally {
+  docker compose exec -T qingdan-api /qingdan-api revoke $testSub $env:QINGDAN_TEST_PAT.Split('.')[2]
+  Remove-Item Env:QINGDAN_TEST_PAT
+}
+```
+
+## REST 契约
+
+设计背景见私有方案文档。除微信/绑定/照片外均在 `/qingdan/api/v1` 下。请求 JSON；CSV 导入为 UTF-8 原文。错误返回 `code/message/request_id`；跨账户对象 404。列表返回 `{items,cursor?}`，`limit` 默认 100，最大 500。PATCH 用 `expected_version` 或 `If-Match` 做乐观检查（冲突 409 附 `current`）。写入都可带 `Idempotency-Key`，同一用户重复相同请求复用结果，不同内容返回 409。请求体最大 5 MiB。价格字段 `purchase_price_cents` 是分，别名 `price` 是元。示例：
+
+```text
+POST /items                         {"items":[{"name":"电饭煲","location":"旧家/厨房"}]}
+POST /scenes                        {"type":"move","title":"搬家","to_location":"新家"}
+POST /scenes/{id}/copy-from-items   {"filter":{"locations":["旧家"]}}
+POST /scenes/{id}/items:batch       {"updates":[{"entry":"电饭煲","decision":"keep"}]}
+POST /scenes/{id}/advance           {"to_phase":"packing","dry_run":true}
+POST /scenes/{id}/advance           {"to_phase":"packing","confirm":true,"preview_token":"<本次预览凭证>"}
+PATCH /scene-items/{entry_id}       {"pack_status":"packed","box":"A01"}           # 输入箱号，可新建
+PATCH /scene-items/{entry_id}       {"pack_status":"packed","existing_box":"A01"}  # 仅选已有箱
+POST /scenes/{id}/advance           {"to_phase":"unpacking","dry_run":true}
+POST /scenes/{id}/advance           {"to_phase":"unpacking","confirm":true,"preview_token":"<本次预览凭证>"}
+POST /boxes/{box_id}/check-all      {}
+POST /scenes/{id}/advance           {"to_phase":"done","dry_run":true}
+POST /scenes/{id}/advance           {"to_phase":"done","confirm":true,"preview_token":"<本次预览凭证>"}
+GET /scenes/{id}/report
+POST /scenes/{id}/finalize          {"dry_run":true}
+POST /scenes/{id}/finalize          {"confirm":true,"preview_token":"<本次预览凭证>"}
+```
+
+- `GET /sync/changes?since=0` 返回 `{changes:[{entity,row,action}],cursor,has_more}`；按实体 ID 覆盖，`deleted_at` 非空即移除，持久化后再推进游标。后续使用原样游标。事件包含历史快照，和幂等结果一样随数据增长，适用于个人本机规模。
+- `POST /sync/push`：`{"operations":[{"client_op_id":"唯一值","entity":"scene_items","id":"条目 UUID","base_version":1,"updated_at":"2026-12-21T00:00:00Z","patch":{"decision":"keep"}}]}`。一次请求原子执行，支持五类业务表的更新；新增、删除、阶段推进用相应 REST 路由及幂等键。不同字段可合并；同字段变更或场景条目版本过期返回 409 `sync_conflict`，含 `current`、`local` 与 `conflicts`，不提交整批操作，等待用户选择。
+- `POST /import/local` 接收 `{checklists,categories}`，按账号和旧清单 ID 逐份规范化去重，内容变化或目标已删除返回 409 `migration_changed` / `migration_deleted`，需预览后决定是否另存。无 ID 时仅按规范化内容识别。保留 general 层级、勾选、分类；CSV 接受旧清单或 `name,category,brand,model,quantity,price,purchase_date,location_path,tags,notes`（标签用 `|` 分隔）。场景 CSV 按旧清单格式，不包含完整搬家审计数据，不能替代数据库备份。
+
+## 开发
+
+修改 SQL 后在本目录用 sqlc v1.30.0 `sqlc generate` 再提交生成文件。`go vet ./...`、`go test ./...`（未设置 DATABASE_URL 时跳过真实 PG 用例）、`./local.ps1 -Test`。迁移仅由独立管理员连接执行；运行时拒绝 superuser/BYPASSRLS。每个业务事务用参数化 `set_config(...,true)` 设本地 owner；复合外键和 FORCE RLS 兜底，按 owner 串行执行防止增量流漏读。仅 `server/` 内的 Compose 服务属于本项目。

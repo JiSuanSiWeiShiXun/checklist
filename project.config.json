@@ -41,7 +41,13 @@
   "condition": {},
   "simulatorPluginLibVersion": {},
   "packOptions": {
-    "ignore": [],
+    "ignore": [
+      {"type": "folder", "value": "server"},
+      {"type": "folder", "value": ".local"},
+      {"type": "folder", "value": "docs"},
+      {"type": "folder", "value": ".planning"},
+      {"type": "folder", "value": "test"}
+    ],
     "include": []
   },
   "editorSetting": {}

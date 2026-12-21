@@ -1,0 +1,438 @@
+const store = require('./store');
+const { generateUUID } = require('./uuid');
+
+const API = 'http://127.0.0.1:18771/qingdan/api/v1';
+const OWNER = 'moving_owner_v1';
+const phases = ['sorting', 'packing', 'unpacking', 'done'];
+const phaseNames = ['取舍', '打包', '拆箱核对', '已完成'];
+const labels = {
+  undecided: '待取舍', keep: '带走', sell: '出售', discard: '丢弃', donate: '捐赠', give_away: '送人',
+  packed: '已装箱', skipped: '随身带', ok: '完好', damaged: '损坏', missing: '丢失', found_later: '已找回',
+};
+
+function boxMessage(details) {
+  return details && ['box_unavailable', 'box_code_reserved'].includes(details.code) ? details.message : '';
+}
+
+function request(token, path, body, key) {
+  const header = { Authorization: 'Bearer ' + token };
+  if (key) header['Idempotency-Key'] = key;
+  return new Promise((resolve, reject) => wx.request({
+    url: API + path, method: body ? 'POST' : 'GET', data: body, header, timeout: 10000,
+    success({ statusCode, data }) {
+      if (statusCode === 200) return resolve(data);
+      const error = new Error(statusCode === 401 ? '令牌已失效，请重新连接' : '同步失败，操作仍在本机');
+      error.message = boxMessage(data) || error.message;
+      error.status = statusCode;
+      error.details = data;
+      reject(error);
+    },
+    fail: () => reject(new Error('暂时离线，操作保存在本机')),
+  }));
+}
+
+// A single durable value contains the last server state, its cursor and the
+// ordered outbox. Never persist a projected toggle independently of its op.
+function cacheFor(owner) {
+  const state = store.get('moving_v1:' + owner);
+  if (state === undefined || state === '' || state === null) {
+    return { format: 2, scenes: {}, boxes: {}, entries: {}, queue: [], cursor: '0' };
+  }
+  if (state.format !== 2 || !Array.isArray(state.queue) ||
+      state.queue.some(op => !op || !op.context || !op.context.scene || !op.client_op_id)) return null;
+  return state;
+}
+function load(owner) {
+  const state = cacheFor(owner);
+  if (!state) throw new Error('旧版搬家缓存无法同步，请先核对并重置');
+  return state;
+}
+function save(owner, state) {
+  store.set('moving_v1:' + owner, state);
+}
+function pick(row, keys) {
+  const out = {};
+  keys.split(' ').forEach(k => { out[k] = row[k]; });
+  return out;
+}
+function apply(state, entity, row) {
+  const id = row.id;
+  if (entity === 'scenes' && row.type === 'move') {
+    if (row.deleted_at) delete state.scenes[id];
+    else state.scenes[id] = pick(row, 'id title phase version archived planned_date');
+  } else if (entity === 'boxes' && state.scenes[row.scene_id]) {
+    if (row.deleted_at) delete state.boxes[id];
+    else state.boxes[id] = pick(row, 'id scene_id code label target_room');
+  } else if (entity === 'scene_items' && state.scenes[row.scene_id]) {
+    if (row.deleted_at) delete state.entries[id];
+    else {
+      const entry = pick(row, 'id scene_id title quantity version decision disposed_at pack_status box_id unpack_status');
+      entry.fragile = !!(row.snapshot && row.snapshot.fragile);
+      entry.valuable = !!(row.snapshot && row.snapshot.valuable);
+      state.entries[id] = entry;
+    }
+  }
+}
+function applyPatch(row, op) {
+  const patch = op.patch;
+  if (patch.decision && patch.decision !== row.decision) row.disposed_at = null;
+  if (patch.disposed !== undefined) row.disposed_at = patch.disposed ? op.updated_at : null;
+  if (patch.pack_status) {
+    row.box_id = null;
+    row.box = patch.existing_box || patch.box || '';
+  }
+  Object.assign(row, patch);
+  return row;
+}
+function project(state) {
+  // load() returns a fresh value; never write this derived copy back.
+  state.queue.forEach(op => {
+    if (op.to_phase) {
+      const scene = state.scenes[op.scene];
+      if (scene) scene.phase = op.to_phase;
+    } else if (state.entries[op.id]) applyPatch(state.entries[op.id], op);
+  });
+  return state;
+}
+
+// A box confirmation depends on every member and commits as a unit.
+// Before a phase boundary, unrelated single-entry edits remain independent.
+// Crossing that boundary makes every later edit in that scene dependent.
+function dependents(queue) {
+  const head = queue[0];
+  const entries = new Set([head.id]);
+  const batches = new Set();
+  let crossed = false;
+  return queue.filter(op => {
+    if (op.context.scene !== head.context.scene) return false;
+    if (op.to_phase) crossed = true;
+    if (op.context.batch && (entries.has(op.id) || (op.guard && op.guard.rows.some(r => entries.has(r.id))))) {
+      batches.add(op.context.batch);
+    }
+    if (batches.has(op.context.batch)) entries.add(op.id);
+    return crossed || entries.has(op.id);
+  });
+}
+function describe(row, boxes) {
+  const box = row.box || (boxes[row.box_id] || {}).code || row.box_id;
+  return [row.title, labels[row.decision], row.disposed_at ? '已处理' : '未处理',
+    labels[row.pack_status] || '待打包', box && '箱号 ' + box,
+    labels[row.unpack_status] || '待核对'].filter(Boolean).join(' · ');
+}
+function describeOp(op, boxes) {
+  if (op.to_phase) return '进入' + phaseNames[phases.indexOf(op.to_phase)];
+  return describe(applyPatch({ ...op.context }, op), boxes);
+}
+function group(state, id) {
+  const scene = state.scenes[id];
+  if (!scene) return null;
+  const phase = scene.phase;
+  const groups = new Map();
+  let total = 0, completed = 0;
+  Object.values(state.entries).forEach(row => {
+    if (row.scene_id !== id) return;
+    if (phase === 'packing' && row.decision !== 'keep') return;
+    if (phase === 'unpacking' && (row.decision !== 'keep' || row.pack_status !== 'packed')) return;
+    let status = row.decision;
+    let code = '';
+    if (phase !== 'sorting' && row.decision === 'keep') {
+      status = phase !== 'packing' && row.pack_status === 'packed' ? row.unpack_status : row.pack_status;
+      code = row.box || (state.boxes[row.box_id] || {}).code || '';
+    }
+    const title = phase === 'sorting' ? '待搬物品' : code || (row.pack_status === 'skipped' ? '随身带' : phase === 'done' ? '其他' : '未分箱');
+    const key = code ? 'box:' + code : title;
+    if (!groups.has(key)) groups.set(key, { key, code, title, rows: [], pending: 0 });
+    const section = groups.get(key);
+    const pending = status === 'pending' || status === 'undecided';
+    total++;
+    if (pending) section.pending++;
+    else completed++;
+    const label = labels[status] || (phase === 'packing' ? '待打包' : '待核对');
+    section.rows.push({ ...row, label: label + (row.disposed_at ? ' · 已处理' : ''), pending,
+      warning: status === 'damaged' || status === 'missing' });
+  });
+  const list = Array.from(groups.values()).sort((a, b) => a.code.localeCompare(b.code));
+  return { ...scene, phaseName: phaseNames[phases.indexOf(phase)], total, completed, groups: list };
+}
+
+function createMoving(send = request) {
+  let owner = store.get(OWNER) || '';
+  let token = '';
+  let running = null;
+  let session = 0;
+  let pending = null;
+  let migration = null;
+
+  function snapshot(id) {
+    const state = cacheFor(owner);
+    if (!state) return { owner, connected: !!token, obsolete: true, scenes: [], scene: null, queued: 0,
+      conflict: null, blocked: false, pendingAdvance: null, discardList: [], serverSummary: '' };
+    const discarded = state.blocked ? dependents(state.queue) : [];
+    const conflict = state.conflict;
+    if (conflict) {
+      const head = state.queue[0];
+      conflict.local = applyPatch({ ...head.context }, head);
+    }
+    if (!state.blocked) project(state);
+    const scenes = Object.values(state.scenes).filter(s => !s.archived);
+    const selected = scenes.find(s => s.id === id) || scenes[0];
+    const scene = selected ? group(state, selected.id) : null;
+    return { owner, connected: !!token, scenes, scene, queued: state.queue.length, obsolete: false,
+      discardList: discarded.map(op => describeOp(op, state.boxes)),
+      blockedTitle: discarded.length ? discarded[0].context.sceneTitle : '',
+      serverSummary: conflict ? describe(conflict.current, state.boxes) : state.boxMessage || '请重新获取服务器进度',
+      migrated: !!state.migrated, conflict: state.conflict || null, blocked: !!state.blocked, blockedID: state.blocked && state.queue.length ? state.queue[0].client_op_id : null,
+      pendingAdvance: pending && pending.account === owner ? pending.view : null };
+  }
+  async function connect(value) {
+    if (running) throw new Error('请等待同步完成');
+    const pat = value.trim();
+    if (!pat) throw new Error('请输入个人令牌');
+    const attempt = ++session;
+    const user = await send(pat, '/me');
+    if (attempt !== session) throw new Error('已取消连接');
+    if (!user.sub || typeof user.sub !== 'string') throw new Error('无法确认账号');
+    store.set(OWNER, user.sub);
+    pending = migration = null;
+    owner = user.sub;
+    token = pat;
+  }
+  function disconnect() {
+    session++;
+    pending = migration = null;
+    store.remove(OWNER);
+    owner = '';
+    token = '';
+  }
+  function enqueue(updates, action) {
+    if (action && action.owner !== owner) throw new Error('账号已变化，请重新核对');
+    const guard = action && action.guard;
+    if (!owner) throw new Error('请先连接账号');
+    const state = load(owner);
+    if (state.blocked) throw new Error('请先处理暂停的队列');
+    const batch = guard && guard.scope === 'box' ? generateUUID() : null;
+    const versions = guard && new Map(guard.rows.map(row => [row.id, row.version]));
+    const entries = {};
+    updates.forEach(({ id }) => { entries[id] = { ...state.entries[id] }; });
+    const projected = project({ queue: state.queue, entries, scenes: {} });
+    updates.forEach(({ id, patch }, index) => {
+      const row = state.entries[id];
+      if (!row || (guard && (row.scene_id !== guard.scene || versions.get(id) !== row.version))) {
+        throw new Error('物品已变更，请刷新');
+      }
+      const context = pick(projected.entries[id], 'title decision disposed_at pack_status box_id box unpack_status');
+      context.account = owner;
+      context.scene = row.scene_id;
+      context.sceneTitle = state.scenes[row.scene_id].title || row.scene_id;
+      const op = { context, entity: 'scene_items', id, patch, base_version: row.version,
+        updated_at: new Date().toISOString(), client_op_id: generateUUID() };
+      if (batch) context.batch = batch;
+      // Only the first operation checks the roster; the entire box commits in
+      // one transaction, including its idempotency receipts.
+      if (guard && index === 0) op.guard = guard;
+      applyPatch(projected.entries[id], op);
+      state.queue.push(op);
+    });
+    save(owner, state);
+  }
+  function advance(id, expectedPhase, action) {
+    if (action && action.owner !== owner) throw new Error('账号已变化，请重新核对');
+    const guard = action && action.guard;
+    const { scene } = snapshot(id);
+    if (scene && expectedPhase !== scene.phase) throw new Error('阶段已变化，请重新确认');
+    if (!scene || scene.id !== id || scene.completed < scene.total || scene.phase === 'done') {
+      throw new Error('请先完成本阶段核对');
+    }
+    const state = load(owner);
+    if (state.blocked) throw new Error('请先处理暂停的队列');
+    state.queue.push({ guard, context: { account: owner, scene: id, sceneTitle: scene.title || id }, scene: id, to_phase: phases[phases.indexOf(scene.phase) + 1], client_op_id: generateUUID() });
+    save(owner, state);
+  }
+  async function pull(cache, account, pat) {
+    let page;
+    do {
+      page = await send(pat, '/sync/changes?limit=100&since=' + encodeURIComponent(cache.cursor));
+      if (owner !== account || token !== pat) throw new Error('连接已变更');
+      page.changes.forEach(change => apply(cache, change.entity, change.row));
+      cache.cursor = page.cursor;
+    } while (page.has_more);
+  }
+  async function flush(account, pat) {
+    // Acknowledge only the exact head we sent. Read again after every await:
+    // the user may have checked more items while the request was in flight.
+    while (token === pat && owner === account) {
+      const cache = load(account);
+      if (cache.blocked) return;
+      const head = cache.queue[0];
+      if (head) {
+        const batch = head.context.batch ? cache.queue.filter(op => op.context.batch === head.context.batch) : [head];
+        if (batch.some(op => op.context.account && op.context.account !== account)) throw new Error('账号已变化，请重新核对');
+        let result;
+        try {
+          if (head.to_phase) {
+            const path = '/scenes/' + head.scene + '/advance';
+            if (!head.proof) {
+              if (pending && pending.op === head.client_op_id) return;
+              const preview = await send(pat, path, { guard: head.guard, to_phase: head.to_phase, dry_run: true });
+              if (owner !== account || token !== pat) return;
+              if (!preview.preview_token || preview.scene.id !== head.scene || preview.scene.phase !== head.to_phase) {
+                throw new Error('阶段预览不匹配');
+              }
+              pending = { account, op: head.client_op_id, proof: preview.preview_token, view: { id: generateUUID(),
+                title: preview.scene.title, next: phaseNames[phases.indexOf(head.to_phase)], report: preview.report || null } };
+              return;
+            }
+            result = await send(pat, path, { guard: head.guard, to_phase: head.to_phase, confirm: true, preview_token: head.proof }, head.client_op_id);
+          } else {
+            const operations = batch.map(({ context, ...operation }) => operation);
+            result = await send(pat, '/sync/push', { operations });
+          }
+        } catch (err) {
+          if ([400, 404, 409].includes(err.status)) {
+            const state = load(account);
+            const details = err.details || {};
+            if (details.code === 'preview_stale' && head.proof) {
+              delete state.queue[0].proof;
+              save(account, state);
+              continue;
+            }
+            state.blocked = true;
+            state.boxMessage = boxMessage(details);
+            if (details.code === 'sync_conflict' && details.client_op_id === head.client_op_id) {
+              state.conflict = { current: details.current, id: head.client_op_id };
+            }
+            save(account, state);
+          }
+          throw err;
+        }
+        const state = load(account);
+        if (!state.queue.length || state.queue[0].client_op_id !== head.client_op_id) return;
+        if (!head.to_phase && result.results[0].conflicts.length) {
+          state.blocked = true;
+          state.conflict = { current: result.results[0].row, id: head.client_op_id };
+          save(account, state);
+          return;
+        }
+        state.queue.splice(0, batch.length);
+        state.blocked = false;
+        // Only an acknowledgement of our own preceding operation can resolve
+        // an offline dependency. A pull must never rewrite a queued guard.
+        if (head.to_phase) {
+          apply(state, 'scenes', result.scene);
+          for (const op of state.queue) {
+            if (op.guard && op.guard.scene === head.scene) op.guard.version = result.scene.version;
+          }
+        } else {
+          const acknowledged = new Map();
+          batch.forEach((op, i) => {
+            const ack = result.results[i];
+            if (!ack || ack.client_op_id !== op.client_op_id || ack.row.id !== op.id || ack.conflicts.length) {
+              throw new Error('同步响应不匹配');
+            }
+            apply(state, 'scene_items', ack.row);
+            acknowledged.set(op.id, ack.row);
+            const code = op.patch.existing_box || op.patch.box;
+            if (ack.row.box_id && code && !state.boxes[ack.row.box_id]) {
+              state.boxes[ack.row.box_id] = { id: ack.row.box_id, code, scene_id: ack.row.scene_id };
+            }
+          });
+          for (const op of state.queue) {
+            if (acknowledged.has(op.id)) op.base_version = acknowledged.get(op.id).version;
+            if (op.guard) for (const row of op.guard.rows) {
+              const ack = acknowledged.get(row.id);
+              if (ack) row.version = ack.version;
+            }
+          }
+        }
+        save(account, state);
+        continue;
+      }
+      // A page may contain an older version than a push just acknowledged.
+      // Publish only a complete pull; preserve edits queued during the pull.
+      await pull(cache, account, pat);
+      const state = load(account);
+      const { scenes, boxes, entries, cursor } = cache;
+      save(account, { ...state, scenes, boxes, entries, cursor });
+      if (!state.queue.length) break;
+    }
+  }
+  function sync() {
+    if (running) return running;
+    if (!token) return Promise.resolve();
+    running = flush(owner, token).catch(err => {
+      if (err.status === 401) token = '';
+      throw err;
+    }).finally(() => { running = null; });
+    return running;
+  }
+  function approveAdvance(id) {
+    if (!pending || pending.account !== owner || !token || running || pending.view.id !== id) throw new Error('请重新同步');
+    const state = load(owner);
+    if (!state.queue.length || state.queue[0].client_op_id !== pending.op) throw new Error('请重新同步');
+    state.queue[0].proof = pending.proof;
+    save(owner, state);
+    pending = null;
+  }
+  async function resetBlocked(choice, id) {
+    if (running || !token) throw new Error('请连接后再试');
+    const account = owner, pat = token;
+    const state = load(account);
+    if (choice !== 'server' || !state.blocked || !state.queue.length || state.queue[0].client_op_id !== id) {
+      throw new Error('请重新核对');
+    }
+    const drop = new Set(dependents(state.queue).map(op => op.client_op_id));
+    // Commit the refresh and queue decision together. A failed pull or storage
+    // write leaves the original queue and conflict intact for the next try.
+    running = pull(state, account, pat).then(() => {
+      if (owner !== account || token !== pat) throw new Error('连接已变更');
+      const latest = load(account);
+      if (!latest.blocked || latest.queue[0].client_op_id !== id) throw new Error('请重新核对');
+      save(account, { ...latest, scenes: state.scenes, boxes: state.boxes, entries: state.entries,
+        cursor: state.cursor, queue: latest.queue.filter(op => !drop.has(op.client_op_id)), blocked: false, conflict: null, boxMessage: null });
+    }).finally(() => { running = null; });
+    return running;
+  }
+  function resetTrial(account) {
+    if (running || !owner || account !== owner || cacheFor(owner)) throw new Error('请重新核对账号与缓存');
+    store.remove('moving_v1:' + owner);
+  }
+  function previewMigration() {
+    if (!token) throw new Error('请先连接账号');
+    load(owner);
+    const snapshot = store.legacySnapshot();
+    const view = { account: owner, batch: store.findLegacyBatch(owner, snapshot) || generateUUID(), titles: snapshot.checklists.map(row => row.title) };
+    migration = { view, snapshot, session };
+    return view;
+  }
+  async function migrate(view, approveChange = false) {
+    const batch = migration;
+    if (!token || !batch || batch.view !== view || view.account !== owner || session !== batch.session) throw new Error('请重新预览账号与清单');
+    const account = owner;
+    const backup = store.backupLegacy(account, view.batch, batch.snapshot);
+    const pat = token;
+    let result;
+    try {
+      const payload = approveChange && batch.proof ? { ...backup, confirm: true, preview_token: batch.proof } : backup;
+      result = await send(pat, '/import/local', payload);
+    } catch (err) {
+      if (err.details && ['migration_changed', 'migration_deleted'].includes(err.details.code)) {
+        const state = load(account);
+        state.migrated = false;
+        save(account, state);
+        const preview = await send(pat, '/import/local', { ...backup, dry_run: true });
+        batch.proof = preview.preview_token;
+        err.changed = preview.changed;
+        err.deleted = preview.deleted;
+      }
+      throw err;
+    }
+    const state = load(account);
+    state.migrated = true;
+    save(account, state);
+    if (migration === batch) migration = null;
+    return result.scenes.length;
+  }
+  return { connect, disconnect, snapshot, enqueue, advance, sync, previewMigration, migrate, resetTrial, resetBlocked, approveAdvance };
+}
+
+module.exports = { createMoving, phases, phaseNames, labels };

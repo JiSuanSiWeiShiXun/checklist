@@ -16,6 +16,12 @@
 
   <!-- Settings section -->
   <view class="settings-section">
+    <navigator class="settings-row" url="/pages/moving/moving?settings=1">
+      <image src="/static/icons/package.svg" class="settings-icon" />
+      <text class="settings-title">搬家与同步</text>
+      <text class="settings-desc">连接账号 · 迁移清单</text>
+      <image src="/static/icons/chevron-right.svg" class="settings-arrow" />
+    </navigator>
     <view class="import-btn" bindtap="onImportCSV">导入 CSV</view>
 
     <view class="settings-row">

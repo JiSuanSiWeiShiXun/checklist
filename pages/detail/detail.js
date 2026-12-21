@@ -1,3 +1,4 @@
+const store = require('../../utils/store');
 const { generateUUID } = require('../../utils/uuid');
 const { exportChecklistToCSV } = require('../../utils/csv');
 
@@ -23,7 +24,7 @@ Page({
     }
     let checklists = [];
     try {
-      checklists = wx.getStorageSync('checklists') || [];
+      checklists = store.get('checklists') || [];
     } catch (e) {
       console.error('Failed to load checklists:', e);
       wx.showToast({ title: '加载失败', icon: 'none' });
@@ -212,7 +213,7 @@ Page({
 
   _saveChecklist(checklist) {
     try {
-      const checklists = wx.getStorageSync('checklists') || [];
+      const checklists = store.get('checklists') || [];
       const index = checklists.findIndex((c) => c.id === checklist.id);
       if (index === -1) {
         wx.showToast({ title: '清单未找到', icon: 'none' });
@@ -224,7 +225,7 @@ Page({
         categoryId: checklist.categoryId || 'default',
       };
       checklists[index] = checklistToSave;
-      wx.setStorageSync('checklists', checklists);
+      store.set('checklists', checklists);
     } catch (e) {
       console.error('Storage save failed:', e);
       wx.showToast({ title: '存储失败: ' + (e.errMsg || e.message || '未知'), icon: 'none', duration: 3000 });
@@ -247,7 +248,7 @@ Page({
     // Reload checklist from storage to reflect any changes made on other pages
     const { checklist } = this.data;
     if (!checklist || !checklist.id) return;
-    const checklists = wx.getStorageSync('checklists') || [];
+    const checklists = store.get('checklists') || [];
     const updated = checklists.find((c) => c.id === checklist.id);
     if (updated) {
       this.setData({ checklist: updated });

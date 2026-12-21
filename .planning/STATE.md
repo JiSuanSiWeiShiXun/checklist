@@ -1,36 +1,31 @@
 ---
 gsd_state_version: "1.0"
-milestone: v1.2
-status: Complete
-stopped_at: Completed — Phase 5 UI Redesign verified and shipped
-last_updated: "2026-12-20T18:08:59.624Z"
+milestone: v2.0
+milestone_name: 物品资产清单
+status: complete
+last_updated: 2026-12-21
 last_activity: 2026-12-21
-last_activity_desc: Public repository preparation verified
-state_head: 3add077fc67262e07b614791322c41267b153ecd
+last_activity_desc: P1 and P2 local integration verified
 progress:
-  total_phases: 5
-  completed_phases: 5
-  total_plans: 15
-  completed_plans: 15
-  percent: 100
-milestone_name: 纸与像素 — Qingdan Design System 替换
+  total_phases: 2
+  completed_phases: 2
 ---
 
 # Project State
 
-## Project Reference
+## Quick Tasks Completed
 
-See: .planning/PROJECT.md (updated 2026-05-09)
+| # | Description | Date | Commit | Status | Directory |
+|---|-------------|------|--------|--------|-----------|
+| 261221-2o3 | Sanitize repository history and prepare public GitHub publication | 2026-12-21 | 3add077 | passed | [261221-2o3-sanitize-repository-history-and-prepare-](./quick/261221-2o3-sanitize-repository-history-and-prepare-/) |
 
-**Core value:** 让用户快速创建和管理分层清单，在需要时逐一确认，防止遗漏
-**Current focus**: Milestone v1.2 完成 — 准备发布
+261221-1xm — 方案与约束更新。
+
+261221-2mh — 私有方案留在本地，核对本分支新增内容。
 
 ## Current Position
 
-Phase: Complete
-Plan: —
-Status: Complete
-Last activity: 2026-12-21 — Public repository preparation verified
+Phase: 8 (P2) — 2/2 完成；新基线上 P1、P2 回归和本机联调通过。微信开发者工具交互与真机未验收。
 
 ## Phase History
 
@@ -41,11 +36,14 @@ Last activity: 2026-12-21 — Public repository preparation verified
 | 3 | Organization | 3/3 | Complete | 2026-05-07 |
 | 4 | Data Portability | 2/2 | Complete | 2026-05-07 |
 | 5 | UI Redesign | 5/5 | Complete | 2026-05-20 |
+| 7 | Asset API and MCP | 1/1 | Complete | 2026-12-21 |
+| 8 | Offline moving | 2/2 | Complete | 2026-12-21 |
 
 ## Accumulated Context
 
 ### Decisions
 
+- [v2.0]: 本机 Go 服务支持 AI 和同步；小程序离线优先。PAT 仅驻内存，通用清单由用户选择是否备份上传。
 - [Init]: Pure frontend, no backend — wx.setStorage + CSV export for backup
 - [Init]: Custom categories (user-defined), not system presets
 - [Init]: Default sort by modified time, support drag + multi-pin
@@ -72,23 +70,7 @@ Last activity: 2026-12-21 — Public repository preparation verified
 - [Phase 05-ui-redesign]: Home page index.wxss fully converted to design tokens; index.wxml emoji replaced with Lucide SVG icons (05-02)
 - [Phase 05-ui-redesign]: All toast/modal messages use Qīngdān voice; emoji swept from chrome; TDesign npm dependency removed (05-05)
 - [Phase 05-ui-redesign-verified]: Modal buttons fixed, search layout adjusted, category active state enhanced, duplicate category check added
-
-### Pending Todos
-
-None — Milestone v1.2 complete
-
-### Blockers/Concerns
-
-None.
-
-### Quick Tasks Completed
-
-| # | Description | Date | Commit | Status | Directory |
-|---|-------------|------|--------|--------|-----------|
-| 261221-2o3 | Sanitize repository history and prepare public GitHub publication | 2026-12-21 | 3add077 | passed | [261221-2o3-sanitize-repository-history-and-prepare-](./quick/261221-2o3-sanitize-repository-history-and-prepare-/) |
-
-## Session Continuity
-
-Last session: 2026-05-20T13:30:00.000Z
-Stopped at: Milestone v1.2 complete — ready to ship
-Resume file: None
+- 261221-dqo — 数据流程回归：小程序与本机服务验证通过。
+- 261221-eh3 — 搬家流程连续性本机验收通过。
+- 261221-f0w — 搬家操作确认与离线队列本机验收通过。
+- 261221-fna — 搬家选箱与房间写回本机验收通过。
