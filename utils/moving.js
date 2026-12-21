@@ -154,6 +154,27 @@ function dependents(queue) {
     return crossed || entries.has(op.id);
   });
 }
+
+function boxAvailable(state, scene, code) {
+  if (!code) return true;
+  return Object.values(state.boxes || {}).some(box => box && box.code === code &&
+    (!scene || !box.scene_id || box.scene_id === scene));
+}
+
+// A queued `box` patch creates the box after the refresh; it is therefore a
+// valid target for a later existing_box patch. Every other existing_box must
+// point to a box returned by the authoritative pull before it can be retried.
+function boxRecovery(queue, state) {
+  const created = new Set(queue.filter(op => op.patch && op.patch.box).map(op =>
+    `${op.context && op.context.scene || ''}\u0000${op.patch.box}`));
+  return queue.filter(op => {
+    const patch = op.patch || {};
+    const code = patch.existing_box;
+    if (!code) return false;
+    const scene = op.context && op.context.scene || '';
+    return !boxAvailable(state, scene, code) && !created.has(`${scene}\u0000${code}`);
+  }).map(op => ({ id: op.client_op_id, code: op.patch.existing_box }));
+}
 function describe(row, boxes) {
   const box = row.box || (boxes[row.box_id] || {}).code || row.box_id;
   return [row.title, row.spec, row.distinction || (row.snapshot && row.snapshot.distinction), labels[row.decision], row.disposed_at ? '已处理' : '未处理',
@@ -595,7 +616,6 @@ function createMoving(send = request) {
     if (choice !== 'server' || (key && (!state.conflict || conflictView(state).key !== key))) throw new Error('请重新核对');
     const droppedOps = dependents(state.queue);
     const drop = new Set(droppedOps.map(op => op.client_op_id));
-    const droppedBoxes = new Set(droppedOps.map(op => op.patch && op.patch.box).filter(Boolean));
     // Commit the refresh and queue decision together. A failed pull or storage
     // write leaves the original queue and conflict intact for the next try.
     running = pull(state, account, pat).then(() => {
@@ -603,8 +623,7 @@ function createMoving(send = request) {
       const latest = load(account);
       if (!latest.blocked || latest.queue[0].client_op_id !== id) throw new Error('请重新核对');
       const queue = latest.queue.filter(op => !drop.has(op.client_op_id));
-      const recovery = queue.filter(op => op.patch && droppedBoxes.has(op.patch.existing_box))
-        .map(op => ({ id: op.client_op_id, code: op.patch.existing_box }));
+      const recovery = boxRecovery(queue, state);
       save(account, { ...latest, scenes: state.scenes, boxes: state.boxes, entries: state.entries,
         cursor: state.cursor, hasNamedIdentityProjection: true, hasReconciliationProjection: true, queue,
         blocked: recovery.length > 0, conflict: null, boxMessage: recovery.length ? '箱号已不存在，请重新选择精确箱号' : null, boxRecovery: recovery.length ? recovery : null });
@@ -614,16 +633,17 @@ function createMoving(send = request) {
   function reselectBox(account, operationID, code) {
     if (running || account !== owner || !code) throw new Error('请重新核对账号与箱号');
     const state = load(owner);
-    const recovery = (state.boxRecovery || []).find(item => item.id === operationID);
-    if (!state.blocked || !recovery || !state.boxes || !Object.values(state.boxes).some(box => box.code === code)) {
+    const selected = (state.boxRecovery || []).find(item => item.id === operationID);
+    if (!state.blocked || !selected || !state.boxes || !Object.values(state.boxes).some(box => box.code === code)) {
       throw new Error('请先同步并选择已有箱号');
     }
     const op = state.queue.find(item => item.client_op_id === operationID);
     if (!op) throw new Error('请重新核对操作');
     op.patch.existing_box = code;
-    state.blocked = false;
-    state.boxMessage = null;
-    state.boxRecovery = null;
+    const recovery = boxRecovery(state.queue, state);
+    state.blocked = recovery.length > 0;
+    state.boxMessage = recovery.length ? '箱号已不存在，请重新选择精确箱号' : null;
+    state.boxRecovery = recovery.length ? recovery : null;
     save(owner, state);
   }
   function withdrawRejected(account, id) {
