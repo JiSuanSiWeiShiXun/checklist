@@ -70,7 +70,8 @@ function apply(state, entity, row) {
       const entry = pick(row, 'id scene_id title quantity version decision disposed_at pack_status box_id unpack_status');
       const snap = row.snapshot || {};
       entry.room = snap.location || '';
-      const fields = [snap.brand, snap.model, ...(snap.tags || []), snap.size_hint && snap.size_hint.toUpperCase()];
+      entry.originalName = snap.name || '';
+      const fields = [snap.name !== row.title && snap.name, snap.brand, snap.model, ...(snap.tags || []), snap.size_hint && snap.size_hint.toUpperCase()];
       entry.spec = Array.from(new Set(fields.filter(Boolean))).join(' ');
       entry.distinction = snap.distinction || '';
       // Null is a known empty field. Missing keys in historical snapshots
@@ -195,7 +196,8 @@ function group(state, id) {
     if (pending) section.pending++;
     else completed++;
     const label = labels[status] || (phase === 'packing' ? '待打包' : '待核对');
-    section.rows.push({ ...row, label: label + (row.disposed_at ? ' · 已处理' : ''), pending,
+    // Push acknowledgements can refresh individual rows before a full replay.
+    section.rows.push({ ...row, identity: state.hasNamedIdentityProjection ? row.identity : undefined, label: label + (row.disposed_at ? ' · 已处理' : ''), pending,
       warning: status === 'damaged' || status === 'missing' });
   });
   const list = Array.from(groups.values()).sort((a, b) => a.code.localeCompare(b.code));
@@ -338,9 +340,9 @@ function createMoving(send = request) {
     save(owner, state);
   }
   async function pull(cache, account, pat) {
-    // Older projections dropped field boundaries and units. Replay only into this private
+    // Older projections dropped names or specs. Replay only into this private
     // pull copy, after pending writes; a failed replay never publishes a cursor.
-    if (!cache.hasIdentityProjection) cache.cursor = '0';
+    if (!cache.hasNamedIdentityProjection) cache.cursor = '0';
     let page;
     do {
       page = await send(pat, '/sync/changes?limit=100&since=' + encodeURIComponent(cache.cursor));
@@ -468,7 +470,7 @@ function createMoving(send = request) {
       await pull(cache, account, pat);
       const state = load(account);
       const { scenes, boxes, entries, cursor } = cache;
-      save(account, { ...state, scenes, boxes, entries, cursor, hasIdentityProjection: true });
+      save(account, { ...state, scenes, boxes, entries, cursor, hasNamedIdentityProjection: true });
       if (!state.queue.length) break;
     }
   }
@@ -504,7 +506,7 @@ function createMoving(send = request) {
       const latest = load(account);
       if (!latest.blocked || latest.queue[0].client_op_id !== id) throw new Error('请重新核对');
       save(account, { ...latest, scenes: state.scenes, boxes: state.boxes, entries: state.entries,
-        cursor: state.cursor, hasIdentityProjection: true, queue: latest.queue.filter(op => !drop.has(op.client_op_id)), blocked: false, conflict: null, boxMessage: null });
+        cursor: state.cursor, hasNamedIdentityProjection: true, queue: latest.queue.filter(op => !drop.has(op.client_op_id)), blocked: false, conflict: null, boxMessage: null });
     }).finally(() => { running = null; });
     return running;
   }

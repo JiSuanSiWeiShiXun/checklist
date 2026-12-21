@@ -88,3 +88,29 @@ func TestMergedRowAtomicity(t *testing.T) {
 		equal(t, object(row)["decision"], "keep")
 	}
 }
+
+func TestCommonTitlePreservesInventoryNames(t *testing.T) {
+	c := newClient(t)
+	first := c.post("items", obj{"name": "adapter 65W"})
+	second := c.post("items", obj{"name": "adapter 18W"})
+	for _, channel := range []string{"mcp", "rest"} {
+		s := c.post("scenes", obj{"type": "move", "title": channel})
+		path := "scenes/" + str(s, "id") + "/items"
+		if channel == "mcp" {
+			c.call("add_scene_entries", obj{"scene": s["id"], "entries": []obj{
+				{"item": first["name"], "title": "adapter"}, {"item": second["name"], "title": "adapter"},
+			}})
+		} else {
+			for _, it := range []obj{first, second} {
+				c.post(path, obj{"item_id": it["id"], "title": "adapter"})
+			}
+		}
+		names := obj{}
+		for _, entry := range array(c.get(path)["items"]) {
+			r := object(entry)
+			equal(t, r["title"], "adapter")
+			names[str(r, "item_id")] = object(r["snapshot"])["name"]
+		}
+		equal(t, names, obj{str(first, "id"): first["name"], str(second, "id"): second["name"]})
+	}
+}

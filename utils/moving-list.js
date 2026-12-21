@@ -3,8 +3,9 @@
 function collectMerges(group, visible, confirmed, merges) {
   const matching = new Map();
   for (const row of group.rows) {
-    if (!row.identity) continue;
-    const key = JSON.stringify([row.title, row.identity, row.distinction || '', row.label]);
+    // Older projections had every spec except the original inventory name.
+    if (!row.originalName || !row.identity) continue;
+    const key = JSON.stringify([row.title, row.originalName, row.identity, row.distinction || '', row.label]);
     if (!matching.has(key)) matching.set(key, []);
     matching.get(key).push(row);
   }
@@ -13,7 +14,7 @@ function collectMerges(group, visible, confirmed, merges) {
     const first = rows[0];
     const ids = rows.map(r => r.id);
     // A changed specification, quantity or roster needs a new confirmation.
-    const key = JSON.stringify([first.title, first.identity, first.distinction || '',
+    const key = JSON.stringify([first.title, first.originalName, first.identity, first.distinction || '',
       rows.map(r => [r.id, r.quantity || 1]).sort()]);
     const merged = confirmed.has(key);
     const quantity = rows.reduce((n, r) => n + (r.quantity || 1), 0);

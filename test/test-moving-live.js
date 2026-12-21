@@ -255,6 +255,39 @@ async function verifyPacking(client) {
   }
 }
 
+async function verifyCommonTitle(client) {
+  let screen;
+  global.getApp = () => ({ moving: client });
+  global.Page = def => { screen = { ...def, visible: true, setData(v) { Object.assign(this.data, v); } }; };
+  delete require.cache[require.resolve('../pages/moving/moving')];
+  require('../pages/moving/moving');
+  const { id } = await api('/scenes', { type: 'move', title: 'Common title' });
+  const path = '/scenes/' + id;
+  const { items } = await api('/items', { items: [{ name: 'adapter 65W' }, { name: 'adapter 18W' }] });
+  const rows = [];
+  for (const item of items) {
+    const row = await api(path + '/items', { item_id: item.id, title: 'adapter' });
+    await api('/scene-items/' + row.id, { decision: 'keep' }, 'PATCH');
+    rows.push(row);
+  }
+  await approved(path + '/advance', { to_phase: 'packing' });
+  screen.selected = id;
+  await screen.refresh();
+  assert.deepEqual(screen.data.list.merges, {});
+  assert.deepEqual(screen.data.scene.groups[0].rows.map(r => r.spec).sort(), ['adapter 18W', 'adapter 65W']);
+  online = false;
+  screen.inputBox({ detail: { value: 'A' } });
+  screen.onRow({ currentTarget: { dataset: { id: rows[0].id } } });
+  await assert.rejects(client.sync(), /离线/);
+  online = true;
+  const reboot = createMoving();
+  await reboot.connect(pat);
+  await reboot.sync();
+  assert.equal((await api('/scene-items/' + rows[0].id)).pack_status, 'packed');
+  assert.equal((await api('/scene-items/' + rows[1].id)).pack_status, 'pending');
+  console.log('PASS common scene title, distinct original names, one offline pack');
+}
+
 async function verifyLargeBox(client) {
   const { id } = await api('/scenes', { type: 'move', title: '201 pending' });
   const path = '/scenes/' + id;
@@ -417,6 +450,7 @@ async function main() {
   assert.equal((await api('/scenes')).items.filter(s=>s.type==='general').length,1);
   await verifyBoxDialogs(client);
   await verifyPacking(client);
+  await verifyCommonTitle(client);
   await verifyLargeBox(client);
   console.log('PASS Compose: offline restart, 13 ordered operations, report, legacy import and deduplication');
 }

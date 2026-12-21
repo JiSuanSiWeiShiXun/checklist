@@ -248,10 +248,13 @@ async function distinctions() {
 }
 async function reliableIdentity() {
   seed(4);
-  const known = { brand: null, model: null, size_hint: null, tags: [], unit: null, fragile: false, valuable: false };
+  const known = { name: '同名', brand: null, model: null, size_hint: null, tags: [], unit: null, fragile: false, valuable: false };
   const rows = Object.values(cache().entries);
   rows.forEach(row => { row.title = '同名'; });
-  cache().hasDetails = true; // Previous version only kept a display string.
+  // The previous projection kept specs but omitted the inventory name.
+  cache().hasIdentityProjection = true;
+  const legacy = [null, null, null, [], null, false, false];
+  rows.forEach(row => { row.identity = legacy; });
   const old = createMoving();
   old.enqueue([{ id: '4', patch: { pack_status: 'packed', box: 'A01' } }]);
   const firstID = cache().queue[0].client_op_id;
@@ -273,14 +276,17 @@ async function reliableIdentity() {
       return { results: [{ client_op_id: op.client_op_id, conflicts: [], row: { ...rows[op.id - 1], version: 2, pack_status: 'packed', box_id: '1' } }] };
     }
     if (path.endsWith('since=half')) throw new Error('断开');
-    if (!cache().hasIdentityProjection) assert(path.endsWith('since=0'));
+    if (!cache().hasNamedIdentityProjection) assert(path.endsWith('since=0'));
     return { cursor: interrupt ? 'half' : 'full', has_more: interrupt, changes: specs.map((fields, i) => ({
       entity: 'scene_items', row: { ...rows[i], snapshot: { ...known, ...fields } }
     })) };
   });
   await client.connect('test');
   await assert.rejects(client.sync(), /断开/);
-  assert.equal(cache().entries[1].identity, undefined);
+  assert.deepEqual(cache().entries[1].identity, legacy);
+  // Even individually refreshed rows cannot offer a merge before a full replay.
+  cache().entries[1].originalName = cache().entries[2].originalName = '同名';
+  assert.deepEqual(open(client).data.list.merges, {});
   assert.equal(cache().cursor, '1');
   assert.equal(client.snapshot().scene.completed, 2);
   interrupt = false;
@@ -294,6 +300,18 @@ async function reliableIdentity() {
     assert.equal(cache().entries[1].spec, cache().entries[2].spec);
     assert.deepEqual(page.data.list.merges, {});
   }
+  specs = [{ name: 'adapter 65W' }, { name: 'adapter 18W' }];
+  await page.refresh();
+  assert.deepEqual(page.data.list.merges, {});
+  assert.equal(cache().entries[1].spec, 'adapter 65W');
+  assert.equal(cache().entries[2].spec, 'adapter 18W');
+  specs = [{ name: 'adapter' }, { name: 'adapter' }];
+  await page.refresh();
+  page.toggleMerge(tap({ id: '1' }));
+  specs = [{}, {}];
+  await page.refresh();
+  modal.success({ confirm: true });
+  assert.match(message, /重新预览/);
   specs = [{}, {}];
   await page.refresh();
   page.toggleMerge(tap({ id: '1' }));
@@ -321,7 +339,11 @@ async function reliableIdentity() {
 }
 async function mergeRows() {
   seed(3);
-  for (const row of Object.values(cache().entries)) row.identity = [null, null, null, [], null, false, false];
+  cache().hasNamedIdentityProjection = true;
+  for (const row of Object.values(cache().entries)) {
+    row.originalName = '杯子';
+    row.identity = [null, null, null, [], null, false, false];
+  }
   cache().entries[3].identity[3] = ['蓝色'];
   Object.assign(cache().entries[1], { title: '杯子', room: '书房', quantity: 2 });
   Object.assign(cache().entries[2], { title: '杯子', room: '客厅' });
