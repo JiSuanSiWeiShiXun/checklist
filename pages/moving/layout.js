@@ -1,4 +1,22 @@
 // Presentation only. Never pass the visible subset back as a guard roster.
+function protectUnitBreaks(value) {
+  return String(value || '').replace(/(\d+(?:\.\d+)?)(\s*)(W|V|A|Hz|GB|TB|MB|cm|mm|m|英寸|厘米|毫米|盒|个|件|条|套|台|只|本|张|瓶|包|组)(?=\b|[\u4e00-\u9fff]|$)/gi, '$1\u00a0$3');
+}
+
+function unitLabel(rows) {
+  if (!rows.length) return '0 件';
+  const units = new Map();
+  for (const row of rows) {
+    const unit = String(row.unit || '件').trim() || '件';
+    units.set(unit, (units.get(unit) || 0) + (row.quantity || 1));
+  }
+  return Array.from(units, ([unit, count]) => `${count} ${unit}`).join('、');
+}
+
+function countLabel(rows) {
+  if (!rows.length) return '空箱';
+  return `${unitLabel(rows)}（${rows.length} 条记录）`;
+}
 function boxLayout(scene, list, code) {
   const packing = scene.phase === 'packing';
   const unpacking = scene.phase === 'unpacking';
@@ -8,9 +26,11 @@ function boxLayout(scene, list, code) {
     const rows = group ? group.rows : [];
     const checked = rows.filter(r => !r.pending).length;
     const exceptions = rows.filter(r => r.warning).length;
+    const pendingRows = rows.filter(r => r.pending);
     return { code: box.code, room: box.room, roomShort: Array.from(box.room || '').slice(0, 3).join(''),
       compact: Array.from(box.code).length > 4, total: rows.length, checked, exceptions,
-      pending: rows.length - checked, pieces: group ? group.pending : 0 };
+      pending: rows.length - checked, pieces: group ? group.pending : 0,
+      countLabel: countLabel(rows), piecesLabel: unitLabel(pendingRows) };
   });
   let current = rail.find(b => b.code === code);
   if (unpacking && !current) current = rail.find(b => b.pending) || rail[0];
@@ -21,7 +41,7 @@ function boxLayout(scene, list, code) {
     const { id, title: name, quantity, unit, fragile, valuable, spec, distinction,
       damageLabel, disposal, disposed_at, warning, pending, label, pack_status } = row;
     sections.get(key).rows.push({ id, title: name, quantity, unit, fragile, valuable, spec,
-      distinction, damageLabel, disposal, disposed_at, warning, pending, label, pack_status });
+      specText: protectUnitBreaks(spec), distinction, damageLabel, disposal, disposed_at, warning, pending, label, pack_status });
   };
   let packed = 0, carried = 0;
   for (const group of scene.groups) {

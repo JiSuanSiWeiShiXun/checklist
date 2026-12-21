@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { createMoving } = require('../utils/moving');
+const { boxLayout } = require('../pages/moving/layout');
 const storage = new Map();
 let modal, sheet, message;
 global.wx = {
@@ -65,6 +66,47 @@ function boxLabelStyles() {
     }
   }
 }
+function boxCountLabels() {
+  const scene = { phase: 'packing', boxList: [{ code: 'A01', room: '书房' }], groups: [{ code: 'A01', key: 'box:A01', title: 'A01', pending: 5, rows: [
+    { id: '1', quantity: 3, unit: '件', pending: true, pack_status: 'packed' },
+    { id: '2', quantity: 2, unit: '盒', pending: true, pack_status: 'packed' },
+  ] }] };
+  const list = { visible: { 1: true, 2: true } };
+  const rail = boxLayout(scene, list, 'A01').rail[0];
+  assert.equal(rail.countLabel, '3 件、2 盒（2 条记录）');
+  assert.equal(rail.piecesLabel, '3 件、2 盒');
+}
+
+function movingTemplateContracts() {
+  const wxml = require('node:fs').readFileSync(require.resolve('../pages/moving/moving.wxml'), 'utf8');
+  const contracts = [
+    ['phase remains visible', /class="stage"[^>]*>\{\{scene\.phaseName\}\}/],
+    ['completion counts', /拆箱已核对 \{\{scene\.report\.checked\}\}\/\{\{scene\.report\.packed\}\}/],
+    ['completion breakdown', /待处理 \{\{scene\.report\.outstanding\}\} · 损坏 \{\{scene\.report\.damaged\}\} · 丢失 \{\{scene\.report\.missing\}\}/],
+    ['writeback breakdown', /写回结果：\{\{scene\.report\.writebackWritten\}\} 件已写回 · \{\{scene\.report\.writebackSkipped\}\} 件未写回/],
+    ['damage destination action', /(?:bind|catch)tap="chooseDamage"/],
+    ['disposal action', /(?:bind|catch)tap="dispose"/],
+    ['conflict local value', /本机<view>\{\{conflict\.localText\}\}<\/view>/],
+    ['conflict server value', /服务器<view>\{\{conflict\.serverText\}\}<\/view>/],
+    ['conflict list name', /\{\{blockedTitle\}\}/],
+    ['pending phase list name', /class="scene-title"[^>]*>「\{\{awaitingPhase\.title\}\}」/],
+    ['box recovery action', /bindtap="reselectBox"/],
+    ['offline confirmation banner', /等待联网确认/],
+    ['box unit count', /\{\{item\.countLabel\}\}/],
+  ];
+  const check = source => {
+    for (const [name, pattern] of contracts) assert.match(source, pattern, `moving.wxml contract missing: ${name}`);
+  };
+  check(wxml);
+  // Each critical binding is guarded independently so a template-only deletion
+  // cannot be hidden by view-model tests.
+  for (const [name, pattern] of contracts) {
+    const mutated = wxml.replace(pattern, '');
+    assert.notEqual(mutated, wxml, `contract pattern did not match: ${name}`);
+    assert.throws(() => check(mutated), /moving\.wxml contract missing/, `deleting ${name} must fail`);
+  }
+}
+
 async function packingLayout() {
   for (const count of [60, 300]) {
     seed(count);
@@ -249,7 +291,7 @@ async function remainingPieces() {
   assert.deepEqual(box().rows.map(r => r.unpack_status), ['ok', 'damaged', 'missing', 'ok', 'ok']);
   page.onUnload();
   const read = file => require('node:fs').readFileSync(require.resolve(file), 'utf8');
-  assert.match(read('../pages/moving/moving.wxml'), /class="link check-all" bindtap="checkAll"[^>]+>其余 {{layout.current.pieces}} 件完好/);
+  assert.match(read('../pages/moving/moving.wxml'), /class="link check-all" bindtap="checkAll"[^>]+>其余 {{layout.current.piecesLabel}}完好/);
   assert.match(read('../pages/moving/moving.wxss'), /\.link\s*\{[^}]*min-height: var\(--tap-min\)/);
   assert.match(read('../pages/moving/moving.wxss'), /\.moving\s*\{[^}]*--tap-min:\s*44px/);
 }
@@ -423,6 +465,8 @@ async function distinctions() {
   assert.equal(page.data.list.count, 0);
   page.clearFilters();
   page.editDistinction(tap({ id: '3' }));
+  assert.equal(modal.title, '补充区别（仅本次搬家）');
+  assert.equal(modal.placeholderText, '如：65W 白色或手机用');
   modal.success({ confirm: true, content: ' 手机用 ' });
   assert.equal(cache().queue.length, 1);
   assert.equal(page.data.scene.completed, 0);
@@ -771,6 +815,8 @@ async function account() {
 }
 (async () => {
   boxLabelStyles();
+  movingTemplateContracts();
+  boxCountLabels();
   await packingLayout();
   await unpackingLayout();
   await boxes();

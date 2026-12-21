@@ -1,5 +1,6 @@
 <view class="moving {{keyboard ? 'typing' : ''}}" style="bottom: {{keyboard || 0}}px">
   <view class="stat" bindtap="toggleDetails">
+    <view wx:if="{{scene && !settings}}" class="stage">{{scene.phaseName}}</view>
     <view class="state {{offline || unreachable || queued || blocked ? 'attention' : ''}}">
       {{!owner ? '本机模式' : offline || unreachable ? '离线' : !connected ? '未连接' : syncing ? '同步中' : queued || blocked || error ? '已连接' : '已同步'}}{{queued ? ' · ' + queued + ' 项待同步' : ''}}{{blocked ? ' · 同步暂停' : ''}} ▾
     </view>
@@ -28,6 +29,8 @@
     </view>
     <view wx:if="{{blocked && !settings}}" class="notice">
       <view>「{{blockedTitle}}」同步暂停 · {{conflict ? conflict.title : serverSummary}}</view>
+      <view wx:if="{{boxRecovery}}" class="hint">后续操作引用的箱号已不存在，请重新选择后继续同步。</view>
+      <button wx:if="{{boxRecovery}}" class="secondary" disabled="{{!connected || syncing}}" bindtap="reselectBox">重新选择已有箱号</button>
       <view class="link" bindtap="deferConflict">{{deferred ? '继续处理' : '稍后处理 · 保留队列'}}</view>
       <block wx:if="{{!deferred}}">
         <view class="comparison" wx:if="{{conflict}}">
@@ -71,7 +74,7 @@
           <view class="slot-head"><text class="code {{item.compact ? 'compact' : ''}}">{{item.code}}</text>
             <text wx:if="{{scene.phase === 'unpacking' && item.total && (item.exceptions || !item.pending)}}" class="{{item.exceptions ? 'warning' : ''}}">{{item.exceptions ? '!' + item.exceptions : '✓'}}</text>
           </view>
-          <view class="room"><text>{{item.roomShort}}</text><text>{{!item.total ? '空' : scene.phase === 'unpacking' ? item.checked + '/' + item.total : item.total}}</text></view>
+          <view class="room"><text>{{item.roomShort}}</text><text>{{item.countLabel}}</text></view>
         </view>
         <view wx:if="{{scene.phase === 'packing'}}" class="slot new-box" bindtap="newBox">＋ 新箱</view>
       </scroll-view>
@@ -80,7 +83,8 @@
           <view class="summary">拆箱已核对 {{scene.report.checked}}/{{scene.report.packed}}</view>
           <view class="hint">待处理 {{scene.report.outstanding}} · 损坏 {{scene.report.damaged}} · 丢失 {{scene.report.missing}}</view>
           <view wx:if="{{scene.report.undecidedDamage}}" class="notice">{{scene.report.undecidedDamage}} 件损坏物品待确认去向，不写回物品库。{{scene.finalized_at ? '请另行核对物品库。' : '请在下方选择去向并同步，再预览写回。'}}</view>
-          <view wx:if="{{scene.finalized_at}}" class="hint">已写回物品库。此后补记只更新本清单，物品库请另外核对。</view>
+          <view wx:if="{{scene.finalized_at}}" class="hint">写回结果：{{scene.report.writebackWritten}} 件已写回 · {{scene.report.writebackSkipped}} 件未写回 · {{scene.report.writebackUnknown}} 件未记录；此后补记只更新本清单。</view>
+          <view wx:if="{{scene.finalized_at && scene.report.writebackSkipped}}" class="notice">有物品未写回物品库，请按每行原因另行处理。</view>
         </block>
         <block wx:if="{{scene.total}}">
           <view class="find">
@@ -103,7 +107,7 @@
               <view class="details">
                 <view class="name">{{item.title}}<text wx:if="{{list.merges[item.id].merged}}"> ×{{list.merges[item.id].quantity}}{{item.unit}}</text><text wx:elif="{{item.quantity > 1 || item.unit}}"> ×{{item.quantity}}{{item.unit}}</text></view>
                 <view wx:if="{{item.fragile || item.valuable || item.spec || item.distinction || list.ambiguous[item.id]}}" class="spec">
-                  <text wx:if="{{item.fragile}}" class="flag">易碎</text><text wx:if="{{item.valuable}}" class="flag valuable">贵重</text>{{item.spec || item.distinction ? item.spec : '没有规格'}} {{item.distinction}}
+                  <text wx:if="{{item.fragile}}" class="flag">易碎</text><text wx:if="{{item.valuable}}" class="flag valuable">贵重</text>{{item.specText || item.distinction ? (item.specText || '没有规格') : '没有规格'}} {{item.distinction}}
                 </view>
                 <view wx:if="{{!list.merges[item.id].merged && list.editable[item.id] && scene.phase !== 'done'}}" class="link" catchtap="editDistinction" data-id="{{item.id}}">{{list.ambiguous[item.id] ? '同名，待补充区别' : '修改区别'}}</view>
                 <view wx:if="{{list.merges[item.id]}}" class="link" catchtap="toggleMerge" data-id="{{item.id}}">{{list.merges[item.id].merged ? '撤销合并' : '合并相同物品 · 预览'}}</view>
@@ -139,17 +143,18 @@
       <view class="buttons"><view class="secondary" bindtap="cancelPanel">取消</view><view wx:if="{{panel.confirmText}}" class="primary" bindtap="confirmPanel">{{panel.confirmText}}</view></view>
     </view>
     <view wx:elif="{{scene.phase !== 'done' && !blocked}}" class="footer">
-      <view wx:if="{{scene.phase === 'packing' || scene.phase === 'unpacking'}}" class="destination {{box.length > 4 || layout.current.room.length > 8 ? 'wide' : ''}}">
+      <view wx:if="{{scene.phase === 'packing' || scene.phase === 'unpacking'}}" class="destination {{box.length > 4 || (layout.current && layout.current.room.length > 8) ? 'wide' : ''}}">
         <view class="big {{box.length > 4 ? 'compact' : ''}}" wx:if="{{box}}">{{box}}</view>
         <view class="caption">
-          <view wx:if="{{layout.current.room}}">{{layout.current.room}}</view>
+          <view wx:if="{{layout.current && layout.current.countLabel}}">· {{layout.current.countLabel}}</view>
+          <view wx:if="{{layout.current && layout.current.room}}">{{layout.current.room}}</view>
           <view class="small" wx:if="{{undo}}">已装入{{undo.title}} · {{undo.code}}</view>
           <view class="small" wx:elif="{{scene.phase === 'unpacking'}}">还剩 {{layout.current.pending || 0}} 项</view>
           <view class="small" wx:else>{{needBox ? '先在左边选箱子' : '点物品就装入，长按可随身带'}}</view>
         </view>
       </view>
       <view wx:if="{{undo}}" class="secondary" bindtap="undoPack">撤销</view>
-      <view wx:if="{{scene.phase === 'unpacking' && layout.current.pieces}}" class="link check-all" bindtap="checkAll" data-code="{{box}}">其余 {{layout.current.pieces}} 件完好{{list.active ? '（含隐藏项）' : ''}}</view>
+      <view wx:if="{{scene.phase === 'unpacking' && layout.current.pieces}}" class="link check-all" bindtap="checkAll" data-code="{{box}}">其余 {{layout.current.piecesLabel}}完好{{list.active ? '（含隐藏项）' : ''}}</view>
       <view wx:if="{{scene.completed === scene.total}}" class="primary" bindtap="advance">开始{{phaseNames[phaseIndex + 1]}}</view>
       <view wx:elif="{{scene.phase === 'sorting'}}">点物品选择去向 · 还剩 {{scene.total - scene.completed}} 项</view>
     </view>

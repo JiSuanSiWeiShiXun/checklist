@@ -417,7 +417,7 @@ Page({
     if (!action || action.guard.rows.length !== 1 || action.guard.phase === 'done') return;
     const find = scene => scene && scene.groups.reduce((found, g) => found || g.rows.find(r => r.id === id), null);
     const row = find(this.data.scene);
-    wx.showModal({ title: '补充区别', editable: true, content: row.distinction || '', placeholderText: '如：65W 白色、手机用（仅本次搬家）',
+    wx.showModal({ title: '补充区别（仅本次搬家）', editable: true, content: row.distinction || '', placeholderText: '如：65W 白色或手机用',
       success: ({ confirm, content }) => {
         if (!confirm || !this.visible) return;
         const distinction = (content || '').trim();
