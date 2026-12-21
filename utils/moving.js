@@ -340,7 +340,7 @@ function createMoving(send = request) {
         list: describeList(rejected, state) } : null,
       blockedTitle: discarded.length ? discarded[0].context.sceneTitle : '',
       serverSummary: conflict ? conflict.serverText : state.boxMessage || '请重新获取服务器进度',
-      migrated: !!state.migrated, conflict, blocked: !!state.blocked, blockedID: state.blocked && state.queue.length ? state.queue[0].client_op_id : null,
+      migrated: !!state.migrated, conflict, boxRecovery: state.boxRecovery || null, blocked: !!state.blocked, blockedID: state.blocked && state.queue.length ? state.queue[0].client_op_id : null,
       pendingAdvance };
   }
   async function connect(value) {
@@ -593,17 +593,38 @@ function createMoving(send = request) {
       return;
     }
     if (choice !== 'server' || (key && (!state.conflict || conflictView(state).key !== key))) throw new Error('请重新核对');
-    const drop = new Set(dependents(state.queue).map(op => op.client_op_id));
+    const droppedOps = dependents(state.queue);
+    const drop = new Set(droppedOps.map(op => op.client_op_id));
+    const droppedBoxes = new Set(droppedOps.map(op => op.patch && op.patch.box).filter(Boolean));
     // Commit the refresh and queue decision together. A failed pull or storage
     // write leaves the original queue and conflict intact for the next try.
     running = pull(state, account, pat).then(() => {
       if (owner !== account || token !== pat) throw new Error('连接已变更');
       const latest = load(account);
       if (!latest.blocked || latest.queue[0].client_op_id !== id) throw new Error('请重新核对');
+      const queue = latest.queue.filter(op => !drop.has(op.client_op_id));
+      const recovery = queue.filter(op => op.patch && droppedBoxes.has(op.patch.existing_box))
+        .map(op => ({ id: op.client_op_id, code: op.patch.existing_box }));
       save(account, { ...latest, scenes: state.scenes, boxes: state.boxes, entries: state.entries,
-        cursor: state.cursor, hasNamedIdentityProjection: true, hasReconciliationProjection: true, queue: latest.queue.filter(op => !drop.has(op.client_op_id)), blocked: false, conflict: null, boxMessage: null });
+        cursor: state.cursor, hasNamedIdentityProjection: true, hasReconciliationProjection: true, queue,
+        blocked: recovery.length > 0, conflict: null, boxMessage: recovery.length ? '箱号已不存在，请重新选择精确箱号' : null, boxRecovery: recovery.length ? recovery : null });
     }).finally(() => { running = null; });
     return running;
+  }
+  function reselectBox(account, operationID, code) {
+    if (running || account !== owner || !code) throw new Error('请重新核对账号与箱号');
+    const state = load(owner);
+    const recovery = (state.boxRecovery || []).find(item => item.id === operationID);
+    if (!state.blocked || !recovery || !state.boxes || !Object.values(state.boxes).some(box => box.code === code)) {
+      throw new Error('请先同步并选择已有箱号');
+    }
+    const op = state.queue.find(item => item.client_op_id === operationID);
+    if (!op) throw new Error('请重新核对操作');
+    op.patch.existing_box = code;
+    state.blocked = false;
+    state.boxMessage = null;
+    state.boxRecovery = null;
+    save(owner, state);
   }
   function withdrawRejected(account, id) {
     if (running || !owner || account !== owner) throw new Error('请重新核对账号');
@@ -659,7 +680,8 @@ function createMoving(send = request) {
     if (migration === batch) migration = null;
     return result.scenes.length;
   }
-  return { connect, disconnect, snapshot, setMerge, enqueue, advance, sync, previewMigration, migrate, resetTrial, clearTrial, withdrawRejected, resetBlocked, approveAdvance };
+  return { connect, disconnect, snapshot, setMerge, enqueue, advance, sync, previewMigration, migrate, resetTrial, clearTrial, withdrawRejected, reselectBox, resetBlocked, approveAdvance };
 }
 
 module.exports = { createMoving, phases, phaseNames, labels, damageOptions };
+

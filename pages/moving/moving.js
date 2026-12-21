@@ -209,6 +209,17 @@ Page({
         try { app.moving.resetTrial(owner); this.render(); this.refresh(); } catch (err) { toast(err.message); }
       } });
   },
+  reselectBox() {
+    const { owner, boxRecovery, scene } = this.data;
+    if (!boxRecovery || !boxRecovery.length || !scene) return;
+    wx.showModal({ title: '重新选择箱号', editable: true, placeholderText: '输入当前已有的精确箱号', success: ({ confirm, content }) => {
+      if (!confirm || !this.visible || this.data.owner !== owner) return;
+      const code = (content || '').trim();
+      if (!scene.boxList.some(box => box.code === code)) return toast('请选择已同步的箱号，不能猜测');
+      try { app.moving.reselectBox(owner, boxRecovery[0].id, code); this.render(); this.refresh(); }
+      catch (err) { toast(err.message); }
+    } });
+  },
   deferConflict() { this.setData({ deferred: !this.data.deferred }); },
   resolveConflict(e) {
     const { blockedID, discardList, owner, conflict } = this.data;

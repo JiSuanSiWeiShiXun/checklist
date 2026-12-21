@@ -49,6 +49,8 @@
   </view>
   <view wx:if="{{blocked}}" class="notice">
     <view>「{{blockedTitle}}」同步暂停 · {{conflict ? conflict.title : serverSummary}}</view>
+    <view wx:if="{{boxRecovery}}" class="hint">后续操作引用的箱号已不存在，请重新选择后继续同步。</view>
+    <button wx:if="{{boxRecovery}}" class="secondary" disabled="{{!connected || syncing}}" bindtap="reselectBox">重新选择已有箱号</button>
     <view class="link" bindtap="deferConflict">{{deferred ? '继续处理' : '稍后处理 · 保留队列'}}</view>
     <block wx:if="{{!deferred}}">
       <view class="comparison" wx:if="{{conflict}}">
