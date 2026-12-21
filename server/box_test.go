@@ -3,6 +3,20 @@ package main
 import "testing"
 
 func TestBoxCodes(t *testing.T) {
+	t.Run("manual input", func(t *testing.T) {
+		c := newClient(t)
+		s, e, _ := move(c)
+		path := "scenes/" + s + "/boxes"
+		c.confirmed("POST", "scenes/"+s+"/advance", obj{"to_phase": "packing"})
+		b := c.post(path, obj{"code": " \uFEFFB02\u3000"})
+		equal(t, b["code"], "B02")
+		c.request("POST", path, obj{"code": "\uFEFF "}, 400, "")
+		c.request("PATCH", "scene-items/"+e, obj{"pack_status": "packed", "existing_box": "\uFEFFB02"}, 409, "")
+		c.request("POST", path, obj{"code": "1234567890123456789012345"}, 400, "")
+		packed := c.request("PATCH", "scene-items/"+e, obj{"pack_status": "packed", "box": "\uFEFFB02"}, 200, "")
+		equal(t, packed["box_id"], b["id"])
+		c.call("manage_boxes", obj{"scene": s, "action": "create", "fields": obj{"code": "\uFEFFB02"}}, true)
+	})
 	for _, channel := range []string{"REST", "MCP", "sync"} {
 		t.Run(channel, func(t *testing.T) {
 			c := newClient(t)

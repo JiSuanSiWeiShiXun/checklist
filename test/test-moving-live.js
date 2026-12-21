@@ -193,7 +193,7 @@ async function verifyPacking(client) {
     const select = code => screen.chooseBox({ currentTarget: { dataset: { code } } });
     if (mode.startsWith('offline')) online = false;
     if (fresh) {
-      screen.inputBox({ detail: { value: 'B02' } });
+      screen.inputBox({ detail: { value: ' \uFEFFB02\u3000' } });
       tap(1);
     }
     assert(screen.data.scene.groups.some(g => g.code === 'B02'));

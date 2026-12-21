@@ -87,6 +87,39 @@ async function offlinePage() {
   assert.equal(again.snapshot().queued, 11);
 }
 
+async function literalBoxSelection() {
+  const { send } = await setup();
+  const cache = storage.get('moving_v1:alice');
+  cache.scenes.s.phase = 'packing';
+  const codes = ['A01', '\uFEFFB02', 'B02'];
+  for (const [index, code] of codes.entries()) {
+    const id = ['a', 'b', 'c'][index];
+    cache.boxes[id] = { id, code, scene_id: 's' };
+    cache.entries[id] = { ...row, id, decision: 'keep', pack_status: 'packed', box_id: id };
+  }
+  const moving = createMoving(send);
+  let screen;
+  global.getApp = () => ({ moving });
+  global.Page = def => { screen = { ...def, visible: true, setData(v) { Object.assign(this.data, v); } }; };
+  wx.showActionSheet = ({ success }) => success({ tapIndex: 0 });
+  delete require.cache[require.resolve('../pages/moving/moving')];
+  require('../pages/moving/moving');
+  screen.render();
+  const tap = () => screen.onRow({ currentTarget: { dataset: { id: 'a' } } });
+  const target = screen.data.scene.groups.find(g => g.rows.some(r => r.id === 'b'));
+  screen.chooseBox({ currentTarget: { dataset: { code: target.code } } });
+  tap();
+  const queue = () => storage.get('moving_v1:alice').queue;
+  assert.equal(queue()[0].patch.existing_box, codes[1]);
+  assert.deepEqual(screen.data.scene.groups.find(g => g.code === codes[1]).rows.map(r => r.id).sort(), ['a', 'b']);
+  screen.inputBox({ detail: { value: ' \uFEFFB02\u3000' } });
+  tap();
+  assert.equal(queue()[1].patch.box, codes[2]);
+  screen.inputBox({ detail: { value: '1'.repeat(25) } });
+  assert.throws(tap, /箱号/);
+  assert.equal(queue().length, 2);
+}
+
 async function staleChoices() {
   const { client, send } = await setup();
   const moving = createMoving(send); // offline, rendered data may lag the durable cache
@@ -265,7 +298,7 @@ async function environments() {
 }
 
 (async () => {
-  for (const run of [environments, offlinePage, renewedPreview, staleChoices, retryAndConcurrentEdit, interruptedPull, blockedAndInvalidToken, migration]) {
+  for (const run of [environments, offlinePage, literalBoxSelection, renewedPreview, staleChoices, retryAndConcurrentEdit, interruptedPull, blockedAndInvalidToken, migration]) {
     await run();
     console.log('PASS', run.name);
   }

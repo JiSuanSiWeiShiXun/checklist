@@ -4,7 +4,19 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf16"
 )
+
+// Match the page's String.trim and UTF-16 length for manually entered codes.
+// Never normalize a selection: the stored code is its exact lookup key.
+func manualBoxCode(raw string) string {
+	code := strings.TrimFunc(raw, func(r rune) bool {
+		return r == '\uFEFF' || (r != '\u0085' && unicode.IsSpace(r))
+	})
+	require(code != "" && len(utf16.Encode([]rune(code))) <= 24)
+	return code
+}
 
 func (a *service) boxByCode(sc obj, code string) obj {
 	require(code != "")
@@ -23,7 +35,10 @@ func (a *service) box(sc obj, ref string, create bool) obj {
 	if validID(ref) {
 		return a.resolve("boxes", ref, str(sc, "id"))
 	}
-	code := strings.TrimSpace(ref)
+	code := ref
+	if create {
+		code = manualBoxCode(ref)
+	}
 	if b := a.boxByCode(sc, code); b != nil {
 		return b
 	}

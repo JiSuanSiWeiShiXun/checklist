@@ -24,7 +24,7 @@ function intent({ owner, scene, box, existingBox, blocked }, scope, target = '')
     }
   }
   const guard = { scene: scene.id, version: scene.version, phase: scene.phase, scope, target, rows };
-  return { owner, box: (box || '').trim(), existingBox: !!existingBox, guard };
+  return { owner, box: existingBox ? box : (box || '').trim(), existingBox: !!existingBox, guard };
 }
 
 Page({
@@ -197,6 +197,7 @@ Page({
     const update = patch => this.submit(action, [{ id, patch }], () => this.onRow(e, true));
     if (phase === 'packing') {
       const box = action.box;
+      if (!action.existingBox && box.length > 24) return toast('箱号最多 24 个字符');
       const pack = () => update({ pack_status: 'packed', [action.existingBox ? 'existing_box' : 'box']: box });
       if (!ask && row.status === 'pending' && box) return pack();
       const options = ['随身带', '恢复待打包'];

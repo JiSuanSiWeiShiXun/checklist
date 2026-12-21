@@ -134,7 +134,7 @@ func (a *service) editAction(table string, old, m obj, action string) obj {
 		}
 	}
 	check(m, fields)
-	for _, k := range []string{"name", "title", "code"} {
+	for _, k := range []string{"name", "title"} {
 		if _, ok := m[k]; ok {
 			m[k] = strings.TrimSpace(str(m, k))
 			require(m[k] != "")
@@ -161,6 +161,7 @@ func (a *service) editAction(table string, old, m obj, action string) obj {
 		id := str(old, "scene_id")
 		if old == nil {
 			id = str(m, "scene_id")
+			m["code"] = manualBoxCode(str(m, "code"))
 		}
 		scene := a.get("scenes", id)
 		require(scene["phase"] != "done" && scene["type"] != "general")
