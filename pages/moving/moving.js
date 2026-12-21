@@ -5,6 +5,12 @@ const app = getApp();
 const decisions = ['keep', 'sell', 'discard', 'donate', 'give_away', 'undecided'];
 const outcomes = ['ok', 'damaged', 'missing', 'found_later', 'pending'];
 
+function tokenFormat(value) {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const parts = value.trim().split('.');
+  return parts.length === 4 && parts[0] === 'qd' && uuid.test(parts[1]) && uuid.test(parts[2]) && /^[0-9a-f]{64}$/i.test(parts[3]);
+}
+
 function toast(title) {
   wx.showToast({ title, icon: 'none' });
 }
@@ -101,6 +107,7 @@ Page({
   inputToken(e) { this.pat = e.detail.value; },
   async connect() {
     if (this.data.connecting || this.data.syncing) return;
+    if (!tokenFormat(this.pat || '')) return toast('令牌格式不对，请完整粘贴');
     this.setData({ connecting: true });
     try {
       await app.moving.connect(this.pat || '');
@@ -110,10 +117,6 @@ Page({
       this.setData({ settings: false, box: '', existingBox: false });
       this.render();
       await this.refresh();
-      if (this.visible && !this.data.obsolete && !this.data.migrated && this.data.hasLegacy && !store.get('moving_prompt:' + this.data.owner)) {
-        store.set('moving_prompt:' + this.data.owner, true);
-        this.migrate();
-      }
     } catch (err) { toast(err.message); }
     finally { if (!this.unloaded) this.setData({ connecting: false }); }
   },
@@ -171,7 +174,7 @@ Page({
   },
   clearTrial() {
     const { owner } = this.data;
-    wx.showModal({ title: '清理试用缓存', content: '断开并删除账号 ' + owner + ' 在本机的搬家缓存。保留服务器数据、通用清单、分类和迁移备份。确认清理？',
+    wx.showModal({ title: '清理当前账号的搬家缓存', content: '断开并删除账号 ' + owner + ' 在本机的搬家缓存。重新联网并同步前，无法离线查看。保留服务器数据、通用清单、分类和迁移备份。确认清理？',
       confirmText: '清理', success: ({ confirm }) => {
         if (!confirm || !this.visible) return;
         try { app.moving.clearTrial(owner); this.pat = ''; this.render(); } catch (err) { toast(err.message); }

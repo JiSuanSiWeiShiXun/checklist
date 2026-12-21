@@ -181,10 +181,44 @@ async function phases() {
   assert.equal(commits, 1);
   next.onUnload();
 }
+async function account() {
+  seed(1);
+  storage.set('checklists', [{ id: 'old', title: '旧清单' }]);
+  let calls = 0;
+  const client = createMoving(async (_, path) => {
+    calls++;
+    if (calls === 1) throw new Error('令牌已失效，请重新连接');
+    if (path === '/me') return { sub: 'alice' };
+    return { cursor: '2', changes: [] };
+  });
+  const page = open(client);
+  page.inputToken(input('bad'));
+  await page.connect();
+  assert.equal(calls, 0);
+  assert.match(message, /格式不对/);
+  const id = require('node:crypto').randomUUID();
+  page.inputToken(input(['qd', id, id, '0'.repeat(64)].join('.')));
+  await page.connect();
+  assert.match(message, /已失效/);
+  await page.connect();
+  assert(page.data.scene && !page.data.settings);
+  assert.equal(modal, null);
+  assert(!JSON.stringify([...storage]).includes(id));
+  page.toggleSettings();
+  page.migrate();
+  assert.equal(modal.title, '迁移本机清单');
+  page.clearTrial();
+  assert.match(modal.content, /无法离线查看/);
+  modal.success({ confirm: true });
+  assert(!cache());
+  assert(storage.has('checklists'));
+  page.onUnload();
+}
 (async () => {
   await boxes();
   await undoPack();
   await filters();
   await phases();
+  await account();
   console.log('PASS moving flow');
 })().catch(err => { console.error(err); process.exitCode = 1; });
