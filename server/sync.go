@@ -111,7 +111,12 @@ func (a *service) push(m obj) obj {
 				}
 				if len(conflicts) > 0 {
 					slices.Sort(conflicts)
-					panic(problem{409, obj{"code": "sync_conflict", "message": "choose a version", "conflicts": conflicts, "current": row, "local": patch, "client_op_id": key}})
+					details := obj{"code": "sync_conflict", "message": "choose a version", "conflicts": conflicts, "current": row, "local": patch, "client_op_id": key}
+					// Another device may have created a box since the last pull.
+					if entity == "scene_items" && row["box_id"] != nil {
+						details["current_box_code"] = a.get("boxes", str(row, "box_id"))["code"]
+					}
+					panic(problem{409, details})
 				}
 			}
 			var out obj

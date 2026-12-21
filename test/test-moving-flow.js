@@ -65,6 +65,22 @@ async function boxes() {
   assert.equal(list().length, 9);
   page.onUnload();
 }
+async function emptyOfflineBox() {
+  seed(2);
+  const page = open(createMoving());
+  page.inputBox(input('A09'));
+  page.onRow(tap({ id: '1' }));
+  page.undoPack();
+  assert.equal(page.data.scene.boxList.find(b => b.code === 'A09').count, 0);
+  page.onUnload();
+  const next = open(createMoving());
+  assert.equal(next.data.scene.boxList.find(b => b.code === 'A09').count, 0);
+  next.chooseBox(tap({ code: 'A09' }));
+  next.onRow(tap({ id: '2' }));
+  assert.equal(cache().queue[2].patch.existing_box, 'A09');
+  assert.equal(next.data.scene.boxList.find(b => b.code === 'A09').count, 1);
+  next.onUnload();
+}
 async function undoPack() {
   seed(300);
   const page = open(createMoving());
@@ -94,6 +110,30 @@ async function undoPack() {
   assert.equal(cache().queue.length, 6);
   page.onUnload();
   assert.equal(createMoving().snapshot().scene.completed, 2);
+}
+async function remainingPieces() {
+  seed(5, 'unpacking');
+  const rows = Object.values(cache().entries);
+  rows.forEach(r => Object.assign(r, { pack_status: 'packed', box_id: '1' }));
+  rows[0].unpack_status = 'ok';
+  rows[1].unpack_status = 'damaged';
+  rows[2].unpack_status = 'missing';
+  rows[3].quantity = 3;
+  const page = open(createMoving());
+  const box = () => page.data.scene.groups[0];
+  assert.equal(box().pending, 4);
+  assert.deepEqual(box().rows.filter(r => r.warning).map(r => r.label), ['损坏', '丢失']);
+  page.search(input('物品5'));
+  page.checkAll(tap({ code: 'A01' }));
+  assert.match(modal.content, /隐藏.*剩余 4 件/);
+  modal.success({ confirm: true });
+  assert.equal(box().pending, 0);
+  assert.deepEqual(box().rows.map(r => r.unpack_status), ['ok', 'damaged', 'missing', 'ok', 'ok']);
+  page.onUnload();
+  const read = file => require('node:fs').readFileSync(require.resolve(file), 'utf8');
+  assert.match(read('../pages/moving/moving.wxml'), /class="link check-all" bindtap="checkAll"[^>]+>其余 {{section.pending}} 件完好/);
+  assert.match(read('../pages/moving/moving.wxss'), /\.link\s*\{[^}]*min-height: var\(--tap-min\)/);
+  assert.match(read('../app.wxss'), /page\s*\{[^}]*--tap-min:\s*44px/);
 }
 async function filters() {
   for (const count of [60, 300]) {
@@ -181,6 +221,34 @@ async function phases() {
   assert.equal(commits, 1);
   next.onUnload();
 }
+async function twoPreviews() {
+  seed(0);
+  cache().scenes.s.title = '第一张';
+  cache().scenes.b = { id: 'b', title: '第二张', phase: 'packing', version: 1 };
+  const client = createMoving(async (_, path, data) => {
+    if (path === '/me') return { sub: 'alice' };
+    assert(path.endsWith('/advance'));
+    const scene = cache().scenes[path.split('/')[2]];
+    return { scene: { ...scene, type: 'move', phase: data.to_phase, version: scene.version + 1 }, preview_token: 'preview' };
+  });
+  client.advance('s', 'packing');
+  client.advance('b', 'packing');
+  client.advance('b', 'unpacking');
+  const page = open(client);
+  page.chooseScene(input(1));
+  assert.equal(page.data.awaitingPhase.next, '核对结果');
+  await client.connect('test');
+  await page.refresh();
+  modal.success({ confirm: false });
+  assert.equal(page.data.awaitingPhase.title, '第二张');
+  assert.match(page.data.awaitingPhase.review, /第一张.*拆箱核对/);
+  page.continueAdvance();
+  assert.match(modal.content, /第一张.*拆箱核对/);
+  modal.success({ confirm: true });
+  await turn();
+  assert.match(page.data.awaitingPhase.review, /第二张.*拆箱核对/);
+  page.onUnload();
+}
 async function offlineUnpacking() {
   seed(1, 'sorting');
   const page = open(createMoving());
@@ -245,6 +313,113 @@ async function distinctions() {
   assert.equal(cache().entries[3].distinction, '手机用');
   assert.deepEqual(next.data.list.visible, { 3: true });
   next.onUnload();
+}
+async function resolvedConflict() {
+  seed(4);
+  const rows = Object.values(cache().entries);
+  cache().hasNamedIdentityProjection = true;
+  for (const r of rows.slice(0, 3)) Object.assign(r, { originalName: '杯子', title: '杯子', identity: [null, null, null, [], null, false, false] });
+  const offline = open(createMoving());
+  offline.toggleMerge(tap({ id: '1' }));
+  modal.success({ confirm: true });
+  offline.chooseBox(tap({ code: 'A01' }));
+  offline.onRow(tap({ id: '1' }));
+  offline.onRow(tap({ id: '4' }));
+  offline.onUnload();
+  const before = structuredClone(cache().queue);
+  let calls = 0;
+  const send = async (_, path, data) => {
+    if (path === '/me') return { sub: 'alice' };
+    if (path !== '/sync/push') return { cursor: '5', changes: [] };
+    const ops = data.operations;
+    if (++calls <= 2) {
+      assert.equal(ops.length, 3);
+      assert.equal(ops[2].base_version, calls);
+      if (calls === 2) {
+        assert.notEqual(ops[2].client_op_id, before[2].client_op_id);
+        assert.equal(ops[2].guard.rows[0].code, 'B02');
+        assert.equal(ops[2].patch.existing_box, 'A01');
+      }
+      throw Object.assign(new Error('同步失败'), { status: 409, details: { code: 'sync_conflict', client_op_id: ops[2].client_op_id,
+        current: { ...rows[2], version: calls + 1, box_id: 'remote', pack_status: 'packed' }, current_box_code: 'B02' } });
+    }
+    return { results: ops.map(op => ({ client_op_id: op.client_op_id, conflicts: [], row: {
+      ...rows[op.id - 1], version: op.base_version + 1, pack_status: 'packed', box_id: '1' } })) };
+  };
+  const client = createMoving(send);
+  await client.connect('test');
+  const page = open(client);
+  await page.refresh();
+  const { conflict, blockedID } = page.data;
+  assert.equal(page.data.error, '');
+  assert(page.data.connected && !page.data.unreachable);
+  assert.match(conflict.title, /杯子.*第 3 条.*箱号冲突，等待选择/);
+  assert.match(conflict.serverText, /箱号 B02/);
+  assert.match(conflict.localText, /箱号 A01/);
+  assert.equal(page.data.discardList.length, 3);
+  page.deferConflict();
+  assert(page.data.deferred);
+  assert.deepEqual(cache().queue, before);
+  assert.equal(createMoving().snapshot().conflict.key, conflict.key);
+  page.deferConflict();
+  page.resolveConflict(tap({ choice: 'local' }));
+  await modal.success({ confirm: true });
+  await turn();
+  assert(page.data.blocked);
+  assert.equal(page.data.queued, 4);
+  await assert.rejects(client.resetBlocked('local', blockedID, conflict.key));
+  await assert.rejects(client.resetBlocked('server', blockedID, conflict.key));
+  page.resolveConflict(tap({ choice: 'local' }));
+  await modal.success({ confirm: true });
+  await turn();
+  assert.equal(page.data.queued, 0);
+  assert.equal(page.data.scene.completed, 4);
+  page.onUnload();
+}
+async function refreshFinalization() {
+  seed(1, 'done');
+  cache().hasNamedIdentityProjection = true;
+  const client = createMoving(async (_, path) => {
+    if (path === '/me') return { sub: 'alice' };
+    assert(path.endsWith('since=0'));
+    return { cursor: '2', changes: [{ entity: 'scenes', row: { ...cache().scenes.s,
+      type: 'move', to_location_id: 'new', finalized_at: 'today' } }] };
+  });
+  await client.connect('test');
+  await client.sync();
+  assert.equal(client.snapshot().scene.finalized_at, 'today');
+  assert.equal(client.snapshot().scene.to_location_id, 'new');
+}
+async function reconciliation() {
+  seed(60, 'done');
+  const rows = Object.values(cache().entries);
+  rows.slice(0, 56).forEach(r => Object.assign(r, { pack_status: 'packed', box_id: '1', unpack_status: 'ok' }));
+  rows[0].unpack_status = 'missing';
+  rows[1].unpack_status = 'damaged';
+  rows[56].decision = 'donate';
+  rows[57].decision = 'discard';
+  rows[58].decision = 'sell';
+  Object.assign(rows[59], { decision: 'discard', disposed_at: 'yesterday' });
+  const page = open(createMoving());
+  const scene = page.data.scene;
+  assert.equal(scene.phaseName, '核对结果');
+  assert.deepEqual(scene.report, { packed: 56, checked: 56, outstanding: 3, damaged: 1, missing: 1, undecidedDamage: 1, writebackWritten: 0, writebackSkipped: 0, writebackUnknown: 0 });
+  assert.deepEqual(scene.groups.flatMap(g => g.rows.filter(r => r.pending).map(r => r.label)), ['待捐赠', '待丢弃', '待出售']);
+  page.dispose(tap({ id: '57', disposed: false }));
+  assert.equal(cache().queue[0].guard.rows[0].status, 'done');
+  assert.equal(createMoving().snapshot().scene.report.outstanding, 2);
+  page.dispose(tap({ id: '57', disposed: true }));
+  assert.deepEqual(page.data.scene.report, scene.report);
+  cache().scenes.s.to_location_id = 'home';
+  page.chooseDamage(tap({ id: '2' }));
+  assert.deepEqual(sheet.itemList, ['已搬到新家，待维修', '留在原处', '稍后决定']);
+  sheet.success({ tapIndex: 2 });
+  assert.equal(createMoving().snapshot().scene.report.undecidedDamage, 1);
+  page.chooseDamage(tap({ id: '2' }));
+  sheet.success({ tapIndex: 0 });
+  assert.equal(createMoving().snapshot().scene.report.undecidedDamage, 0);
+  assert.deepEqual(cache().queue[3].patch, { damage_choice: 'repair' });
+  page.onUnload();
 }
 async function reliableIdentity() {
   seed(4);
@@ -472,11 +647,17 @@ async function account() {
 }
 (async () => {
   await boxes();
+  await emptyOfflineBox();
   await undoPack();
+  await remainingPieces();
   await filters();
   await phases();
+  await twoPreviews();
   await offlineUnpacking();
   await distinctions();
+  await resolvedConflict();
+  await refreshFinalization();
+  await reconciliation();
   await reliableIdentity();
   await mergeRows();
   await networkStatus();

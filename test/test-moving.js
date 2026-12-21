@@ -334,6 +334,75 @@ async function blockedAndInvalidToken() {
   assert.equal(client.snapshot().scene, null);
 }
 
+async function existingBoxRecovery() {
+  let pushes = 0;
+  const { client } = await setup(async (path, data) => {
+    if (path.endsWith('since=1')) {
+      return page([
+        { entity: 'boxes', row: { id: 'gone', scene_id: 's', code: 'GONE', deleted_at: 'now' } },
+        { entity: 'boxes', row: { id: 'b01', scene_id: 's', code: 'B01' } },
+        { entity: 'boxes', row: { id: 'b02', scene_id: 's', code: 'B02' } },
+        { entity: 'boxes', row: { id: 'b03', scene_id: 's', code: 'B03' } },
+      ], '2');
+    }
+    if (path !== '/sync/push') return page();
+    pushes++;
+    if (pushes === 1) {
+      const op = data.operations[0];
+      throw Object.assign(new Error('箱号冲突'), { status: 409, details: {
+        code: 'sync_conflict', client_op_id: op.client_op_id,
+        current: { ...storage.get('moving_v1:alice').entries.a, version: 2, box_id: 'remote', pack_status: 'packed' },
+        current_box_code: 'REMOTE',
+      } });
+    }
+    return { results: data.operations.map(op => ({ client_op_id: op.client_op_id, conflicts: [],
+      row: { ...storage.get('moving_v1:alice').entries[op.id], ...op.patch, version: op.base_version + 1 } })) };
+  });
+  const state = storage.get('moving_v1:alice');
+  state.scenes.s.phase = 'packing';
+  state.boxes.gone = { id: 'gone', scene_id: 's', code: 'GONE' };
+  for (const id of ['c', 'd', 'e', 'f']) state.entries[id] = { ...state.entries.a, id, title: id };
+  storage.set('moving_v1:alice', state);
+
+  // First undo restores A to a box, the second undo switches B back to that
+  // same old box. The final atomic batch represents a merge-row move.
+  client.enqueue([{ id: 'a', patch: { pack_status: 'packed', existing_box: 'GONE' } }]);
+  client.enqueue([{ id: 'b', patch: { pack_status: 'packed', existing_box: 'GONE' } }]);
+  const mergeGuard = { scene: 's', version: 1, phase: 'packing', scope: 'row', target: 'c',
+    rows: [{ id: 'c', version: 1, status: 'pending' }, { id: 'd', version: 1, status: 'pending' }] };
+  client.enqueue([
+    { id: 'c', patch: { pack_status: 'packed', existing_box: 'GONE' } },
+    { id: 'd', patch: { pack_status: 'packed', existing_box: 'GONE' } },
+  ], { owner: 'alice', box: 'GONE', existingBox: true, guard: mergeGuard });
+  // A queued new box and a later reference to it are valid and must not be
+  // mistaken for a missing server box.
+  client.enqueue([{ id: 'e', patch: { pack_status: 'packed', box: 'QUEUED' } }]);
+  client.enqueue([{ id: 'f', patch: { pack_status: 'packed', existing_box: 'QUEUED' } }]);
+  assert.equal(storage.get('moving_v1:alice').queue.length, 6);
+
+  await assert.rejects(client.sync(), /箱号冲突/);
+  const blocked = client.snapshot();
+  assert(blocked.blocked);
+  await client.resetBlocked('server', blocked.blockedID);
+  const recovered = client.snapshot();
+  assert.equal(pushes, 1, 'server choice must not retry stale box references');
+  assert.equal(recovered.queued, 5);
+  assert.deepEqual(recovered.boxRecovery.map(item => item.code), ['GONE', 'GONE', 'GONE']);
+  assert.equal(recovered.boxRecovery.length, 3, 'all merge-row and later undo references are listed');
+
+  const ids = recovered.boxRecovery.map(item => item.id);
+  client.reselectBox('alice', ids[0], 'B01');
+  assert.equal(client.snapshot().boxRecovery.length, 2);
+  client.reselectBox('alice', ids[1], 'B02');
+  assert.equal(client.snapshot().boxRecovery.length, 1);
+  client.reselectBox('alice', ids[2], 'B03');
+  assert.equal(client.snapshot().blocked, false);
+  assert.equal(client.snapshot().boxRecovery, null);
+  await client.sync();
+  assert.equal(pushes, 5);
+  assert.equal(client.snapshot().queued, 0);
+}
+
 async function migration() {
   let count = 0;
   const { client } = await setup(async (path, data) => {
@@ -370,7 +439,7 @@ async function environments() {
 }
 
 (async () => {
-  for (const run of [environments, offlinePage, literalBoxSelection, renewedPreview, staleChoices, retryAndConcurrentEdit, interruptedPull, largeBoxAndRejected, blockedAndInvalidToken, migration]) {
+  for (const run of [environments, offlinePage, literalBoxSelection, renewedPreview, staleChoices, retryAndConcurrentEdit, interruptedPull, largeBoxAndRejected, blockedAndInvalidToken, existingBoxRecovery, migration]) {
     await run();
     console.log('PASS', run.name);
   }

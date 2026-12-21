@@ -1,4 +1,4 @@
-const { phases, phaseNames, labels } = require('../../utils/moving');
+const { phases, phaseNames, labels, damageOptions } = require('../../utils/moving');
 const { filterList } = require('../../utils/moving-list');
 const store = require('../../utils/store');
 const app = getApp();
@@ -26,7 +26,7 @@ function intent({ owner, scene, box, existingBox, blocked, list }, scope, target
     if (scope === 'box' && target !== group.code) continue;
     for (const row of group.rows) {
       if (scope === 'row' && !selection.has(row.id)) continue;
-      const status = scene.phase === 'sorting' ? row.decision :
+      const status = scene.phase === 'done' ? 'done' : scene.phase === 'sorting' ? row.decision :
         scene.phase === 'packing' ? row.pack_status : row.unpack_status;
       rows.push({ id: row.id, version: row.version, status, disposed: !!row.disposed_at,
         code: group.code, box_id: row.box_id || '' });
@@ -80,16 +80,31 @@ Page({
       this.clearUndo();
       this.setData({ switchingBox: false });
     } else if (this.data.undo && !this.canUndo(view)) this.clearUndo();
+    if (view.blocked) {
+      if (!this.data.blocked || this.data.blockedID !== view.blockedID ||
+          (view.conflict && view.conflict.key !== (this.data.conflict || {}).key)) {
+        this.setData({ deferred: false });
+        wx.pageScrollTo({ scrollTop: 0 });
+      }
+      this.setData({ error: '' });
+    }
     const reset = changed || !scene || this.data.scene.phase !== scene.phase;
+    const done = scene && scene.phase === 'done';
+    const total = scene && (done ? scene.report.packed : scene.total);
+    const completed = scene && (done ? scene.report.checked : scene.completed);
     this.setData({ ...view, list: scene ? filterList(scene, reset ? {} : this.data.list) : null, ...(changed || view.blocked ? { box: '', existingBox: false } : {}), shortID: view.owner.slice(0, 8),
       phaseIndex: scene ? phases.indexOf(scene.phase) : 0,
-      progress: scene && scene.total ? Math.round(100 * scene.completed / scene.total) : 0 });
+      progress: total ? Math.round(100 * completed / total) : 0 });
   },
   async refresh() {
     if (this.data.syncing || this.unloaded) return;
     this.setData({ syncing: true, error: '' });
-    try { await app.moving.sync(); }
-    catch (err) { if (this.visible) this.setData({ error: err.message }); }
+    try {
+      await app.moving.sync();
+      if (this.visible && !this.data.blocked) this.setData({ unreachable: false });
+    } catch (err) {
+      if (this.visible) this.setData({ error: err.message, unreachable: !!err.offline });
+    }
     finally {
       if (!this.unloaded) this.setData({ syncing: false });
       this.render();
@@ -119,7 +134,7 @@ Page({
       if (this.unloaded) return;
       this.pat = '';
       this.selected = null;
-      this.setData({ settings: false, box: '', existingBox: false });
+      this.setData({ settings: false, box: '', existingBox: false, unreachable: false });
       this.render();
       await this.refresh();
     } catch (err) { toast(err.message); }
@@ -194,14 +209,28 @@ Page({
         try { app.moving.resetTrial(owner); this.render(); this.refresh(); } catch (err) { toast(err.message); }
       } });
   },
-  resolveConflict() {
-    const { blockedID, discardList, owner } = this.data;
-    wx.showModal({ title: '以服务器为准',
-      content: '放弃上方列出的 ' + discardList.length + ' 条操作，重新获取进度？其余操作会保留。请在最新进度上重新勾选。',
-      confirmText: '放弃并刷新', cancelText: '稍后', success: async ({ confirm }) => {
+  reselectBox() {
+    const { owner, boxRecovery, scene } = this.data;
+    if (!boxRecovery || !boxRecovery.length || !scene) return;
+    wx.showModal({ title: '重新选择箱号', editable: true, placeholderText: '输入当前已有的精确箱号', success: ({ confirm, content }) => {
+      if (!confirm || !this.visible || this.data.owner !== owner) return;
+      const code = (content || '').trim();
+      if (!scene.boxList.some(box => box.code === code)) return toast('请选择已同步的箱号，不能猜测');
+      try { app.moving.reselectBox(owner, boxRecovery[0].id, code); this.render(); this.refresh(); }
+      catch (err) { toast(err.message); }
+    } });
+  },
+  deferConflict() { this.setData({ deferred: !this.data.deferred }); },
+  resolveConflict(e) {
+    const { blockedID, discardList, owner, conflict } = this.data;
+    const local = e.currentTarget.dataset.choice === 'local';
+    wx.showModal({ title: local ? '重新提交本机记录' : '以服务器为准',
+      content: local ? `本机：${conflict.localText}\n服务器：${conflict.serverText}\n按此版本重试本机操作？同批和后续操作会继续同步。` :
+        '放弃上方列出的 ' + discardList.length + ' 条操作，重新获取进度？其余操作会保留。请在最新进度上重新勾选。',
+      confirmText: local ? '重新提交' : '放弃并刷新', cancelText: '稍后', success: async ({ confirm }) => {
         if (!confirm || !this.visible || this.data.owner !== owner || this.data.syncing) return;
         this.setData({ syncing: true });
-        try { await app.moving.resetBlocked('server', blockedID); }
+        try { await app.moving.resetBlocked(local ? 'local' : 'server', blockedID, conflict && conflict.key); }
         catch (err) { toast(err.message); return; }
         finally { if (!this.unloaded) this.setData({ syncing: false }); }
         if (this.visible) { this.render(); this.refresh(); }
@@ -366,11 +395,21 @@ Page({
       success: ({ tapIndex }) => update({ [sorting ? 'decision' : 'unpack_status']: values[tapIndex] }),
     });
   },
+  chooseDamage(e) {
+    const { id } = e.currentTarget.dataset;
+    const action = intent(this.data, 'row', id);
+    if (!action || action.guard.phase !== 'done' || this.data.scene.finalized_at) return;
+    const keys = Object.keys(damageOptions);
+    wx.showActionSheet({ itemList: keys.map(k => damageOptions[k]), success: ({ tapIndex }) => {
+      this.submit(action, [{ id, patch: { damage_choice: keys[tapIndex] } }]);
+    } });
+  },
   dispose(e) {
     const { id, disposed } = e.currentTarget.dataset;
     const action = intent(this.data, 'row', id);
     const row = action && action.guard.rows[0];
-    if (!row || action.guard.phase !== 'sorting' || row.disposed !== disposed || ['keep', 'undecided'].includes(row.status)) return;
+    if (!row || !['sorting', 'done'].includes(action.guard.phase) || row.disposed !== disposed) return;
+    if (!this.data.scene.groups.some(group => group.rows.some(r => r.id === id && r.disposal))) return;
     this.submit(action, [{ id, patch: { disposed: !disposed } }]);
   },
   checkAll(e) {
@@ -384,7 +423,7 @@ Page({
     const action = intent(this.data, 'box', code);
     if (!action) return;
     const group = this.data.scene.groups.find(g => g.code === code);
-    const count = group && group.rows.reduce((n, r) => n + (r.pending ? r.quantity || 1 : 0), 0);
+    const count = group && group.pending;
     if (!count) return;
     if (action.guard.rows.length > 2000) return toast('整箱超过 2000 件，请逐件核对');
     const scope = this.data.list.active ? '核对整箱，包括筛选隐藏的物品。' : '';

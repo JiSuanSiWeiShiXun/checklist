@@ -23,6 +23,7 @@ global.wx = {
   getStorageSync: key => structuredClone(storage.get(key)),
   setStorageSync: (key, value) => storage.set(key, structuredClone(value)),
   removeStorageSync: key => storage.delete(key),
+  pageScrollTo() {},
   async request({ url, method, data, header, success, fail }) {
     if (!online) return fail();
     assert(url.startsWith(root + '/'));
@@ -154,6 +155,37 @@ async function verifyBoxDialogs(client) {
     assert.equal((await api('/items/' + items[1].id)).status, 'lost');
     console.log('PASS box confirmation', order);
   }
+}
+
+async function verifyConflict(client) {
+  const scene = await api('/scenes', { type: 'move', title: '两端装箱' });
+  const path = '/scenes/' + scene.id;
+  const item = await api('/items', { name: '护照' });
+  const entry = await api(path + '/items', { item_id: item.id });
+  const target = '/scene-items/' + entry.id;
+  await api(target, { decision: 'keep' }, 'PATCH');
+  await approved(path + '/advance', { to_phase: 'packing' });
+  const local = await api(path + '/boxes', { code: 'A02' });
+  await client.sync();
+  let screen;
+  global.getApp = () => ({ moving: client });
+  global.Page = def => { screen = { ...def, visible: true, selected: scene.id, setData(v) { Object.assign(this.data, v); } }; };
+  delete require.cache[require.resolve('../pages/moving/moving')];
+  require('../pages/moving/moving');
+  screen.render();
+  screen.chooseBox({ currentTarget: { dataset: { code: 'A02' } } });
+  await api(target, { pack_status: 'packed', box: 'A03' }, 'PATCH');
+  screen.onRow({ currentTarget: { dataset: { id: entry.id } } });
+  await assert.rejects(client.sync(), e => e.status === 409);
+  const paused = client.snapshot(scene.id);
+  assert.match(paused.conflict.serverText, /箱号 A03/);
+  assert.match(paused.conflict.localText, /箱号 A02/);
+  await client.resetBlocked('local', paused.blockedID, paused.conflict.key);
+  await client.sync();
+  assert.equal((await api(target)).box_id, local.id);
+  assert.equal(client.snapshot(scene.id).queued, 0);
+  screen.onUnload();
+  console.log('PASS guarded conflict retry with a previously unknown remote box');
 }
 
 async function verifyPacking(client) {
@@ -451,6 +483,7 @@ async function main() {
   await verifyBoxDialogs(client);
   await verifyPacking(client);
   await verifyCommonTitle(client);
+  await verifyConflict(client);
   await verifyLargeBox(client);
   console.log('PASS Compose: offline restart, 13 ordered operations, report, legacy import and deduplication');
 }

@@ -62,6 +62,25 @@ func (a *service) patchEntry(sc, e, m obj, action string) obj {
 		return a.save("scene_items", e, obj{"snapshot": snap}, action)
 	}
 	switch sc["phase"] {
+	case "done":
+		if _, ok := m["damage_choice"]; ok {
+			check(m, "damage_choice")
+			require(sc["type"] == "move" && sc["archived"] != true && sc["finalized_at"] == nil && e["unpack_status"] == "damaged")
+			choice := str(m, "damage_choice")
+			require(damageOptions[choice] != "")
+			snap := maps.Clone(object(e["snapshot"]))
+			snap["damage_choice"] = choice
+			return a.save("scene_items", e, obj{"snapshot": snap}, action)
+		}
+		// Only the actual disposition can be recorded late. This never
+		// reopens decisions or runs inventory writeback a second time.
+		check(m, "disposed")
+		require(sc["type"] == "move" && sc["archived"] != true && e["decision"] != "keep" && e["decision"] != "undecided")
+		patch := obj{"disposed_at": nil}
+		if flag(m, "disposed") {
+			patch["disposed_at"] = now()
+		}
+		return a.save("scene_items", e, patch, action)
 	case "active":
 		check(m, "checked collapsed indeterminate title quantity sort")
 	case "sorting":
@@ -301,48 +320,158 @@ func (a *service) report(sc obj) obj {
 	return out
 }
 
+var damageOptions = map[string]string{"repair": "已搬到新家，待维修", "stay": "留在原处", "later": "稍后决定"}
+
+func (a *service) destination(sc, e obj) string {
+	dst := str(sc, "to_location_id")
+	if e["box_id"] == nil {
+		return dst
+	}
+	room := strings.TrimSpace(str(a.get("boxes", str(e, "box_id")), "target_room"))
+	if room == "" {
+		return dst
+	}
+	ls := a.rows("locations", "AND parent_id=$2 AND name=$3", dst, room)
+	if len(ls) > 0 {
+		return str(ls[0], "id")
+	}
+	return str(a.edit("locations", nil, obj{"parent_id": dst, "name": room}), "id")
+}
+
+func (a *service) inventoryPatch(sc, e obj, choice string) (obj, string) {
+	switch {
+	case e["item_id"] == nil:
+		return nil, "未关联物品库"
+	case e["disposed_at"] != nil:
+		status := map[string]string{"sell": "sold", "discard": "discarded", "donate": "donated", "give_away": "donated"}[str(e, "decision")]
+		return obj{"status": status}, ""
+	case e["decision"] == "undecided":
+		return nil, "尚未取舍"
+	case e["decision"] != "keep":
+		return nil, "尚未实际处理"
+	case e["pack_status"] == "skipped":
+		return nil, "随身带，未核对位置"
+	case e["pack_status"] != "packed":
+		return nil, "尚未装箱"
+	case e["unpack_status"] == "missing":
+		return obj{"status": "lost"}, ""
+	case e["unpack_status"] == "pending":
+		return nil, "尚未拆箱核对"
+	case e["unpack_status"] == "damaged" && choice != "repair":
+		if choice == "stay" {
+			return nil, "损坏，留在原处"
+		}
+		if choice == "later" {
+			return nil, "损坏，稍后决定"
+		}
+		return nil, "损坏，未选择去向"
+	case sc["to_location_id"] == nil:
+		return nil, "未设置新家位置"
+	}
+	patch := obj{"location_id": a.destination(sc, e)}
+	if e["unpack_status"] == "damaged" {
+		patch["condition"] = "broken"
+		patch["status"] = "stored"
+	}
+	return patch, ""
+}
+
+// The dry run can create a room whose ID rolls back. Show its stable
+// human-readable path in both results and only return committed IDs.
+func (a *service) displayLocation(id string, paths map[string]string) string {
+	if id == "" {
+		return ""
+	}
+	if path, ok := paths[id]; ok {
+		return path
+	}
+	row := a.get("locations", id)
+	path := str(row, "name")
+	if parent := str(row, "parent_id"); parent != "" {
+		path = a.displayLocation(parent, paths) + " / " + path
+	}
+	paths[id] = path
+	return path
+}
+
 func (a *service) finalize(sc, m obj) obj {
-	check(m, "confirm dry_run scene expected_version")
+	check(m, "confirm dry_run scene expected_version damage_choices")
 	expect(sc, m)
 	if sc["phase"] != "done" || sc["finalized_at"] != nil || sc["type"] != "move" {
 		fail(409, "not_finalizable")
 	}
-	changes := []obj{}
-	for _, e := range a.entries(sc) {
-		if e["item_id"] == nil {
-			continue
-		}
-		patch := obj{}
-		switch {
-		case e["decision"] == "keep" && e["pack_status"] == "packed" && e["unpack_status"] == "missing":
-			patch["status"] = "lost"
-		case e["disposed_at"] != nil:
-			patch["status"] = map[string]string{"sell": "sold", "discard": "discarded", "donate": "donated", "give_away": "donated"}[str(e, "decision")]
-		case e["decision"] == "keep" && (e["unpack_status"] == "ok" || e["unpack_status"] == "found_later") && sc["to_location_id"] != nil:
-			dst := sc["to_location_id"]
-			if e["box_id"] != nil {
-				room := strings.TrimSpace(str(a.get("boxes", str(e, "box_id")), "target_room"))
-				if room != "" {
-					ls := a.rows("locations", "AND parent_id=$2 AND name=$3", dst, room)
-					if len(ls) == 0 {
-						dst = a.edit("locations", nil, obj{"parent_id": dst, "name": room})["id"]
-					} else {
-						dst = ls[0]["id"]
-					}
-				}
-			}
-			patch["location_id"] = dst
-		}
-		if len(patch) > 0 {
-			it := a.get("items", str(e, "item_id"))
-			before := maps.Clone(patch)
-			for k := range patch {
-				before[k] = it[k]
-			}
-			a.save("items", it, patch, "finalize")
-			changes = append(changes, obj{"item_id": it["id"], "name": it["name"], "before": before, "after": patch})
+	choices := map[string]string{}
+	if raw, ok := m["damage_choices"]; ok {
+		for _, v := range array(raw) {
+			d := object(v)
+			check(d, "entry_id choice")
+			id, choice := str(d, "entry_id"), str(d, "choice")
+			require(choices[id] == "" && damageOptions[choice] != "")
+			choices[id] = choice
 		}
 	}
+	paths := map[string]string{}
+	changes, skipped, damaged := []obj{}, []obj{}, []obj{}
+	for _, e := range a.entries(sc) {
+		id := str(e, "id")
+		snap := maps.Clone(object(e["snapshot"]))
+		unit, knownUnit := snap["unit"]
+		info := obj{"entry_id": id, "item_id": e["item_id"], "name": e["title"], "quantity": e["quantity"], "unit": unit}
+		var it obj
+		reason := ""
+		if e["item_id"] != nil {
+			it = a.get("items", str(e, "item_id"))
+			info["inventory_quantity"], info["inventory_unit"] = it["quantity"], it["unit"]
+			// Never apply a partial decision to an entire inventory row. Check
+			// before resolving a destination, which can itself create a room.
+			if !knownUnit {
+				reason = "清单未记录单位，无法核对库存"
+			} else if e["quantity"] != it["quantity"] || unit != it["unit"] {
+				reason = "清单与库存的数量或单位不一致"
+			}
+		}
+		choice := ""
+		if e["unpack_status"] == "damaged" {
+			choice = str(snap, "damage_choice")
+			if requested, ok := choices[id]; ok {
+				delete(choices, id)
+				require(requested == choice || sc["archived"] != true)
+				snap["damage_choice"], choice = requested, requested
+			}
+			detail := maps.Clone(info)
+			detail["choice"] = choice
+			detail["options"] = damageOptions
+			damaged = append(damaged, detail)
+		}
+		var patch obj
+		if reason == "" {
+			patch, reason = a.inventoryPatch(sc, e, choice)
+		}
+		// The receipt, choice and inventory change commit (or roll back)
+		// together. Later scene edits must never rewrite this outcome.
+		snap["writeback"] = obj{"written": reason == "", "reason": reason}
+		a.save("scene_items", e, obj{"snapshot": snap}, "finalize")
+		if reason != "" {
+			info["reason"] = reason
+			skipped = append(skipped, info)
+			continue
+		}
+		before := maps.Clone(patch)
+		for k := range patch {
+			before[k] = it[k]
+		}
+		a.save("items", it, patch, "finalize")
+		if patch["location_id"] != nil {
+			before["location_path"] = a.displayLocation(str(before, "location_id"), paths)
+			patch["location_path"] = a.displayLocation(str(patch, "location_id"), paths)
+			if flag(m, "dry_run") {
+				delete(patch, "location_id")
+			}
+		}
+		info["name"], info["before"], info["after"] = it["name"], before, patch
+		changes = append(changes, info)
+	}
+	require(len(choices) == 0) // Never apply choices to a different scene or outcome.
 	a.save("scenes", sc, obj{"finalized_at": now()}, "finalize")
-	return obj{"changes": changes}
+	return obj{"changes": changes, "skipped": skipped, "damaged": damaged}
 }
