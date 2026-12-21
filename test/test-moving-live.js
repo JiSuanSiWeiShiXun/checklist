@@ -255,6 +255,65 @@ async function verifyPacking(client) {
   }
 }
 
+async function verifyLargeBox(client) {
+  const { id } = await api('/scenes', { type: 'move', title: '201 pending' });
+  const path = '/scenes/' + id;
+  const chunks = [];
+  for (const size of [200, 2]) {
+    const { items } = await api('/items', { items: Array.from({ length: size }, (_, i) => ({ name: `item ${size}-${i}` })) });
+    const batch = await api(path + '/copy-from-items', { item_ids: items.map(item => item.id) });
+    chunks.push(batch.items);
+    await api(path + '/items:batch', { updates: batch.items.map(r => ({ entry: r.id, decision: 'keep' })) });
+  }
+  await approved(path + '/advance', { to_phase: 'packing' });
+  for (const rows of chunks) {
+    await api(path + '/items:batch', { updates: rows.map(r => ({ entry: r.id, pack_status: 'packed', box: 'XL' })) });
+  }
+  await approved(path + '/advance', { to_phase: 'unpacking' });
+  await api('/scene-items/' + chunks[1][1].id, { unpack_status: 'damaged' }, 'PATCH');
+  let screen;
+  global.getApp = () => ({ moving: client });
+  global.Page = def => { screen = { ...def, selected: id, visible: true, setData(v) { Object.assign(this.data, v); } }; };
+  wx.showModal = opts => { assert.match(opts.content, /201/); opts.success({ confirm: true }); };
+  delete require.cache[require.resolve('../pages/moving/moving')];
+  require('../pages/moving/moving');
+  await screen.refresh();
+  online = false;
+  screen.askBox('XL');
+  await assert.rejects(client.sync(), /离线/);
+  assert.equal(client.snapshot(id).scene.completed, 202);
+  online = true;
+  const reboot = createMoving();
+  await reboot.connect(pat);
+  assert.equal(reboot.snapshot(id).queued, 1);
+  // Simulate a lost acknowledgement after the server committed the whole box.
+  const request = wx.request;
+  let sent;
+  wx.request = opts => {
+    assert.equal(opts.data.operations.length, 1);
+    sent = opts.data;
+    return request({ ...opts, success: res => {
+      wx.request = request;
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.data.results[0].checked.length, 201);
+      opts.fail();
+    } });
+  };
+  await assert.rejects(reboot.sync(), /离线/);
+  const read = async () => (await api(path + '/items?limit=500')).items;
+  const before = await read();
+  assert.equal(before.filter(r => r.unpack_status === 'ok').length, 201);
+  assert.equal(before.filter(r => r.unpack_status === 'damaged').length, 1);
+  await reboot.sync();
+  assert.equal(reboot.snapshot(id).queued, 0);
+  assert.equal(reboot.snapshot(id).scene.completed, 202);
+  assert.deepEqual(await read(), before);
+  sent.operations[0].guard.rows.pop();
+  assert.equal((await api('/sync/push', sent, 'POST', 409)).code, 'key_reused');
+  console.log('PASS 201 pending: atomic offline replay, preserved exception, lost acknowledgement');
+}
+
+
 async function main() {
   assert(pat, 'Set QINGDAN_TEST_PAT to a fresh test PAT');
   assert.equal((await api('/scenes')).items.length, 0, 'Use a new test account');
@@ -358,6 +417,7 @@ async function main() {
   assert.equal((await api('/scenes')).items.filter(s=>s.type==='general').length,1);
   await verifyBoxDialogs(client);
   await verifyPacking(client);
+  await verifyLargeBox(client);
   console.log('PASS Compose: offline restart, 13 ordered operations, report, legacy import and deduplication');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -51,13 +51,35 @@ func (a *service) changes(m obj) obj {
 func (a *service) push(m obj) obj {
 	check(m, "operations")
 	results := []obj{}
-	for _, v := range array(m["operations"]) {
+	operations := array(m["operations"])
+	for _, v := range operations {
 		op := object(v)
-		check(op, "client_op_id entity id base_version updated_at patch guard")
+		if op["entity"] == "check_box" {
+			require(len(operations) == 1)
+			check(op, "client_op_id entity id guard")
+		} else {
+			check(op, "client_op_id entity id base_version updated_at patch guard")
+		}
 		key := str(op, "client_op_id")
 		require(key != "")
 		result := a.once("op:"+key, op, func() obj {
 			entity, id := str(op, "entity"), str(op, "id")
+			if entity == "check_box" {
+				guard := object(op["guard"])
+				require(guard["scope"] == "box")
+				first := a.get("scene_items", id)
+				sc := a.get("scenes", str(first, "scene_id"))
+				// Verify all members, including exceptions, once inside the
+				// deduplicated transaction. Only pending rows are writable.
+				pending := a.checkSelection(sc, first, guard)
+				require(len(pending) > 0)
+				checked := make([]obj, 0, len(pending))
+				for _, entry := range pending {
+					row := a.patchEntry(sc, entry, obj{"unpack_status": "ok"}, "check_all")
+					checked = append(checked, obj{"id": row["id"], "version": row["version"]})
+				}
+				return obj{"client_op_id": key, "checked": checked, "conflicts": []string{}}
+			}
 			require(slices.Contains([]string{"scene_items", "items", "scenes", "boxes", "locations"}, entity))
 			row := a.get(entity, id)
 			base := number(op["base_version"])

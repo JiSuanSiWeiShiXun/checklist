@@ -136,6 +136,23 @@ Page({
         try { app.moving.approveAdvance(preview.id); this.refresh(); } catch (err) { toast(err.message); }
       } });
   },
+  withdrawRejected() {
+    const { owner, rejected } = this.data;
+    if (!rejected) return;
+    wx.showModal({ title: '撤回超限操作', content: '仅移除超限提示中列出的 ' + rejected.list.length + ' 条本机操作。不会修改服务器或其他操作。确认撤回？',
+      confirmText: '撤回', success: ({ confirm }) => {
+        if (!confirm || !this.visible) return;
+        try { app.moving.withdrawRejected(owner, rejected.id); this.render(); } catch (err) { toast(err.message); }
+      } });
+  },
+  clearTrial() {
+    const { owner } = this.data;
+    wx.showModal({ title: '清理试用缓存', content: '断开并删除账号 ' + owner + ' 在本机的搬家缓存。保留服务器数据、通用清单、分类和迁移备份。确认清理？',
+      confirmText: '清理', success: ({ confirm }) => {
+        if (!confirm || !this.visible) return;
+        try { app.moving.clearTrial(owner); this.pat = ''; this.render(); } catch (err) { toast(err.message); }
+      } });
+  },
   resetTrial() {
     const { owner } = this.data;
     wx.showModal({ title: '重置旧版搬家缓存',
@@ -181,7 +198,7 @@ Page({
             latest.guard.phase === phase && current && current.owner === action.owner && current.guard.scene === scene) askAgain();
         return;
       }
-      if (updates) app.moving.enqueue(updates, action);
+      if (updates || scope === 'box') app.moving.enqueue(updates, action);
       else app.moving.advance(scene, phase, action);
       this.render(); this.refresh();
     } catch (err) { toast(err.message); }
@@ -232,10 +249,11 @@ Page({
   askBox(code) {
     const action = intent(this.data, 'box', code);
     if (!action) return;
-    const updates = action.guard.rows.filter(r => r.status === 'pending').map(r => ({ id: r.id, patch: { unpack_status: 'ok' } }));
-    if (!updates.length) return;
-    wx.showModal({ title: '整箱核对', content: '将 ' + code + ' 剩余 ' + updates.length + ' 件标为完好？已记录的异常会保留。',
-      success: ({ confirm }) => { if (confirm) this.submit(action, updates, () => this.askBox(code)); } });
+    const count = action.guard.rows.filter(r => r.status === 'pending').length;
+    if (!count) return;
+    if (action.guard.rows.length > 2000) return toast('整箱超过 2000 件，请逐件核对');
+    wx.showModal({ title: '整箱核对', content: '将 ' + code + ' 剩余 ' + count + ' 件标为完好？已记录的异常会保留。',
+      success: ({ confirm }) => { if (confirm) this.submit(action, null, () => this.askBox(code)); } });
   },
   advance() {
     const scene = this.data.scene;

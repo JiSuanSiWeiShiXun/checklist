@@ -239,6 +239,78 @@ async function interruptedPull() {
   assert.equal(client.snapshot().queued, 0);
 }
 
+async function largeBoxAndRejected() {
+  const sizes = [];
+  const { client, send } = await setup(async (path, data) => {
+    if (path !== '/sync/push') return page();
+    const ops = data.operations;
+    sizes.push(ops.length);
+    if (ops.length > 200) throw Object.assign(new Error('too large'), { status: 413 });
+    const op = ops[0];
+    if (op.entity === 'check_box') {
+      assert.equal(op.guard.rows.length, 201);
+      const checked = op.guard.rows.map(r => ({ id: r.id, version: r.version + 1 }));
+      return { results: [{ client_op_id: op.client_op_id, conflicts: [], checked }] };
+    }
+    assert.equal(op.id, 'other');
+    return { results: [{ client_op_id: op.client_op_id, conflicts: [],
+      row: { ...cache.entries.other, ...op.patch, version: 2 } }] };
+  });
+  const cache = storage.get('moving_v1:alice');
+  cache.scenes.s.phase = 'unpacking';
+  cache.boxes = { xl: { code: 'XL' }, small: { code: 'S' } };
+  const packed = { ...row, decision: 'keep', pack_status: 'packed', box_id: 'xl' };
+  cache.entries = { other: { ...packed, id: 'other', box_id: 'small' } };
+  const rows = Array.from({ length: 201 }, (_, i) => {
+    const id = 'item-' + i;
+    cache.entries[id] = { ...packed, id, title: id };
+    return { id, version: 1, status: 'pending', disposed: false, code: 'XL', box_id: 'xl' };
+  });
+  const guard = { scene: 's', version: 1, phase: 'unpacking', scope: 'box', target: 'XL', rows };
+  const original = structuredClone(cache);
+  client.enqueue(null, { owner: 'alice', guard });
+  assert.equal(client.snapshot().scene.completed, 201);
+  const reboot = createMoving(send);
+  await reboot.connect('secret');
+  await reboot.sync();
+  assert.equal(reboot.snapshot().scene.completed, 201);
+  assert.equal(reboot.snapshot().queued, 0);
+
+  // A previous release already persisted one atomic batch of 201 operations.
+  original.queue = rows.map(({ id }, i) => ({ id, entity: 'scene_items', base_version: 1,
+    client_op_id: 'old-' + i, patch: { unpack_status: 'ok' }, ...(i ? {} : { guard }),
+    context: { batch: 'old', scene: 's', sceneTitle: '新家', title: id, box: 'XL' } }));
+  storage.set('moving_v1:alice', original);
+  reboot.enqueue([{ id: 'item-200', patch: { unpack_status: 'missing' } }]); // dependent
+  reboot.enqueue([{ id: 'other', patch: { unpack_status: 'ok' } }]); // independent
+  assert.throws(() => reboot.clearTrial('alice'), /未同步/);
+  await reboot.sync();
+  const again = createMoving(send);
+  await again.connect('secret');
+  await again.sync();
+  assert.deepEqual(sizes, [1, 201, 1]);
+  const view = again.snapshot();
+  assert.equal(view.blocked, false);
+  assert.equal(view.queued, 0);
+  assert.equal(view.scene.completed, 1);
+  assert.equal(view.rejected.list.length, 202);
+  assert.match(view.rejected.list[201], /丢失/);
+  assert.throws(() => again.withdrawRejected('alice', 'wrong'), /核对/);
+  assert.throws(() => again.clearTrial('alice'), /未同步/);
+  again.withdrawRejected('alice', view.rejected.id);
+  assert.equal(again.snapshot().rejected, null);
+  assert.equal(again.snapshot().scene.completed, 1);
+  storage.set('checklists', [{ title: '保留' }]);
+  storage.set('moving_v1:bob', { format: 2 });
+  assert.throws(() => again.clearTrial('bob'), /核对/);
+  again.clearTrial('alice');
+  assert(!storage.has('moving_v1:alice'));
+  assert(!storage.has('moving_owner_v1'));
+  assert(storage.has('moving_v1:bob'));
+  assert.equal(storage.get('checklists')[0].title, '保留');
+}
+
+
 async function blockedAndInvalidToken() {
   let attempts = 0;
   const { client } = await setup(async path => {
@@ -298,7 +370,7 @@ async function environments() {
 }
 
 (async () => {
-  for (const run of [environments, offlinePage, literalBoxSelection, renewedPreview, staleChoices, retryAndConcurrentEdit, interruptedPull, blockedAndInvalidToken, migration]) {
+  for (const run of [environments, offlinePage, literalBoxSelection, renewedPreview, staleChoices, retryAndConcurrentEdit, interruptedPull, largeBoxAndRejected, blockedAndInvalidToken, migration]) {
     await run();
     console.log('PASS', run.name);
   }

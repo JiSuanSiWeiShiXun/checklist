@@ -165,7 +165,7 @@ func phaseStatus(sc, e obj) (any, bool) {
 
 // Check the same visible selection the mini program confirmed. This runs in
 // the write transaction, after deduplication and before the first batch edit.
-func (a *service) checkSelection(sc, row, guard obj) {
+func (a *service) checkSelection(sc, row, guard obj) []obj {
 	stale := func() { fail(409, "selection_changed") }
 	if sc["id"] != guard["scene"] || sc["phase"] != guard["phase"] || sc["version"] != guard["version"] || sc["archived"] == true {
 		stale()
@@ -188,13 +188,18 @@ func (a *service) checkSelection(sc, row, guard obj) {
 			stale()
 		}
 	}
+	var pending []obj
 	selected := map[string]obj{}
 	for _, raw := range array(guard["rows"]) {
 		r := object(raw)
-		selected[str(r, "id")] = r
+		id := str(r, "id")
+		if selected[id] != nil {
+			stale()
+		}
+		selected[id] = r
 	}
 	for _, entry := range entries {
-		status, _ := phaseStatus(sc, entry)
+		status, isPending := phaseStatus(sc, entry)
 		boxID := str(entry, "box_id")
 		code := boxes[boxID]
 		if status == nil || scope == "box" && code != target {
@@ -208,11 +213,15 @@ func (a *service) checkSelection(sc, row, guard obj) {
 			(r["box_id"] != "" && r["box_id"] != boxID) {
 			stale()
 		}
+		if scope == "box" && isPending {
+			pending = append(pending, entry)
+		}
 		delete(selected, id)
 	}
 	if len(selected) != 0 {
 		stale()
 	}
+	return pending
 }
 
 func (a *service) advance(sc, m obj) obj {
