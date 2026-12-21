@@ -376,6 +376,20 @@ async function resolvedConflict() {
   assert.equal(page.data.scene.completed, 4);
   page.onUnload();
 }
+async function refreshFinalization() {
+  seed(1, 'done');
+  cache().hasNamedIdentityProjection = true;
+  const client = createMoving(async (_, path) => {
+    if (path === '/me') return { sub: 'alice' };
+    assert(path.endsWith('since=0'));
+    return { cursor: '2', changes: [{ entity: 'scenes', row: { ...cache().scenes.s,
+      type: 'move', to_location_id: 'new', finalized_at: 'today' } }] };
+  });
+  await client.connect('test');
+  await client.sync();
+  assert.equal(client.snapshot().scene.finalized_at, 'today');
+  assert.equal(client.snapshot().scene.to_location_id, 'new');
+}
 async function reconciliation() {
   seed(60, 'done');
   const rows = Object.values(cache().entries);
@@ -642,6 +656,7 @@ async function account() {
   await offlineUnpacking();
   await distinctions();
   await resolvedConflict();
+  await refreshFinalization();
   await reconciliation();
   await reliableIdentity();
   await mergeRows();
