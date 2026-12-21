@@ -181,6 +181,50 @@ async function phases() {
   assert.equal(commits, 1);
   next.onUnload();
 }
+async function distinctions() {
+  seed(4);
+  const snapshots = [{ brand: '安', model: '65W', tags: ['白色'], location: '客厅' }, { model: '20W' }, {}, {}];
+  const rows = Object.values(cache().entries).map((row, i) => ({ ...row, title: '充电器', snapshot: snapshots[i] }));
+  const send = async (_, path, data) => {
+    if (path === '/me') return { sub: 'alice' };
+    if (path === '/sync/push') {
+      const [op] = data.operations;
+      assert.deepEqual(op.patch, { distinction: '手机用' });
+      assert.equal(op.guard.target, '3');
+      assert.equal(op.base_version, 1);
+      assert(!op.context);
+      rows[2].snapshot = op.patch;
+      rows[2].version++;
+      return { results: [{ client_op_id: op.client_op_id, row: rows[2], conflicts: [] }] };
+    }
+    return { cursor: '3', changes: rows.map(row => ({ entity: 'scene_items', row })) };
+  };
+  const client = createMoving(send);
+  await client.connect('test');
+  await client.sync();
+  const page = open(createMoving());
+  assert.deepEqual(page.data.list.ambiguous, { 3: true, 4: true });
+  page.search(input('65w 白色'));
+  assert.deepEqual(page.data.list.visible, { 1: true });
+  page.search(input('客厅'));
+  assert.equal(page.data.list.count, 0);
+  page.clearFilters();
+  page.editDistinction(tap({ id: '3' }));
+  modal.success({ confirm: true, content: ' 手机用 ' });
+  assert.equal(cache().queue.length, 1);
+  assert.equal(page.data.scene.completed, 0);
+  page.onUnload();
+  const reboot = createMoving(send);
+  const next = open(reboot);
+  next.search(input('手机用'));
+  assert.deepEqual(next.data.list.visible, { 3: true });
+  await reboot.connect('test');
+  await next.refresh();
+  assert.equal(cache().queue.length, 0);
+  assert.equal(cache().entries[3].distinction, '手机用');
+  assert.deepEqual(next.data.list.visible, { 3: true });
+  next.onUnload();
+}
 async function account() {
   seed(1);
   storage.set('checklists', [{ id: 'old', title: '旧清单' }]);
@@ -219,6 +263,7 @@ async function account() {
   await undoPack();
   await filters();
   await phases();
+  await distinctions();
   await account();
   console.log('PASS moving flow');
 })().catch(err => { console.error(err); process.exitCode = 1; });

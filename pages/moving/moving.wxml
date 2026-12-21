@@ -95,7 +95,7 @@
     </view>
     <view wx:if="{{!scene.total}}" class="hint">本阶段暂无物品。</view>
     <block wx:if="{{scene.total}}">
-      <input class="input" value="{{list.query}}" bindinput="search" placeholder="搜索物品名称" confirm-type="search" />
+      <input class="input" value="{{list.query}}" bindinput="search" placeholder="搜索名称、规格或区别" confirm-type="search" />
       <view class="bar filters">
         <picker mode="selector" range="{{list.roomLabels}}" value="{{list.roomIndex}}" bindchange="chooseRoom">
           <view class="link">{{list.roomLabels[list.roomIndex]}} ▾</view>
@@ -118,6 +118,8 @@
         <view class="mark {{item.pending ? '' : item.warning ? 'bad' : 'checked'}}">{{item.pending ? '' : item.warning ? '!' : '✓'}}</view>
         <view class="details">
           <view class="name">{{item.title}}<text wx:if="{{item.quantity > 1}}"> × {{item.quantity}}</text></view>
+          <view wx:if="{{item.spec || item.distinction}}" class="spec">{{item.spec}} {{item.distinction}}</view>
+          <view wx:if="{{list.editable[item.id] && scene.phase !== 'done'}}" class="link" catchtap="editDistinction" data-id="{{item.id}}">{{list.ambiguous[item.id] ? '同名，待补充区别' : '修改区别'}}</view>
           <view wx:if="{{item.fragile || item.valuable}}" class="flags">{{item.fragile ? '易碎 ' : ''}}{{item.valuable ? '贵重' : ''}}</view>
           <view wx:if="{{scene.phase === 'sorting' && item.decision !== 'keep' && item.decision !== 'undecided'}}" class="link" catchtap="dispose" data-id="{{item.id}}" data-disposed="{{!!item.disposed_at}}">{{item.disposed_at ? '撤销处理' : '标为已处理'}}</view>
         </view>

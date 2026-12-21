@@ -52,3 +52,4 @@ button::after { border: none; }
 .filters { font-size: var(--fs-small); }
 .filters picker { max-width: 50%; word-break: break-all; }
 .phase-status { padding: 8rpx 16rpx; word-break: break-all; }
+.spec { color: var(--ink-2); font-size: var(--fs-small); }

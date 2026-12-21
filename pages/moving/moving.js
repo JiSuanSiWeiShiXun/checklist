@@ -281,6 +281,22 @@ Page({
       this.refresh();
     } catch (err) { toast(err.message); }
   },
+  editDistinction(e) {
+    const { id } = e.currentTarget.dataset;
+    const action = intent(this.data, 'row', id);
+    if (!action || !action.guard.rows.length || action.guard.phase === 'done') return;
+    const find = scene => scene && scene.groups.reduce((found, g) => found || g.rows.find(r => r.id === id), null);
+    const row = find(this.data.scene);
+    wx.showModal({ title: '补充区别', editable: true, content: row.distinction || '', placeholderText: '如：65W 白色、手机用（仅本次搬家）',
+      success: ({ confirm, content }) => {
+        if (!confirm || !this.visible) return;
+        const distinction = (content || '').trim();
+        if (!distinction || Array.from(distinction).length > 60) return toast('请输入 1 至 60 个字');
+        const latest = find(app.moving.snapshot(this.selected).scene);
+        if (!latest || latest.distinction !== row.distinction) return toast('区别已变化，请重新核对');
+        if (distinction !== row.distinction) this.submit(action, [{ id, patch: { distinction } }]);
+      } });
+  },
   onRow(e, ask = false) {
     const { id } = e.currentTarget.dataset;
     const scene = this.data.scene;

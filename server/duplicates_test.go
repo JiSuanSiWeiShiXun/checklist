@@ -25,3 +25,34 @@ func TestMCPDuplicateReview(t *testing.T) {
 	equal(t, c.call("create_items", batch)["count"], 0)
 	equal(t, len(array(c.get("items")["items"])), 3)
 }
+
+func TestSceneDistinction(t *testing.T) {
+	c := newClient(t)
+	it := c.post("items", obj{"name": "充电器", "model": "65W", "tags": []string{"白色"}, "size_hint": "s"})
+	sc := c.post("scenes", obj{"type": "move", "title": "家"})
+	s := str(sc, "id")
+	row := c.post("scenes/"+s+"/items", obj{"item_id": it["id"]})
+	id := str(row, "id")
+	guard := obj{"scene": s, "phase": "sorting", "scope": "row", "target": id, "version": sc["version"], "rows": []obj{{"id": id, "version": row["version"], "status": "undecided", "disposed": false, "code": "", "box_id": ""}}}
+	op := obj{"client_op_id": "label", "entity": "scene_items", "id": id, "base_version": row["version"], "patch": obj{"distinction": " 手机用 "}, "guard": guard}
+	body := obj{"operations": []obj{op}}
+	res := c.post("sync/push", body)
+	equal(t, c.post("sync/push", body), res)
+	saved := object(object(array(res["results"])[0])["row"])
+	snap := object(saved["snapshot"])
+	equal(t, snap["distinction"], "手机用")
+	equal(t, snap["model"], "65W")
+	equal(t, snap["size_hint"], "s")
+	equal(t, array(snap["tags"])[0], "白色")
+	equal(t, saved["decision"], "undecided")
+	op["client_op_id"] = "stale"
+	c.request("POST", "sync/push", body, 409, "")
+	path := "scene-items/" + id
+	c.request("PATCH", path, obj{"distinction": " ", "decision": "keep"}, 400, "")
+	c.request("PATCH", path, obj{"snapshot": obj{}}, 400, "")
+	c.request("PATCH", path, obj{"decision": "keep"}, 200, "")
+	c.confirmed("POST", "scenes/"+s+"/advance", obj{"to_phase": "packing"})
+	packed := c.request("PATCH", path, obj{"distinction": "备用"}, 200, "")
+	equal(t, object(packed["snapshot"])["distinction"], "备用")
+	equal(t, packed["pack_status"], "pending")
+}

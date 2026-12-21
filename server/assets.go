@@ -261,7 +261,7 @@ func (a *service) addEntry(sc, m obj) obj {
 	if m["item_id"] != nil {
 		it := a.get("items", str(m, "item_id"))
 		snap := obj{}
-		for _, k := range []string{"name", "brand", "model", "location_id", "fragile", "valuable"} {
+		for _, k := range []string{"name", "brand", "model", "size_hint", "tags", "location_id", "fragile", "valuable"} {
 			snap[k] = it[k]
 		}
 		if it["location_id"] != nil {

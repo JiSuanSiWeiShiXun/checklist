@@ -68,7 +68,11 @@ function apply(state, entity, row) {
     if (row.deleted_at) delete state.entries[id];
     else {
       const entry = pick(row, 'id scene_id title quantity version decision disposed_at pack_status box_id unpack_status');
-      entry.room = (row.snapshot && row.snapshot.location) || '';
+      const snap = row.snapshot || {};
+      entry.room = snap.location || '';
+      const fields = [snap.brand, snap.model, ...(snap.tags || []), snap.size_hint && snap.size_hint.toUpperCase()];
+      entry.spec = Array.from(new Set(fields.filter(Boolean))).join(' ');
+      entry.distinction = snap.distinction || '';
       entry.fragile = !!(row.snapshot && row.snapshot.fragile);
       entry.valuable = !!(row.snapshot && row.snapshot.valuable);
       state.entries[id] = entry;
@@ -133,7 +137,7 @@ function dependents(queue) {
 }
 function describe(row, boxes) {
   const box = row.box || (boxes[row.box_id] || {}).code || row.box_id;
-  return [row.title, labels[row.decision], row.disposed_at ? '已处理' : '未处理',
+  return [row.title, row.spec, row.distinction || (row.snapshot && row.snapshot.distinction), labels[row.decision], row.disposed_at ? '已处理' : '未处理',
     labels[row.pack_status] || '待打包', box && '箱号 ' + box,
     labels[row.unpack_status] || '待核对'].filter(Boolean).join(' · ');
 }
@@ -278,7 +282,7 @@ function createMoving(send = request) {
       if (!row || (guard && (row.scene_id !== guard.scene || versions.get(id) !== row.version))) {
         throw new Error('物品已变更，请刷新');
       }
-      const context = pick(projected.entries[id], 'title decision disposed_at pack_status box_id box unpack_status');
+      const context = pick(projected.entries[id], 'title spec distinction decision disposed_at pack_status box_id box unpack_status');
       context.account = owner;
       context.scene = row.scene_id;
       context.sceneTitle = state.scenes[row.scene_id].title || row.scene_id;
