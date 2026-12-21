@@ -41,6 +41,25 @@ claude mcp get qingdan
 
 先让客户端调用 `whoami`，再尝试：“录入电饭煲，位置旧家/厨房；建搬家场景，目的地新家，把电饭煲复制进去。”按场景查询 `get_scene`，重名会返回候选。服务使用官方 Go SDK 无会话 Streamable HTTP，提供 21 个工具、`moving_assistant` 和 `qingdan://scenes/{id}/report`。删除、推进、写回、撤销先 `dry_run:true`（回滚整个事务），获得同意后 `confirm:true`。`undo_last` 按整次 MCP 操作撤销，遇到新修改或引用会拒绝。整箱 OK 只标记待核对项，不抹掉已报丢失/损坏。PAT 不适用于 Claude 网页版连接器。
 
+## 小程序本机试用
+
+1. 启动上面的 Compose 服务，用 MCP 或 REST 录入物品、创建 `move` 场景并复制物品进去。为小程序使用**相同的 `$sub`、单独的短期 PAT**（例如 `docker compose exec -T qingdan-api /qingdan-api issue $sub 1h`），注意不要录屏或共享终端；试用后按上文撤销该令牌。
+2. 在本机微信开发者工具打开仓库根目录，开发配置 `urlCheck: false`。仅调试模拟器使用回环 HTTP 地址，手机上的回环地址无法访问电脑服务。首页点「搬家」，或「我的 → 搬家与同步」，粘贴 PAT 连接，点「同步」拉取场景。
+3. 点物品取舍，对不带走的物品可「标为已处理」。确认推进后输入或选择箱号再点物品装箱，也可选「随身带」。拆箱时逐件标记异常或整箱核对剩余物品；结束后请 AI 读取报告，预览并确认后再写回物品库。
+4. 首次同步后可断网勾选。应用回前台或网络恢复时尝试重放队列；重启后仍可读写上次的本机缓存，但需重新输入 PAT 才能同步。主动断开会隐藏缓存，不会删除该账号的数据。多端冲突请核对结果；若 400/404/409 导致队列暂停，先记下未同步内容，再决定是否「放弃并刷新」（丢弃该账号**全部**待同步操作）。
+5. 旧清单仍可离线使用。确认迁移才会将首次备份 `legacy_backup_v1` 上传为 `general`，重试复用该快照，之后的通用清单编辑不会自动上传。备份、按账号缓存和队列共用微信本机存储额度；请留足空间，不要在未同步时清除应用数据。
+
+在 `server/` 下用 Node 18+ 联调真实服务（仅临时测试账号；撤销 PAT 不会删除该账号的样例数据）：
+
+```powershell
+$testSub = [guid]::NewGuid().ToString()
+$env:QINGDAN_TEST_PAT = (docker compose exec -T qingdan-api /qingdan-api issue $testSub 5m).Trim()
+try { node ../test/test-moving-live.js } finally {
+  docker compose exec -T qingdan-api /qingdan-api revoke $testSub $env:QINGDAN_TEST_PAT.Split('.')[2]
+  Remove-Item Env:QINGDAN_TEST_PAT
+}
+```
+
 ## REST 契约
 
 设计背景见私有方案文档。除微信/绑定/照片外均在 `/qingdan/api/v1` 下。请求 JSON；CSV 导入为 UTF-8 原文。错误返回 `code/message/request_id`；跨账户对象 404。列表返回 `{items,cursor?}`，`limit` 默认 100，最大 500。PATCH 用 `expected_version` 或 `If-Match` 做乐观检查（冲突 409 附 `current`）。写入都可带 `Idempotency-Key`，同一用户重复相同请求复用结果，不同内容返回 409。请求体最大 5 MiB。价格字段 `purchase_price_cents` 是分，别名 `price` 是元。示例：

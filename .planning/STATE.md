@@ -2,13 +2,13 @@
 gsd_state_version: "1.0"
 milestone: v2.0
 milestone_name: 物品资产清单
-status: executing
+status: complete
 last_updated: 2026-12-21
 last_activity: 2026-12-21
-last_activity_desc: Public repository preparation verified; starting v2.0
+last_activity_desc: P1 and P2 local integration verified
 progress:
   total_phases: 2
-  completed_phases: 1
+  completed_phases: 2
 ---
 
 # Project State
@@ -19,13 +19,13 @@ progress:
 |---|-------------|------|--------|--------|-----------|
 | 261221-2o3 | Sanitize repository history and prepare public GitHub publication | 2026-12-21 | 3add077 | passed | [261221-2o3-sanitize-repository-history-and-prepare-](./quick/261221-2o3-sanitize-repository-history-and-prepare-/) |
 
-261221-1xm — 方案与约束更新。仅授权本地开发，远端就绪前暂缓 PR。
+261221-1xm — 方案与约束更新。
 
 261221-2mh — 私有方案留在本地，核对本分支新增内容。
 
 ## Current Position
 
-Phase: 8 (P2) — P1 本机验证通过；08-02 本机实现与联调完成，暂停在最终验收前。等待新基线，禁止推送旧历史。
+Phase: 8 (P2) — 2/2 完成；新基线上 P1、P2 回归和本机联调通过。微信开发者工具交互与真机未验收。
 
 ## Phase History
 
@@ -36,11 +36,14 @@ Phase: 8 (P2) — P1 本机验证通过；08-02 本机实现与联调完成，�
 | 3 | Organization | 3/3 | Complete | 2026-05-07 |
 | 4 | Data Portability | 2/2 | Complete | 2026-05-07 |
 | 5 | UI Redesign | 5/5 | Complete | 2026-05-20 |
+| 7 | Asset API and MCP | 1/1 | Complete | 2026-12-21 |
+| 8 | Offline moving | 2/2 | Complete | 2026-12-21 |
 
 ## Accumulated Context
 
 ### Decisions
 
+- [v2.0]: 本机 Go 服务支持 AI 和同步；小程序离线优先。PAT 仅驻内存，通用清单由用户选择是否备份上传。
 - [Init]: Pure frontend, no backend — wx.setStorage + CSV export for backup
 - [Init]: Custom categories (user-defined), not system presets
 - [Init]: Default sort by modified time, support drag + multi-pin

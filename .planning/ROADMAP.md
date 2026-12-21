@@ -21,7 +21,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [ ] **Phase 6: Checklist Visibility + Bulk Actions** — Show/hide completed checklists, check-all and reset actions (INSERTED)
 
 - [x] **Phase 7: Asset API and MCP (P1)** — 本机后端
-- [ ] **Phase 8: Offline moving (P2)** — 小程序
+- [x] **Phase 8: Offline moving (P2)** — 小程序
 
 ## Phase Details
 
@@ -154,7 +154,7 @@ Plans:
 ## Progress
 
 **Execution Order:**
-Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5
+Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 5.1 -> 6 -> 7 -> 8
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
@@ -165,3 +165,5 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5
 | 6. Visibility + Bulk Actions | 1/1 | Complete | 2026-05-21 |
 | 5.1. iOS CSV Export Fix | 1/1 | Complete | 2026-05-21 |
 | 5. 纸与像素 UI Redesign | 5/5 | Complete    | 2026-05-11 |
+| 7. Asset API and MCP | 1/1 | Complete | 2026-12-21 |
+| 8. Offline moving | 2/2 | Complete | 2026-12-21 |

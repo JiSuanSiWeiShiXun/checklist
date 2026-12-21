@@ -12,18 +12,17 @@ Qingdan 是离线优先的微信分层清单与个人物品库。小程序和 AI
 
 ### Validated
 
-(None yet — ship to validate)
+- [x] P1（07）：PAT 认证、分户物品库、场景、三阶段及审计、REST / MCP
+- [x] P2（08）：统一仓储、旧数据迁移、离线队列、搬家场景
 
 ### Active
 
-- [x] P1：PAT 认证、分户物品库、场景、三阶段及审计、REST / MCP
 - [ ] 创建、编辑、删除清单（标题+可选描述）
 - [ ] 清单内项目可任意嵌套分组，支持折叠/展开
 - [ ] 用户自定义分类标签，新建清单默认放入「默认分类」
 - [ ] 搜索清单标题和清单内项目内容
 - [ ] 按修改时间排序，支持手动拖拽调整 + 多个置顶
 - [ ] CSV 导出/导入（用户可导出重要清单备份到手机文件系统）
-- [ ] P2：统一仓储、旧数据迁移、离线队列、搬家场景
 
 ### Out of Scope
 
@@ -73,7 +72,7 @@ This document evolves at phase transitions and milestone boundaries.
 
 ---
 
-*Last updated: 2026-05-09 — Milestone v1.2 Qingdan Design System 替换*
+*Last updated: 2026-12-21 — v2.0 本机联调通过*
 
 ## Historical Milestone: v1.2 纸与像素 — Qingdan Design System 替换
 
