@@ -4,7 +4,7 @@ const { generateUUID } = require('./uuid');
 const { apiRoot } = require('./api-config');
 const OWNER = 'moving_owner_v1';
 const phases = ['sorting', 'packing', 'unpacking', 'done'];
-const phaseNames = ['取舍', '打包', '拆箱核对', '已完成'];
+const phaseNames = ['取舍', '打包', '拆箱核对', '核对结果'];
 const labels = {
   undecided: '待取舍', keep: '带走', sell: '出售', discard: '丢弃', donate: '捐赠', give_away: '送人',
   packed: '已装箱', skipped: '随身带', ok: '完好', damaged: '损坏', missing: '丢失', found_later: '已找回',
@@ -60,7 +60,7 @@ function apply(state, entity, row) {
   const id = row.id;
   if (entity === 'scenes' && row.type === 'move') {
     if (row.deleted_at) delete state.scenes[id];
-    else state.scenes[id] = pick(row, 'id title phase version archived planned_date');
+    else state.scenes[id] = pick(row, 'id title phase version archived planned_date finalized_at');
   } else if (entity === 'boxes' && state.scenes[row.scene_id]) {
     if (row.deleted_at) delete state.boxes[id];
     else state.boxes[id] = pick(row, 'id scene_id code label target_room');
@@ -176,6 +176,7 @@ function group(state, id) {
   if (!scene) return null;
   const phase = scene.phase;
   const groups = new Map();
+  const report = { packed: 0, checked: 0, outstanding: 0, damaged: 0, missing: 0 };
   let total = 0, completed = 0;
   Object.values(state.entries).forEach(row => {
     if (row.scene_id !== id) return;
@@ -191,13 +192,25 @@ function group(state, id) {
     const key = code ? 'box:' + code : title;
     if (!groups.has(key)) groups.set(key, { key, code, title, rows: [], pending: 0 });
     const section = groups.get(key);
-    const pending = status === 'pending' || status === 'undecided';
+    const disposal = !['keep', 'undecided'].includes(row.decision);
+    const awaitingDisposal = phase === 'done' && disposal && !row.disposed_at;
+    const pending = status === 'pending' || status === 'undecided' || awaitingDisposal;
+    if (phase === 'done') {
+      const n = row.quantity || 1;
+      if (row.decision === 'keep' && row.pack_status === 'packed') {
+        report.packed += n;
+        if (!pending) report.checked += n;
+        if (status === 'missing' || status === 'damaged') report[status] += n;
+      }
+      if (pending) report.outstanding += n;
+    }
     total++;
     if (pending) section.pending++;
     else completed++;
     const label = labels[status] || (phase === 'packing' ? '待打包' : '待核对');
     // Push acknowledgements can refresh individual rows before a full replay.
-    section.rows.push({ ...row, identity: state.hasNamedIdentityProjection ? row.identity : undefined, label: label + (row.disposed_at ? ' · 已处理' : ''), pending,
+    section.rows.push({ ...row, identity: state.hasNamedIdentityProjection ? row.identity : undefined,
+      label: (awaitingDisposal ? '待' : '') + label + (row.disposed_at ? ' · 已处理' : ''), pending, disposal,
       warning: status === 'damaged' || status === 'missing' });
   });
   const list = Array.from(groups.values()).sort((a, b) => a.code.localeCompare(b.code));
@@ -215,7 +228,7 @@ function group(state, id) {
     }
   }
   const boxList = Array.from(boxes.values()).sort((a, b) => a.code.localeCompare(b.code));
-  return { ...scene, merges: (state.merges || {})[id] || [], boxList, phaseName: phaseNames[phases.indexOf(phase)], total, completed, groups: list };
+  return { ...scene, report, merges: (state.merges || {})[id] || [], boxList, phaseName: phaseNames[phases.indexOf(phase)], total, completed, groups: list };
 }
 
 function createMoving(send = request) {

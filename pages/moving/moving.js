@@ -26,7 +26,7 @@ function intent({ owner, scene, box, existingBox, blocked, list }, scope, target
     if (scope === 'box' && target !== group.code) continue;
     for (const row of group.rows) {
       if (scope === 'row' && !selection.has(row.id)) continue;
-      const status = scene.phase === 'sorting' ? row.decision :
+      const status = scene.phase === 'done' ? 'done' : scene.phase === 'sorting' ? row.decision :
         scene.phase === 'packing' ? row.pack_status : row.unpack_status;
       rows.push({ id: row.id, version: row.version, status, disposed: !!row.disposed_at,
         code: group.code, box_id: row.box_id || '' });
@@ -81,9 +81,12 @@ Page({
       this.setData({ switchingBox: false });
     } else if (this.data.undo && !this.canUndo(view)) this.clearUndo();
     const reset = changed || !scene || this.data.scene.phase !== scene.phase;
+    const done = scene && scene.phase === 'done';
+    const total = scene && (done ? scene.report.packed : scene.total);
+    const completed = scene && (done ? scene.report.checked : scene.completed);
     this.setData({ ...view, list: scene ? filterList(scene, reset ? {} : this.data.list) : null, ...(changed || view.blocked ? { box: '', existingBox: false } : {}), shortID: view.owner.slice(0, 8),
       phaseIndex: scene ? phases.indexOf(scene.phase) : 0,
-      progress: scene && scene.total ? Math.round(100 * scene.completed / scene.total) : 0 });
+      progress: total ? Math.round(100 * completed / total) : 0 });
   },
   async refresh() {
     if (this.data.syncing || this.unloaded) return;
@@ -370,7 +373,8 @@ Page({
     const { id, disposed } = e.currentTarget.dataset;
     const action = intent(this.data, 'row', id);
     const row = action && action.guard.rows[0];
-    if (!row || action.guard.phase !== 'sorting' || row.disposed !== disposed || ['keep', 'undecided'].includes(row.status)) return;
+    if (!row || !['sorting', 'done'].includes(action.guard.phase) || row.disposed !== disposed) return;
+    if (!this.data.scene.groups.some(group => group.rows.some(r => r.id === id && r.disposal))) return;
     this.submit(action, [{ id, patch: { disposed: !disposed } }]);
   },
   checkAll(e) {

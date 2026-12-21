@@ -246,6 +246,28 @@ async function distinctions() {
   assert.deepEqual(next.data.list.visible, { 3: true });
   next.onUnload();
 }
+async function reconciliation() {
+  seed(60, 'done');
+  const rows = Object.values(cache().entries);
+  rows.slice(0, 56).forEach(r => Object.assign(r, { pack_status: 'packed', box_id: '1', unpack_status: 'ok' }));
+  rows[0].unpack_status = 'missing';
+  rows[1].unpack_status = 'damaged';
+  rows[56].decision = 'donate';
+  rows[57].decision = 'discard';
+  rows[58].decision = 'sell';
+  Object.assign(rows[59], { decision: 'discard', disposed_at: 'yesterday' });
+  const page = open(createMoving());
+  const scene = page.data.scene;
+  assert.equal(scene.phaseName, '核对结果');
+  assert.deepEqual(scene.report, { packed: 56, checked: 56, outstanding: 3, damaged: 1, missing: 1 });
+  assert.deepEqual(scene.groups.flatMap(g => g.rows.filter(r => r.pending).map(r => r.label)), ['待捐赠', '待丢弃', '待出售']);
+  page.dispose(tap({ id: '57', disposed: false }));
+  assert.equal(cache().queue[0].guard.rows[0].status, 'done');
+  assert.equal(createMoving().snapshot().scene.report.outstanding, 2);
+  page.dispose(tap({ id: '57', disposed: true }));
+  assert.deepEqual(page.data.scene.report, scene.report);
+  page.onUnload();
+}
 async function reliableIdentity() {
   seed(4);
   const known = { name: '同名', brand: null, model: null, size_hint: null, tags: [], unit: null, fragile: false, valuable: false };
@@ -477,6 +499,7 @@ async function account() {
   await phases();
   await offlineUnpacking();
   await distinctions();
+  await reconciliation();
   await reliableIdentity();
   await mergeRows();
   await networkStatus();

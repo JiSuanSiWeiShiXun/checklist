@@ -88,7 +88,12 @@
         {{index + 1}}. {{item}}
       </view>
     </view>
-    <view class="bar summary"><text>{{scene.phaseName}}</text><text>{{scene.completed}} / {{scene.total}}</text></view>
+    <block wx:if="{{scene.phase === 'done'}}">
+      <view class="summary">拆箱已核对 {{scene.report.checked}}/{{scene.report.packed}}</view>
+      <view class="hint">待处理 {{scene.report.outstanding}} · 损坏 {{scene.report.damaged}} · 丢失 {{scene.report.missing}}</view>
+      <view wx:if="{{scene.finalized_at}}" class="hint">已写回物品库。此后补记只更新本清单，物品库请另外核对。</view>
+    </block>
+    <view wx:else class="bar summary"><text>{{scene.phaseName}}</text><text>{{scene.completed}} / {{scene.total}}</text></view>
     <view class="track"><view style="width: {{progress}}%" class="progress"></view></view>
     <view wx:if="{{scene.phase === 'packing'}}" class="box-input">
       <template is="boxes" data="{{boxes: scene.boxList, box: box}}" />
@@ -116,14 +121,14 @@
         <view wx:if="{{section.code && section.pending && scene.phase === 'unpacking'}}" class="link" bindtap="checkAll" data-code="{{section.code}}">整箱完好{{list.active ? '（含隐藏项）' : ''}}</view>
       </view>
       <view wx:for="{{section.rows}}" wx:if="{{list.visible[item.id]}}" wx:key="id" class="row" data-id="{{item.id}}" bindtap="onRow">
-        <view class="mark {{item.pending ? '' : item.warning ? 'bad' : 'checked'}}">{{item.pending ? '' : item.warning ? '!' : '✓'}}</view>
+        <view class="mark {{item.pending && item.disposal ? 'open' : ''}} {{item.pending ? '' : item.warning ? 'bad' : 'checked'}}">{{item.pending ? '' : item.warning ? '!' : '✓'}}</view>
         <view class="details">
           <view class="name">{{item.title}}<text wx:if="{{list.merges[item.id].merged}}"> ×{{list.merges[item.id].quantity}}{{item.unit}}</text><text wx:elif="{{item.quantity > 1 || item.unit}}"> ×{{item.quantity}}{{item.unit}}</text></view>
           <view wx:if="{{item.spec || item.distinction}}" class="spec">{{item.spec}} {{item.distinction}}</view>
           <view wx:if="{{!list.merges[item.id].merged && list.editable[item.id] && scene.phase !== 'done'}}" class="link" catchtap="editDistinction" data-id="{{item.id}}">{{list.ambiguous[item.id] ? '同名，待补充区别' : '修改区别'}}</view>
           <view wx:if="{{list.merges[item.id]}}" class="link" catchtap="toggleMerge" data-id="{{item.id}}">{{list.merges[item.id].merged ? '撤销合并' : '合并相同物品 · 预览'}}</view>
           <view wx:if="{{item.fragile || item.valuable}}" class="flags">{{item.fragile ? '易碎 ' : ''}}{{item.valuable ? '贵重' : ''}}</view>
-          <view wx:if="{{scene.phase === 'sorting' && item.decision !== 'keep' && item.decision !== 'undecided'}}" class="link" catchtap="dispose" data-id="{{item.id}}" data-disposed="{{!!item.disposed_at}}">{{item.disposed_at ? '撤销处理' : '标为已处理'}}</view>
+          <view wx:if="{{(scene.phase === 'sorting' || scene.phase === 'done') && item.disposal}}" class="link" catchtap="dispose" data-id="{{item.id}}" data-disposed="{{!!item.disposed_at}}">{{item.disposed_at ? '撤销处理' : '标为已处理'}}</view>
         </view>
         <text class="status {{item.warning ? 'warning' : ''}}">{{item.label}}</text>
       </view>
@@ -131,6 +136,6 @@
     <button wx:if="{{phaseIndex < 3}}" class="primary" disabled="{{scene.completed < scene.total || blocked}}" bindtap="advance">
       {{scene.completed < scene.total ? '还有 ' + (scene.total - scene.completed) + ' 条待确认' : '下一步 · ' + phaseNames[phaseIndex + 1]}}
     </button>
-    <view wx:else class="hint">核对结束。请通过 AI 查看报告，预览并确认后再写回物品库。</view>
+    <view wx:elif="{{!scene.finalized_at}}" class="hint">请核对待处理项。请通过 AI 查看报告，预览并确认后再写回物品库。</view>
   </block>
 </view>

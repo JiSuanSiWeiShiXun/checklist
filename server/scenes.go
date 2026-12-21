@@ -62,6 +62,16 @@ func (a *service) patchEntry(sc, e, m obj, action string) obj {
 		return a.save("scene_items", e, obj{"snapshot": snap}, action)
 	}
 	switch sc["phase"] {
+	case "done":
+		// Only the actual disposition can be recorded late. This never
+		// reopens decisions or runs inventory writeback a second time.
+		check(m, "disposed")
+		require(sc["type"] == "move" && sc["archived"] != true && e["decision"] != "keep" && e["decision"] != "undecided")
+		patch := obj{"disposed_at": nil}
+		if flag(m, "disposed") {
+			patch["disposed_at"] = now()
+		}
+		return a.save("scene_items", e, patch, action)
 	case "active":
 		check(m, "checked collapsed indeterminate title quantity sort")
 	case "sorting":
