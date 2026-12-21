@@ -1,5 +1,4 @@
 -- +goose Up
-CREATE ROLE qingdan_app LOGIN PASSWORD 'local_app' NOSUPERUSER NOBYPASSRLS;
 CREATE TABLE users (
  owner_id uuid PRIMARY KEY, keycloak_sub uuid UNIQUE NOT NULL,
  display_name text NOT NULL DEFAULT '', email text NOT NULL DEFAULT ''
@@ -73,7 +72,11 @@ BEGIN
   EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',t);
   EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',t);
   EXECUTE format('CREATE POLICY tenant ON %I USING (owner_id = nullif(current_setting(''app.owner_id'',true),'''')::uuid)',t);
-  EXECUTE format('GRANT SELECT, INSERT, UPDATE ON %I TO qingdan_app',t);
+  IF t IN ('users','access_tokens') THEN
+   EXECUTE format('GRANT SELECT ON %I TO qingdan_app',t);
+  ELSE
+   EXECUTE format('GRANT SELECT, INSERT, UPDATE ON %I TO qingdan_app',t);
+  END IF;
  END LOOP;
 END $$;
 -- +goose StatementEnd
@@ -81,4 +84,3 @@ REVOKE UPDATE ON events FROM qingdan_app;
 GRANT UPDATE(undone_by) ON events TO qingdan_app;
 -- +goose Down
 DROP TABLE requests, events, scene_items, boxes, scenes, items, locations, access_tokens, users;
-DROP ROLE qingdan_app;

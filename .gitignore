@@ -33,3 +33,6 @@ id_ed25519
 # Local Qingdan tools and build products
 /.local/
 /server/bin/
+/server/.secrets/
+/server/backups/
+*.dump

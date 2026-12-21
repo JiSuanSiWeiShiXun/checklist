@@ -32,26 +32,6 @@ func (a *service) position(route, c string) string {
 	return v
 }
 
-func (a *service) page(route string, m obj, rows []obj) obj {
-	start := 0
-	if c := str(m, "cursor"); c != "" {
-		id := a.position(route, c)
-		start = len(rows)
-		for i, r := range rows {
-			if str(r, "id") > id {
-				start = i
-				break
-			}
-		}
-	}
-	end := min(start+limit(m), len(rows))
-	out := obj{"items": rows[start:end]}
-	if end < len(rows) {
-		out["cursor"] = a.cursor(route, rows[end-1]["id"])
-	}
-	return out
-}
-
 func (a *service) changes(m obj) obj {
 	n := 0
 	if c := str(m, "since"); c != "" && c != "0" {
@@ -88,7 +68,7 @@ func (a *service) push(m obj) obj {
 			action := "sync"
 			if base != number(row["version"]) {
 				var raw []byte
-				must(a.QueryRow(`SELECT after_row FROM events WHERE owner_id=$1 AND entity=$2 AND entity_id=$3 AND (after_row->>'version')::int=$4`, a.OwnerID, entity, id, base).Scan(&raw))
+				must(a.QueryRowContext(a.ctx, `SELECT after_row FROM events WHERE owner_id=$1 AND entity=$2 AND entity_id=$3 AND (after_row->>'version')::int=$4`, a.OwnerID, entity, id, base).Scan(&raw))
 				prev := decode(raw)
 				for field := range patch {
 					col := field
@@ -143,9 +123,9 @@ func (a *service) undo(m obj) obj {
 	out := []obj{}
 	for range steps {
 		var operation uuid.UUID
-		must(a.QueryRow(`SELECT operation FROM events WHERE owner_id=$1 AND via='mcp' AND action<>'undo' AND undone_by IS NULL AND ($2='' OR ($2='scene' AND entity IN ('scenes','scene_items','boxes')) OR ($2='item' AND entity='items')) ORDER BY seq DESC LIMIT 1`, a.OwnerID, scope).Scan(&operation))
+		must(a.QueryRowContext(a.ctx, `SELECT operation FROM events WHERE owner_id=$1 AND via='mcp' AND action<>'undo' AND undone_by IS NULL AND ($2='' OR ($2='scene' AND entity IN ('scenes','scene_items','boxes')) OR ($2='item' AND entity='items')) ORDER BY seq DESC LIMIT 1`, a.OwnerID, scope).Scan(&operation))
 		var data []byte
-		must(a.QueryRow(`SELECT jsonb_agg(jsonb_build_object('table',entity,'prev',before_row,'next',after_row) ORDER BY seq DESC) FROM events WHERE owner_id=$1 AND operation=$2`, a.OwnerID, operation).Scan(&data))
+		must(a.QueryRowContext(a.ctx, `SELECT jsonb_agg(jsonb_build_object('table',entity,'prev',before_row,'next',after_row) ORDER BY seq DESC) FROM events WHERE owner_id=$1 AND operation=$2`, a.OwnerID, operation).Scan(&data))
 		var events []obj
 		must(json.Unmarshal(data, &events))
 		for _, ev := range events {
@@ -175,7 +155,7 @@ func (a *service) undo(m obj) obj {
 				fail(409, "dependent_changes")
 			}
 			var raw []byte
-			must(a.QueryRow(`SELECT after_row FROM events WHERE owner_id=$1 AND entity=$2 AND entity_id=$3 ORDER BY seq DESC LIMIT 1`, a.OwnerID, table, next["id"]).Scan(&raw))
+			must(a.QueryRowContext(a.ctx, `SELECT after_row FROM events WHERE owner_id=$1 AND entity=$2 AND entity_id=$3 ORDER BY seq DESC LIMIT 1`, a.OwnerID, table, next["id"]).Scan(&raw))
 			cur := decode(raw)
 			clean := func(r obj) obj {
 				v := maps.Clone(r)
@@ -195,7 +175,7 @@ func (a *service) undo(m obj) obj {
 				}
 			} else {
 				var inUse bool
-				must(a.QueryRow(`SELECT EXISTS(SELECT 1 FROM scene_items WHERE owner_id=$1 AND deleted_at IS NULL AND (scene_id=$2 OR item_id=$2 OR parent_id=$2 OR box_id=$2) UNION ALL SELECT 1 FROM boxes WHERE owner_id=$1 AND deleted_at IS NULL AND scene_id=$2 UNION ALL SELECT 1 FROM items WHERE owner_id=$1 AND deleted_at IS NULL AND location_id=$2 UNION ALL SELECT 1 FROM locations WHERE owner_id=$1 AND deleted_at IS NULL AND parent_id=$2 UNION ALL SELECT 1 FROM scenes WHERE owner_id=$1 AND deleted_at IS NULL AND (from_location_id=$2 OR to_location_id=$2))`, a.OwnerID, cur["id"]).Scan(&inUse))
+				must(a.QueryRowContext(a.ctx, `SELECT EXISTS(SELECT 1 FROM scene_items WHERE owner_id=$1 AND deleted_at IS NULL AND (scene_id=$2 OR item_id=$2 OR parent_id=$2 OR box_id=$2) UNION ALL SELECT 1 FROM boxes WHERE owner_id=$1 AND deleted_at IS NULL AND scene_id=$2 UNION ALL SELECT 1 FROM items WHERE owner_id=$1 AND deleted_at IS NULL AND location_id=$2 UNION ALL SELECT 1 FROM locations WHERE owner_id=$1 AND deleted_at IS NULL AND parent_id=$2 UNION ALL SELECT 1 FROM scenes WHERE owner_id=$1 AND deleted_at IS NULL AND (from_location_id=$2 OR to_location_id=$2))`, a.OwnerID, cur["id"]).Scan(&inUse))
 				if inUse {
 					fail(409, "in_use")
 				}
@@ -203,7 +183,7 @@ func (a *service) undo(m obj) obj {
 			a.save(table, cur, patch, "undo")
 			out = append(out, obj{"entity": table, "id": cur["id"]})
 		}
-		_, err := a.Exec(`UPDATE events SET undone_by=$1 WHERE owner_id=$2 AND operation=$3`, a.operation, a.OwnerID, operation)
+		_, err := a.ExecContext(a.ctx, `UPDATE events SET undone_by=$1 WHERE owner_id=$2 AND operation=$3`, a.operation, a.OwnerID, operation)
 		must(err)
 	}
 	return obj{"undone": out}

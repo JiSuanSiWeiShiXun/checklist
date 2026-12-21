@@ -248,8 +248,24 @@ async function migration() {
   assert.equal(storage.get('checklists')[0].title, '本机修改');
 }
 
+async function environments() {
+  const { apiRoot } = require('../utils/api-config');
+  let envVersion = 'develop', platform = 'devtools';
+  wx.getAccountInfoSync = () => ({ miniProgram: { envVersion } });
+  wx.getDeviceInfo = () => ({ platform });
+  assert.equal(apiRoot(), 'http://127.0.0.1:18771/qingdan/api/v1');
+  let sent = 0;
+  wx.request = () => { sent++; };
+  for (const env of ['develop', 'trial', 'release', 'unknown']) {
+    envVersion = env;
+    platform = env === 'develop' ? 'ios' : 'devtools';
+    await assert.rejects(createMoving().connect('test'), /未配置/);
+  }
+  assert.equal(sent, 0);
+}
+
 (async () => {
-  for (const run of [offlinePage, renewedPreview, staleChoices, retryAndConcurrentEdit, interruptedPull, blockedAndInvalidToken, migration]) {
+  for (const run of [environments, offlinePage, renewedPreview, staleChoices, retryAndConcurrentEdit, interruptedPull, blockedAndInvalidToken, migration]) {
     await run();
     console.log('PASS', run.name);
   }

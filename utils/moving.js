@@ -1,7 +1,7 @@
 const store = require('./store');
 const { generateUUID } = require('./uuid');
 
-const API = 'http://127.0.0.1:18771/qingdan/api/v1';
+const { apiRoot } = require('./api-config');
 const OWNER = 'moving_owner_v1';
 const phases = ['sorting', 'packing', 'unpacking', 'done'];
 const phaseNames = ['取舍', '打包', '拆箱核对', '已完成'];
@@ -18,10 +18,11 @@ function request(token, path, body, key) {
   const header = { Authorization: 'Bearer ' + token };
   if (key) header['Idempotency-Key'] = key;
   return new Promise((resolve, reject) => wx.request({
-    url: API + path, method: body ? 'POST' : 'GET', data: body, header, timeout: 10000,
+    url: apiRoot() + path, method: body ? 'POST' : 'GET', data: body, header, timeout: 10000,
     success({ statusCode, data }) {
       if (statusCode === 200) return resolve(data);
-      const error = new Error(statusCode === 401 ? '令牌已失效，请重新连接' : '同步失败，操作仍在本机');
+      const message = { 401: '令牌已失效，请重新连接', 403: '请确认令牌的通道和权限', 429: '请求过快，请稍后再同步' };
+      const error = new Error(message[statusCode] || '同步失败，操作仍在本机');
       error.message = boxMessage(data) || error.message;
       error.status = statusCode;
       error.details = data;

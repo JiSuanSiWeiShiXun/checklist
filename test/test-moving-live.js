@@ -9,8 +9,17 @@ const endpoint = url => url.replace('127.0.0.1:18771', '127.0.0.1:' + local);
 const storage = new Map();
 let online = true;
 
+// The complete scenario uses one account. Pace the fixture at the normal
+// per-account request rate rather than disabling the service limiter.
+async function localRequest(url, options) {
+  await new Promise(resolve => setTimeout(resolve, 50));
+  return fetch(endpoint(url), options);
+}
+
 global.wx = {
   getStorageInfoSync: () => ({ keys: Array.from(storage.keys()) }),
+  getAccountInfoSync: () => ({ miniProgram: { envVersion: 'develop' } }),
+  getDeviceInfo: () => ({ platform: 'devtools' }),
   getStorageSync: key => structuredClone(storage.get(key)),
   setStorageSync: (key, value) => storage.set(key, structuredClone(value)),
   removeStorageSync: key => storage.delete(key),
@@ -18,14 +27,14 @@ global.wx = {
     if (!online) return fail();
     assert(url.startsWith(root + '/'));
     try {
-      const response = await fetch(endpoint(url), { method, headers: header, body: JSON.stringify(data), redirect: 'error' });
+      const response = await localRequest(url, { method, headers: header, body: JSON.stringify(data), redirect: 'error' });
       success({ statusCode: response.status, data: await response.json() });
     } catch { fail(); }
   },
 };
 
 async function api(path, data, method = data ? 'POST' : 'GET', status = 200) {
-  const response = await fetch(endpoint(root + path), {
+  const response = await localRequest(root + path, {
     method, headers: { Authorization: 'Bearer ' + pat },
     body: JSON.stringify(data), redirect: 'error',
   });

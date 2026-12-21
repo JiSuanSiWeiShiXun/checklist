@@ -19,6 +19,8 @@ type AccessToken struct {
 	Digest    []byte
 	ExpiresAt time.Time
 	RevokedAt sql.NullTime
+	Channel   sql.NullString
+	Privilege sql.NullString
 }
 
 type Box struct {

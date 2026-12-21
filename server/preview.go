@@ -17,6 +17,7 @@ import (
 var previewSecret = func() []byte { b := make([]byte, 32); rand.Read(b); return b }()
 
 func (a *service) guarded(action string, m obj, apply func() obj) obj {
+	a.authorize(false, true)
 	preview, confirmed := flag(m, "dry_run"), flag(m, "confirm")
 	token := str(m, "preview_token")
 	if preview == confirmed || (!preview && token == "") || (preview && token != "") {

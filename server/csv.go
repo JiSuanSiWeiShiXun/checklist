@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/csv"
 	"fmt"
+	"io"
 	"qingdan/db"
 	"slices"
 	"strconv"
@@ -114,8 +115,17 @@ func (a *service) importData(m obj) obj {
 func (a *service) fromCSV(data string) obj {
 	reader := csv.NewReader(strings.NewReader(strings.TrimPrefix(data, "\ufeff")))
 	reader.FieldsPerRecord = -1
-	rows, e := reader.ReadAll()
-	require(e == nil && len(rows) > 1)
+	rows := [][]string{}
+	for {
+		row, e := reader.Read()
+		if e == io.EOF {
+			break
+		}
+		require(e == nil)
+		batchLimit(len(rows))
+		rows = append(rows, row)
+	}
+	require(len(rows) > 1)
 	if slices.Equal(rows[0], inventoryHeader) {
 		items := []any{}
 		for _, row := range rows[1:] {

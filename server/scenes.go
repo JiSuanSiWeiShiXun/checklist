@@ -148,41 +148,6 @@ func phaseStatus(sc, e obj) (any, bool) {
 	return nil, false
 }
 
-func (a *service) view(sc, m obj) obj {
-	rows := []obj{}
-	groups := map[string][]obj{}
-	pending, total := 0, 0
-	if str(m, "box_id") != "" && a.get("boxes", str(m, "box_id"))["scene_id"] != sc["id"] {
-		fail(404, "not_found")
-	}
-	for _, e := range a.entries(sc) {
-		status, todo := phaseStatus(sc, e)
-		if status == nil || m["box_id"] != nil && m["box_id"] != e["box_id"] {
-			continue
-		}
-		total++
-		if todo {
-			pending++
-		}
-		if m["view"] == "pending" && !todo || m["phase_status"] != nil && status != m["phase_status"] {
-			continue
-		}
-		rows = append(rows, e)
-		key := str(e, "box_id")
-		groups[key] = append(groups[key], e)
-	}
-	out := obj{"scene": sc, "total": total, "pending": pending}
-	switch m["view"] {
-	case "summary":
-	case "by_box":
-		out["by_box"] = groups
-		out["boxes"] = a.rows("boxes", "AND scene_id=$2", sc["id"])
-	default:
-		out["items"] = rows
-	}
-	return out
-}
-
 // Check the same visible selection the mini program confirmed. This runs in
 // the write transaction, after deduplication and before the first batch edit.
 func (a *service) checkSelection(sc, row, guard obj) {
