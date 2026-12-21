@@ -3,7 +3,8 @@ const { generateUUID } = require('./uuid');
 
 const { apiRoot } = require('./api-config');
 const OWNER = 'moving_owner_v1';
-const LOCAL_OWNER = 'moving_local_owner_v1';
+const { LOCAL_OWNER, validateRestoreBackup, localSummary } = require('./local-backup');
+const undoKey = slot => 'moving_v1:' + LOCAL_OWNER + ':restore_backup:' + slot;
 const phases = ['sorting', 'packing', 'unpacking', 'done'];
 const phaseNames = ['取舍', '打包', '拆箱核对', '核对结果'];
 const damageOptions = { repair: '已搬到新家，待维修', stay: '留在原处', later: '稍后决定' };
@@ -56,6 +57,7 @@ function save(owner, state) {
 function emptyState() {
   return { format: 2, scenes: {}, boxes: {}, entries: {}, queue: [], cursor: '0' };
 }
+
 function pick(row, keys) {
   const out = {};
   keys.split(' ').forEach(k => { out[k] = row[k]; });
@@ -251,7 +253,7 @@ function describeList(ops, state) {
   }
   return list;
 }
-function group(state, id) {
+function group(state, id, localMode = false) {
   const scene = state.scenes[id];
   if (!scene) return null;
   const phase = scene.phase;
@@ -285,8 +287,8 @@ function group(state, id) {
       if (row.decision === 'keep' && row.pack_status === 'packed') {
         report.packed += n;
         if (!pending) report.checked += n;
-        if (status === 'damaged' && (!row.damage_choice || row.damage_choice === 'later' ||
-            (row.damage_choice === 'repair' && !scene.to_location_id))) report.undecidedDamage += n;
+        if (status === 'damaged' && (!row.damage_choice ||
+            (!localMode && (row.damage_choice === 'later' || (row.damage_choice === 'repair' && !scene.to_location_id))))) report.undecidedDamage += n;
         if (status === 'missing' || status === 'damaged') report[status] += n;
       }
       if (pending) report.outstanding += n;
@@ -299,9 +301,13 @@ function group(state, id) {
       (scene.finalized_at && row.writeback && row.writeback.written === false ?
         (row.writeback.reason || '未写回，需另行核对') :
         scene.finalized_at && !row.writeback ? '写回结果未记录，需另行核对' :
-        row.damage_choice === 'repair' && !scene.to_location_id ? '未设置新家，不写回' : damageOptions[row.damage_choice] || '待选择去向') : '';
+        !localMode && row.damage_choice === 'repair' && !scene.to_location_id ? '未设置新家，不写回' : damageOptions[row.damage_choice] || '待选择去向') : '';
     // Push acknowledgements can refresh individual rows before a full replay.
-    section.rows.push({ ...row, damageLabel, identity: state.hasNamedIdentityProjection ? row.identity : undefined,
+    // Local v1 snapshots predate identity. Derive it rather than trusting a
+    // second copy from a backup; room and quantity are not specifications.
+    const identity = localMode ? [row.spec, row.unit, row.fragile, row.valuable] :
+      state.hasNamedIdentityProjection ? row.identity : undefined;
+    section.rows.push({ ...row, damageLabel, identity,
       label: (awaitingDisposal ? '待' : '') + label + (row.disposed_at ? ' · 已处理' : ''), pending, disposal,
       warning: status === 'damaged' || status === 'missing' });
   });
@@ -334,11 +340,26 @@ function createMoving(send = request, options = {}) {
   let localMode = !!options.local;
   let owner = localMode ? LOCAL_OWNER : (store.get(OWNER) || '');
   let token = localMode ? 'local' : '';
-  // An absent local cache is safe to initialize. An unreadable old cache is
-  // deliberately left intact so the UI can stop rather than overwrite it.
-  if (localMode) {
-    const raw = store.get('moving_v1:' + owner);
-    if (raw === undefined || raw === '' || raw === null) save(owner, emptyState());
+  let localInitError = null;
+  // An absent local cache is safe to initialize. A quota failure is kept as a
+  // visible, retryable state rather than escaping from App.onLaunch and taking
+  // the whole mini program down. An unreadable old cache remains untouched.
+  function initializeLocal() {
+    try {
+      const raw = store.get('moving_v1:' + LOCAL_OWNER);
+      if (raw === undefined || raw === '' || raw === null) save(LOCAL_OWNER, emptyState());
+      localInitError = null;
+    } catch (error) { localInitError = error; }
+  }
+  if (localMode) initializeLocal();
+  function ensureLocalReady() {
+    if (!localMode) throw new Error('请先进入本机模式');
+    if (localInitError) throw new Error('本机搬家数据未初始化，请清理本机空间后重试');
+  }
+  function retryLocalInit() {
+    if (!localMode) throw new Error('请先进入本机模式');
+    initializeLocal();
+    ensureLocalReady();
   }
   let running = null;
   let session = 0;
@@ -346,9 +367,13 @@ function createMoving(send = request, options = {}) {
   let migration = null;
 
   function snapshot(id) {
-    const state = cacheFor(owner);
-    if (!state) return { owner, connected: !!token, localMode, obsolete: true, scenes: [], scene: null, queued: 0,
+    if (localMode && localInitError) return { owner, connected: false, localMode, localInitFailed: true,
+      restoreUndoAvailable: false, obsolete: false, scenes: [], scene: null, queued: 0,
       conflict: null, blocked: false, awaitingPhase: null, pendingAdvance: null, discardList: [], rejected: null, serverSummary: '' };
+    const state = cacheFor(owner);
+    if (!state) return { owner, connected: !!token, localMode, localInitFailed: false, obsolete: true, scenes: [], scene: null, queued: 0,
+      conflict: null, blocked: false, awaitingPhase: null, pendingAdvance: null, discardList: [], rejected: null, serverSummary: '' };
+    const restoreUndoAvailable = localMode && !!state.undoSlot;
     const rejected = state.rejected && state.rejected[0];
     const discarded = state.blocked ? dependents(state.queue) : [];
     const conflict = conflictView(state);
@@ -356,7 +381,7 @@ function createMoving(send = request, options = {}) {
     else project(state, state.queue[0] && state.queue[0].context.scene);
     const scenes = Object.values(state.scenes).filter(s => !s.archived);
     const selected = scenes.find(s => s.id === id) || scenes[0];
-    const scene = selected ? group(state, selected.id) : null;
+    const scene = selected ? group(state, selected.id, localMode) : null;
     // Projected phase can be several confirmations ahead of the server.
     const advances = state.blocked ? [] : state.queue.filter(op => op.to_phase);
     const first = advances[0];
@@ -366,14 +391,14 @@ function createMoving(send = request, options = {}) {
     if (awaitingPhase && pendingAdvance) {
       awaitingPhase.review = `核对服务器预览 · 「${pendingAdvance.title}」${pendingAdvance.next}`;
     }
-    return { owner, connected: !!token, localMode, scenes, scene, awaitingPhase, queued: state.queue.length, obsolete: false,
+    return { owner, connected: !!token, localMode, localInitFailed: false, restoreUndoAvailable, scenes, scene, awaitingPhase, queued: state.queue.length, obsolete: false,
       discardList: describeList(discarded, state),
       rejected: rejected ? { id: rejected[0].client_op_id, title: rejected[0].context.sceneTitle,
         list: describeList(rejected, state) } : null,
       blockedTitle: discarded.length ? discarded[0].context.sceneTitle : '',
       serverSummary: conflict ? conflict.serverText : state.boxMessage || '请重新获取服务器进度',
       migrated: !!state.migrated, conflict, boxRecovery: state.boxRecovery || null, blocked: !!state.blocked, blockedID: state.blocked && state.queue.length ? state.queue[0].client_op_id : null,
-      pendingAdvance };
+      pendingAdvance, localSummary: localMode ? localSummary(state) : null, localBackupAt: localMode ? store.get('moving_v1:' + LOCAL_OWNER + ':backup_at') || null : null };
   }
   function switchMode(mode) {
     if (running) throw new Error('请等待当前操作完成');
@@ -383,15 +408,18 @@ function createMoving(send = request, options = {}) {
     if (localMode) {
       owner = LOCAL_OWNER;
       token = 'local';
-      const raw = store.get('moving_v1:' + owner);
-      if (raw === undefined || raw === '' || raw === null) save(owner, emptyState());
+      initializeLocal();
     } else {
       owner = store.get(OWNER) || '';
       token = '';
     }
   }
+  function markLocalBackup() {
+    ensureLocalReady();
+    store.set('moving_v1:' + LOCAL_OWNER + ':backup_at', new Date().toISOString());
+  }
   function createLocalScene(title, items) {
-    if (!localMode) throw new Error('请先进入本机模式');
+    ensureLocalReady();
     const name = String(title || '').trim();
     if (!name || Array.from(name).length > 80) throw new Error('请输入 1 至 80 个字的搬家名称');
     if (!Array.isArray(items) || !items.length) throw new Error('至少录入一件物品');
@@ -400,7 +428,7 @@ function createMoving(send = request, options = {}) {
       const quantity = Number(item.quantity || 1);
       if (!itemName || !Number.isInteger(quantity) || quantity < 1 || quantity > 100000) throw new Error('物品名称或数量不正确');
       return { name: itemName, quantity, unit: String(item.unit || '件').trim() || '件',
-        spec: String(item.spec || item.distinction || '').trim(), room: String(item.room || '').trim() };
+        spec: String(item.spec || item.distinction || '').trim(), room: String(item.room || '').trim(), fragile: !!item.fragile, valuable: !!item.valuable };
     });
     const state = load(LOCAL_OWNER);
     const id = generateUUID();
@@ -412,13 +440,13 @@ function createMoving(send = request, options = {}) {
       state.entries[entryID] = { id: entryID, scene_id: id, title: item.name, originalName: item.name,
         quantity: item.quantity, unit: item.unit, version: 1, decision: 'undecided', disposed_at: null,
         pack_status: 'pending', box_id: null, unpack_status: 'pending', room: item.room, spec: item.spec,
-        distinction: item.spec, damage_choice: '', fragile: false, valuable: false };
+        distinction: '', damage_choice: '', fragile: item.fragile, valuable: item.valuable };
     });
     save(LOCAL_OWNER, state);
     return id;
   }
   function localBackup() {
-    if (!localMode) throw new Error('请先进入本机模式');
+    ensureLocalReady();
     const state = load(LOCAL_OWNER);
     return { format: 'qingdan-local-moving-v1', version: 1, exported_at: new Date().toISOString(),
       mapping: {
@@ -430,30 +458,40 @@ function createMoving(send = request, options = {}) {
       moving: { scenes: state.scenes, boxes: state.boxes, entries: state.entries,
         queue: state.queue, cursor: state.cursor, merges: state.merges || {} } };
   }
+  function previewLocalRestore(payload) {
+    ensureLocalReady();
+    return localSummary(validateRestoreBackup(payload));
+  }
+  function removeSnapshot(slot) {
+    // The primary key decides which snapshot is live. Cleanup failure cannot
+    // undo that write or change the result we report to the user.
+    try { store.remove(undoKey(slot)); } catch (error) { /* reused on next restore */ }
+  }
   function localRestore(payload) {
-    if (!localMode) throw new Error('请先进入本机模式');
-    if (!payload || payload.format !== 'qingdan-local-moving-v1' || payload.version !== 1 ||
-        !payload.moving || typeof payload.moving !== 'object' ||
-        !payload.moving.scenes || !payload.moving.entries || !payload.moving.boxes) {
-      throw new Error('备份格式不受支持，未覆盖本机数据');
+    ensureLocalReady();
+    const { scenes, boxes, entries, queue, cursor, merges } = validateRestoreBackup(payload);
+    const { undoSlot: oldSlot, ...previous } = load(LOCAL_OWNER);
+    // Publish the undo pointer with the new data in one atomic key write.
+    // A failed second restore must not overwrite the first undo snapshot.
+    const undoSlot = oldSlot === 1 ? 2 : 1;
+    store.set(undoKey(undoSlot), previous);
+    try {
+      save(LOCAL_OWNER, { format: 2, scenes, boxes, entries, queue, cursor, merges, undoSlot });
+    } catch (error) {
+      removeSnapshot(undoSlot);
+      throw error;
     }
-    const scenes = payload.moving.scenes;
-    const entries = payload.moving.entries;
-    const boxes = payload.moving.boxes;
-    const queue = payload.moving.queue === undefined ? [] : payload.moving.queue;
-    if (Array.isArray(scenes) || Array.isArray(entries) || Array.isArray(boxes) || !Array.isArray(queue) ||
-        Object.values(scenes).some(s => !s || s.type !== 'move' || !s.id) ||
-        Object.values(entries).some(row => !row || !row.id || !row.scene_id || !scenes[row.scene_id]) ||
-        Object.values(boxes).some(box => !box || !box.id || !box.scene_id || !scenes[box.scene_id]) ||
-        queue.some(op => !op || !op.client_op_id || !op.context || !op.context.scene || !scenes[op.context.scene])) {
-      throw new Error('备份内容不完整，未覆盖本机数据');
-    }
-    const clone = value => JSON.parse(JSON.stringify(value));
-    save(LOCAL_OWNER, { format: 2, scenes: clone(scenes), boxes: clone(boxes),
-      entries: clone(entries), queue: clone(queue), cursor: String(payload.moving.cursor || '0'),
-      merges: clone(payload.moving.merges || {}), hasNamedIdentityProjection: true,
-      hasReconciliationProjection: true });
-    return { scenes: Object.keys(scenes).length, entries: Object.keys(entries).length };
+    if (oldSlot) removeSnapshot(oldSlot);
+    return localSummary(payload.moving);
+  }
+  function localUndoRestore() {
+    ensureLocalReady();
+    const { undoSlot } = load(LOCAL_OWNER);
+    const previous = undoSlot && store.get(undoKey(undoSlot));
+    if (!previous || previous.format !== 2) throw new Error('没有可撤销的恢复');
+    save(LOCAL_OWNER, previous);
+    removeSnapshot(undoSlot);
+    return localSummary(previous);
   }
   function commitLocal() {
     const state = load(LOCAL_OWNER);
@@ -541,13 +579,13 @@ function createMoving(send = request, options = {}) {
     }
     const batch = guard && guard.scope === 'row' && guard.rows.length > 1 ? generateUUID() : null;
     if (batch && (guard.rows.length > 200 || guard.rows.length !== updates.length)) throw new Error('超过批量上限，请撤销合并后逐条操作');
-    const versions = guard && new Map(guard.rows.map(row => [row.id, row.version]));
+    const guarded = guard && new Map(guard.rows.map(row => [row.id, row]));
     const entries = {};
     updates.forEach(({ id }) => { entries[id] = { ...state.entries[id] }; });
     const projected = project({ queue: state.queue, entries, scenes: {} });
     updates.forEach(({ id, patch }, index) => {
       const row = state.entries[id];
-      if (!row || (guard && (row.scene_id !== guard.scene || versions.get(id) !== row.version))) {
+      if (!row || (guard && (row.scene_id !== guard.scene || !guarded.has(id) || guarded.get(id).version !== row.version))) {
         throw new Error('物品已变更，请刷新');
       }
       const context = pick(projected.entries[id], 'title spec distinction decision disposed_at pack_status box_id box unpack_status damage_choice');
@@ -560,6 +598,10 @@ function createMoving(send = request, options = {}) {
         if (guard.rows[index].id !== id) throw new Error('物品已变更，请刷新');
         context.batch = batch;
         op.guard = { ...guard, target: id, rows: [guard.rows[index]] };
+      } else if (localMode && guard && guard.scope === 'scene') {
+        // Bulk sorting has already checked the full scene. Persist one guard
+        // per item without copying the entire list into every operation.
+        op.guard = { ...guard, scope: 'row', target: id, rows: [guarded.get(id)] };
       } else if (guard && index === 0) op.guard = guard;
       applyPatch(projected.entries[id], op);
       state.queue.push(op);
@@ -717,6 +759,7 @@ function createMoving(send = request, options = {}) {
   function sync() {
     if (running) return running;
     if (localMode) {
+      if (localInitError) return Promise.resolve();
       running = Promise.resolve().then(() => commitLocal()).finally(() => { running = null; });
       return running;
     }
@@ -834,7 +877,7 @@ function createMoving(send = request, options = {}) {
     if (migration === batch) migration = null;
     return result.scenes.length;
   }
-  return { connect, disconnect, snapshot, setMerge, enqueue, advance, sync, previewMigration, migrate, resetTrial, clearTrial, withdrawRejected, reselectBox, resetBlocked, approveAdvance, switchMode, createLocalScene, localBackup, localRestore, get localMode() { return localMode; } };
+  return { connect, disconnect, snapshot, setMerge, enqueue, advance, sync, previewMigration, migrate, resetTrial, clearTrial, withdrawRejected, reselectBox, resetBlocked, approveAdvance, switchMode, retryLocalInit, createLocalScene, localBackup, markLocalBackup, previewLocalRestore, localRestore, localUndoRestore, get localMode() { return localMode; } };
 }
 
 module.exports = { createMoving, phases, phaseNames, labels, damageOptions, LOCAL_OWNER };
