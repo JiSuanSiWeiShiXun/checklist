@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -65,29 +66,51 @@ func connect(role string) server {
 	return server{pool}
 }
 
-// Bootstrap is also run on an empty restore cluster, before pg_restore replays ACLs.
+// pg_restore and the schema grants need role names, not login credentials.
+// Never change an existing login until every pending migration has succeeded.
 func (s server) bootstrap() {
 	tx, err := s.pool.Begin()
 	must(err)
 	defer tx.Rollback()
-	_, err = tx.Exec(`SET LOCAL log_statement='none'; SET LOCAL log_min_duration_statement=-1; SET LOCAL log_min_error_statement='panic'`)
-	must(err)
-	passwords := map[string]bool{secret("admin"): true}
-	for _, role := range []string{"issuer", "app"} {
-		key := secret(role)
-		if passwords[key] {
-			log.Fatal("use distinct secrets")
-		}
-		passwords[key] = true
-		name := "qingdan_" + role
+	for _, name := range []string{"qingdan_issuer", "qingdan_app"} {
 		var exists bool
 		must(tx.QueryRow("SELECT EXISTS(SELECT FROM pg_roles WHERE rolname=$1)", name).Scan(&exists))
-		verb := "CREATE"
-		if exists {
-			verb = "ALTER"
+		if !exists {
+			_, err = tx.Exec("CREATE ROLE " + name + " NOLOGIN")
+			must(err)
 		}
+	}
+	must(tx.Commit())
+}
+
+func (s server) migrate(ctx context.Context) {
+	app, issuer, admin := secret("app"), secret("issuer"), secret("admin")
+	if app == issuer || app == admin || issuer == admin {
+		log.Fatal("use distinct secrets")
+	}
+	dir, err := fs.Sub(migrations, "migrations")
+	must(err)
+	provider, err := goose.NewProvider(goose.DialectPostgres, s.pool, dir)
+	must(err)
+	_, err = provider.HasPending(ctx) // reject gaps before provisioning roles
+	must(err)
+	current, target, err := provider.GetVersions(ctx)
+	must(err)
+	if current > target {
+		log.Fatal("database is newer than this build")
+	}
+	s.bootstrap()
+	_, err = provider.Up(ctx)
+	must(err)
+
+	tx, err := s.pool.BeginTx(ctx, nil)
+	must(err)
+	defer tx.Rollback()
+	_, err = tx.Exec(`SET LOCAL log_statement='none'; SET LOCAL log_min_duration_statement=-1; SET LOCAL log_min_error_statement='panic'`)
+	must(err)
+	for role, key := range map[string]string{"qingdan_app": app, "qingdan_issuer": issuer} {
 		// Both identifiers are constants and secret accepts exactly 64 hex digits.
-		_, err = tx.Exec(verb + " ROLE " + name + " LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB PASSWORD '" + key + "'")
+		_, err = tx.Exec("ALTER ROLE " + role + " LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB PASSWORD '" + key + "'")
 		must(err)
 	}
 	must(tx.Commit())
@@ -117,13 +140,11 @@ func main() {
 	s := connect(role)
 	defer s.pool.Close()
 	if role == "admin" {
-		s.bootstrap()
 		if args[0] == "bootstrap" {
-			return
+			s.bootstrap()
+		} else {
+			s.migrate(context.Background())
 		}
-		goose.SetBaseFS(migrations)
-		must(goose.SetDialect("postgres"))
-		must(goose.Up(s.pool, "migrations"))
 		return
 	}
 	if role == "issuer" {
