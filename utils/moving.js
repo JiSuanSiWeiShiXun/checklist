@@ -10,6 +10,10 @@ const labels = {
   packed: '已装箱', skipped: '随身带', ok: '完好', damaged: '损坏', missing: '丢失', found_later: '已找回',
 };
 
+function boxMessage(details) {
+  return details && ['box_unavailable', 'box_code_reserved'].includes(details.code) ? details.message : '';
+}
+
 function request(token, path, body, key) {
   const header = { Authorization: 'Bearer ' + token };
   if (key) header['Idempotency-Key'] = key;
@@ -18,6 +22,7 @@ function request(token, path, body, key) {
     success({ statusCode, data }) {
       if (statusCode === 200) return resolve(data);
       const error = new Error(statusCode === 401 ? '令牌已失效，请重新连接' : '同步失败，操作仍在本机');
+      error.message = boxMessage(data) || error.message;
       error.status = statusCode;
       error.details = data;
       reject(error);
@@ -74,7 +79,7 @@ function applyPatch(row, op) {
   if (patch.disposed !== undefined) row.disposed_at = patch.disposed ? op.updated_at : null;
   if (patch.pack_status) {
     row.box_id = null;
-    row.box = patch.box || '';
+    row.box = patch.existing_box || patch.box || '';
   }
   Object.assign(row, patch);
   return row;
@@ -175,7 +180,7 @@ function createMoving(send = request) {
     return { owner, connected: !!token, scenes, scene, queued: state.queue.length, obsolete: false,
       discardList: discarded.map(op => describeOp(op, state.boxes)),
       blockedTitle: discarded.length ? discarded[0].context.sceneTitle : '',
-      serverSummary: conflict ? describe(conflict.current, state.boxes) : '请重新获取服务器进度',
+      serverSummary: conflict ? describe(conflict.current, state.boxes) : state.boxMessage || '请重新获取服务器进度',
       migrated: !!state.migrated, conflict: state.conflict || null, blocked: !!state.blocked, blockedID: state.blocked && state.queue.length ? state.queue[0].client_op_id : null,
       pendingAdvance: pending && pending.account === owner ? pending.view : null };
   }
@@ -292,6 +297,7 @@ function createMoving(send = request) {
               continue;
             }
             state.blocked = true;
+            state.boxMessage = boxMessage(details);
             if (details.code === 'sync_conflict' && details.client_op_id === head.client_op_id) {
               state.conflict = { current: details.current, id: head.client_op_id };
             }
@@ -325,8 +331,9 @@ function createMoving(send = request) {
             }
             apply(state, 'scene_items', ack.row);
             acknowledged.set(op.id, ack.row);
-            if (ack.row.box_id && op.patch.box && !state.boxes[ack.row.box_id]) {
-              state.boxes[ack.row.box_id] = { id: ack.row.box_id, code: op.patch.box, scene_id: ack.row.scene_id };
+            const code = op.patch.existing_box || op.patch.box;
+            if (ack.row.box_id && code && !state.boxes[ack.row.box_id]) {
+              state.boxes[ack.row.box_id] = { id: ack.row.box_id, code, scene_id: ack.row.scene_id };
             }
           });
           for (const op of state.queue) {
@@ -381,7 +388,7 @@ function createMoving(send = request) {
       const latest = load(account);
       if (!latest.blocked || latest.queue[0].client_op_id !== id) throw new Error('请重新核对');
       save(account, { ...latest, scenes: state.scenes, boxes: state.boxes, entries: state.entries,
-        cursor: state.cursor, queue: latest.queue.filter(op => !drop.has(op.client_op_id)), blocked: false, conflict: null });
+        cursor: state.cursor, queue: latest.queue.filter(op => !drop.has(op.client_op_id)), blocked: false, conflict: null, boxMessage: null });
     }).finally(() => { running = null; });
     return running;
   }

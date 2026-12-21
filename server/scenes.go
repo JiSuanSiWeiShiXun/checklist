@@ -6,15 +6,26 @@ import (
 	"strings"
 )
 
+func (a *service) boxByCode(sc obj, code string) obj {
+	require(code != "")
+	rows := a.rows("boxes", "AND scene_id=$2 AND code=$3", sc["id"], code)
+	if len(rows) == 0 {
+		return nil
+	}
+	return rows[0]
+}
+
+func boxUnavailable() {
+	panic(problem{409, obj{"code": "box_unavailable", "message": "箱子已不存在，请重新选择"}})
+}
+
 func (a *service) box(sc obj, ref string, create bool) obj {
 	if validID(ref) {
 		return a.resolve("boxes", ref, str(sc, "id"))
 	}
 	code := strings.TrimSpace(ref)
-	require(code != "")
-	rows := a.rows("boxes", "AND scene_id=$2 AND code=$3", sc["id"], code)
-	if len(rows) > 0 {
-		return rows[0]
+	if b := a.boxByCode(sc, code); b != nil {
+		return b
 	}
 	if !create {
 		fail(404, "not_found")
@@ -48,9 +59,20 @@ func (a *service) patchEntry(sc, e, m obj, action string) obj {
 			require(d != "undecided" && d != "keep")
 		}
 	case "packing":
-		check(m, "pack_status box_id box")
+		check(m, "pack_status box_id box existing_box")
 		require(e["decision"] == "keep")
-		if m["box"] != nil {
+		if m["existing_box"] != nil {
+			// Selection is a literal scene-local code, including offline boxes
+			// that have not received their server ID yet. Never create here.
+			require(m["box"] == nil && m["box_id"] == nil)
+			selected := a.boxByCode(sc, str(m, "existing_box"))
+			if selected == nil {
+				boxUnavailable()
+			}
+			m["box_id"] = selected["id"]
+			delete(m, "existing_box")
+		} else if m["box"] != nil {
+			require(m["box_id"] == nil)
 			m["box_id"] = a.box(sc, str(m, "box"), true)["id"]
 			delete(m, "box")
 		}

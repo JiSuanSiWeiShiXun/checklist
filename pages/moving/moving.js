@@ -10,7 +10,7 @@ function toast(title) {
 
 // Capture what the user saw, not whatever version happens to be cached when
 // a modal callback runs. Keep account and the input field off the wire.
-function intent({ owner, scene, box, blocked }, scope, target = '') {
+function intent({ owner, scene, box, existingBox, blocked }, scope, target = '') {
   if (!scene || blocked) return null;
   const rows = [];
   for (const group of scene.groups) {
@@ -24,13 +24,13 @@ function intent({ owner, scene, box, blocked }, scope, target = '') {
     }
   }
   const guard = { scene: scene.id, version: scene.version, phase: scene.phase, scope, target, rows };
-  return { owner, box: (box || '').trim(), guard };
+  return { owner, box: (box || '').trim(), existingBox: !!existingBox, guard };
 }
 
 Page({
   data: {
     settings: false, syncing: false, error: '', scene: null, scenes: [],
-    phases, phaseNames, box: '', hasLegacy: false, connecting: false,
+    phases, phaseNames, box: '', existingBox: false, hasLegacy: false, connecting: false,
   },
   onLoad(options) {
     this.setData({ settings: !!options.settings, hasLegacy: !!(store.get('checklists') || []).length });
@@ -55,8 +55,9 @@ Page({
     if (!this.visible) return;
     const view = app.moving.snapshot(this.selected);
     const scene = view.scene;
+    const changed = this.data.owner !== view.owner || (this.data.scene && this.data.scene.id) !== (scene && scene.id);
     this.selected = scene && scene.id;
-    this.setData({ ...view, shortID: view.owner.slice(0, 8),
+    this.setData({ ...view, ...(changed || view.blocked ? { box: '', existingBox: false } : {}), shortID: view.owner.slice(0, 8),
       phaseIndex: scene ? phases.indexOf(scene.phase) : 0,
       progress: scene && scene.total ? Math.round(100 * scene.completed / scene.total) : 0 });
   },
@@ -83,7 +84,7 @@ Page({
       if (this.unloaded) return;
       this.pat = '';
       this.selected = null;
-      this.setData({ settings: false, box: '' });
+      this.setData({ settings: false, box: '', existingBox: false });
       this.render();
       await this.refresh();
       if (this.visible && !this.data.obsolete && !this.data.migrated && this.data.hasLegacy && !store.get('moving_prompt:' + this.data.owner)) {
@@ -96,7 +97,7 @@ Page({
   disconnect() {
     if (this.data.syncing) return;
     app.moving.disconnect();
-    this.setData({ box: '', error: '' });
+    this.setData({ box: '', existingBox: false, error: '' });
     this.render();
   },
   migrate() {
@@ -159,11 +160,11 @@ Page({
   },
   chooseScene(e) {
     this.selected = this.data.scenes[Number(e.detail.value)].id;
-    this.setData({ box: '' });
+    this.setData({ box: '', existingBox: false });
     this.render();
   },
-  inputBox(e) { this.setData({ box: e.detail.value }); },
-  chooseBox(e) { this.setData({ box: e.currentTarget.dataset.code }); },
+  inputBox(e) { this.setData({ box: e.detail.value, existingBox: false }); },
+  chooseBox(e) { this.setData({ box: e.currentTarget.dataset.code, existingBox: true }); },
   submit(action, updates, askAgain) {
     if (!action || !this.visible) return;
     const { scene, phase, scope, target } = action.guard;
@@ -171,7 +172,7 @@ Page({
       // Refresh from the durable projection as well: a sync can have published
       // changes before its page callback has had a chance to render them.
       const current = intent(this.data, scope, target);
-      const latest = intent({ ...app.moving.snapshot(this.selected), box: this.data.box }, scope, target);
+      const latest = intent({ ...app.moving.snapshot(this.selected), box: this.data.box, existingBox: this.data.existingBox }, scope, target);
       const expected = JSON.stringify(action);
       if (expected !== JSON.stringify(current) || expected !== JSON.stringify(latest)) {
         this.render();
@@ -196,11 +197,12 @@ Page({
     const update = patch => this.submit(action, [{ id, patch }], () => this.onRow(e, true));
     if (phase === 'packing') {
       const box = action.box;
-      if (!ask && row.status === 'pending' && box) return update({ pack_status: 'packed', box });
+      const pack = () => update({ pack_status: 'packed', [action.existingBox ? 'existing_box' : 'box']: box });
+      if (!ask && row.status === 'pending' && box) return pack();
       const options = ['随身带', '恢复待打包'];
       if (box) options.unshift('装入 ' + box);
       wx.showActionSheet({ itemList: options, success: ({ tapIndex }) => {
-        if (box && tapIndex === 0) return update({ pack_status: 'packed', box });
+        if (box && tapIndex === 0) return pack();
         update({ pack_status: tapIndex === options.length - 1 ? 'pending' : 'skipped' });
       } });
       return;

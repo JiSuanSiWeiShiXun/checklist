@@ -47,7 +47,7 @@ claude mcp get qingdan
 
 1. 启动上面的 Compose 服务，用 MCP 或 REST 录入物品、创建 `move` 场景并复制物品进去。为小程序使用**相同的 `$sub`、单独的短期 PAT**（例如 `docker compose exec -T qingdan-api /qingdan-api issue $sub 1h`），注意不要录屏或共享终端；试用后按上文撤销该令牌。
 2. 在本机微信开发者工具打开仓库根目录，开发配置 `urlCheck: false`。仅调试模拟器使用回环 HTTP 地址，手机上的回环地址无法访问电脑服务。首页点「搬家」，或「我的 → 搬家与同步」，粘贴 PAT 连接，点「同步」拉取场景。
-3. 点物品取舍，对不带走的物品可「标为已处理」。确认推进后输入或选择箱号再点物品装箱，也可选「随身带」。拆箱时逐件标记异常或整箱核对剩余物品；结束后请 AI 读取报告，预览并确认后再写回物品库。
+3. 点物品取舍，对不带走的物品可「标为已处理」。确认推进后输入或选择箱号再点物品装箱，也可选「随身带」。同一场景内箱号固定，删除或撤销建箱后也不能复用；要改号请新建箱子再把物品移过去。目标房间和备注仍可修改。「选此箱」只使用已有箱，若已删除，请按提示处理暂停的操作后重新选择。拆箱时逐件标记异常或整箱核对剩余物品；结束后请 AI 读取报告，预览并确认后再写回物品库。
 4. 首次同步后可断网勾选。应用回前台或网络恢复时尝试重放队列；重启后仍可读写上次的本机缓存，但需重新输入 PAT 才能同步。主动断开会隐藏缓存，不会删除该账号的数据。阶段推进同步时点提示核对服务器预览，确认后才继续。多端冲突时队列暂停。先记下页面列出的本机操作，确认以服务器为准后，仅放弃所列操作，再按最新状态重新勾选。暂不处理或刷新失败，队列原样保留。
 5. 旧清单仍可离线使用。先核对完整目标账号、批次和标题，再确认上传该批快照为 `general`。本机按账号和批次备份；重试相同快照会复用同一批次，不读取旧的全局备份。后续编辑不会自动上传，主动迁移时若同一来源有变更或对应副本已删除，需另行预览、确认后另存副本。备份、按账号缓存和队列共用微信本机存储额度；请留足空间，不要在未同步时清除应用数据。
 
@@ -73,7 +73,8 @@ POST /scenes/{id}/copy-from-items   {"filter":{"locations":["旧家"]}}
 POST /scenes/{id}/items:batch       {"updates":[{"entry":"电饭煲","decision":"keep"}]}
 POST /scenes/{id}/advance           {"to_phase":"packing","dry_run":true}
 POST /scenes/{id}/advance           {"to_phase":"packing","confirm":true,"preview_token":"<本次预览凭证>"}
-PATCH /scene-items/{entry_id}       {"pack_status":"packed","box":"A01"}
+PATCH /scene-items/{entry_id}       {"pack_status":"packed","box":"A01"}           # 输入箱号，可新建
+PATCH /scene-items/{entry_id}       {"pack_status":"packed","existing_box":"A01"}  # 仅选已有箱
 POST /scenes/{id}/advance           {"to_phase":"unpacking","dry_run":true}
 POST /scenes/{id}/advance           {"to_phase":"unpacking","confirm":true,"preview_token":"<本次预览凭证>"}
 POST /boxes/{box_id}/check-all      {}

@@ -24,12 +24,12 @@ global.wx = {
   },
 };
 
-async function api(path, data, method = data ? 'POST' : 'GET') {
+async function api(path, data, method = data ? 'POST' : 'GET', status = 200) {
   const response = await fetch(endpoint(root + path), {
     method, headers: { Authorization: 'Bearer ' + pat },
     body: JSON.stringify(data), redirect: 'error',
   });
-  assert.equal(response.status, 200, path);
+  assert.equal(response.status, status, path);
   return response.json();
 }
 
@@ -147,6 +147,105 @@ async function verifyBoxDialogs(client) {
   }
 }
 
+async function verifyPacking(client) {
+  let screen, menu;
+  global.getApp = () => ({ moving: client });
+  global.Page = def => { screen = { ...def, visible: true, setData(v) { Object.assign(this.data, v); } }; };
+  wx.showActionSheet = opts => { menu = opts; };
+  delete require.cache[require.resolve('../pages/moving/moving')];
+  require('../pages/moving/moving');
+  for (const mode of ['move', 'offline', 'deleted', 'offline-deleted', 'offline-new']) {
+    const { id } = await api('/scenes', { type: 'move', title: mode, to_location: 'House' });
+    const path = '/scenes/' + id;
+    const { items } = await api('/items', { items: ['book', 'pen', 'cup'].map(name => ({ name })) });
+    const rows = [];
+    const entry = i => '/scene-items/' + rows[i].id;
+    const patch = (i, data) => api(entry(i), data, 'PATCH');
+    for (const item of items) {
+      rows.push(await api(path + '/items', { item_id: item.id }));
+      await patch(rows.length - 1, { decision: 'keep' });
+    }
+    await approved(path + '/advance', { to_phase: 'packing' });
+    const pack = (i, box) => patch(i, { pack_status: 'packed', box });
+    const change = (box, data, status = 200) => api('/boxes/' + box, data, 'PATCH', status);
+    const fresh = mode === 'offline-new';
+    const deleted = mode.endsWith('deleted');
+    if (!deleted && !fresh) await pack(0, 'A01');
+    let study;
+    if (!fresh) {
+      study = (await pack(1, 'B02')).box_id;
+      await change(study, { target_room: 'Study' });
+    }
+    const kitchen = (await pack(2, 'D04')).box_id;
+    await change(kitchen, { target_room: 'Kitchen' });
+    screen.selected = id;
+    await screen.refresh();
+    const tap = i => screen.onRow({ currentTarget: { dataset: { id: rows[i].id } } });
+    const select = code => screen.chooseBox({ currentTarget: { dataset: { code } } });
+    if (mode.startsWith('offline')) online = false;
+    if (fresh) {
+      screen.inputBox({ detail: { value: 'B02' } });
+      tap(1);
+    }
+    assert(screen.data.scene.groups.some(g => g.code === 'B02'));
+    select('B02');
+    if (deleted) {
+      if (!online) { tap(0); await assert.rejects(client.sync(), /离线/); }
+      await pack(1, 'D04');
+      const target = '/boxes/' + study;
+      const preview = await api(target, { dry_run: true }, 'DELETE');
+      await api(target, { confirm: true, preview_token: preview.preview_token }, 'DELETE');
+      if (online) {
+        await client.sync(); // cache ahead of the page
+        tap(0);
+        await assert.rejects(client.sync(), /重新选择/);
+      } else {
+        online = true;
+        const reboot = createMoving(); await reboot.connect(pat);
+        await assert.rejects(reboot.sync(), /重新选择/);
+      }
+      assert.match(client.snapshot(id).serverSummary, /重新选择/);
+      assert.equal((await api(entry(0))).box_id, null);
+      assert.deepEqual((await api(path + '/boxes')).items.map(b => b.id), [kitchen]);
+      await client.resetBlocked('server', client.snapshot(id).blockedID);
+      screen.render(); select('D04'); tap(0);
+    } else if (fresh) {
+      tap(0);
+    } else {
+      tap(0);
+      assert.equal(menu.itemList[0], '装入 B02');
+      if (!online) menu.success({ tapIndex: 0 });
+      await change(study, { code: 'C03' }, 409);
+      await change(kitchen, { code: 'B02' }, 409);
+      if (online) { await screen.refresh(); menu.success({ tapIndex: 0 }); }
+    }
+    if (!online) {
+      await assert.rejects(client.sync(), /离线/);
+      const queue = storage.get('moving_v1:' + client.snapshot(id).owner).queue;
+      assert.deepEqual(queue.at(-1).patch, { pack_status: 'packed', existing_box: 'B02' });
+      if (fresh) assert.equal(queue[0].patch.box, 'B02');
+      online = true;
+      const reboot = createMoving(); await reboot.connect(pat); await reboot.sync();
+    }
+    await client.sync();
+    assert.equal(client.snapshot(id).queued, 0);
+    if (fresh) {
+      study = (await api(entry(1))).box_id;
+      await change(study, { target_room: 'Study' });
+    }
+    for (const i of [0, 1, 2]) assert.equal((await api(entry(i))).box_id, deleted || i === 2 ? kitchen : study);
+    await approved(path + '/advance', { to_phase: 'unpacking' });
+    for (const i of [0, 1, 2]) await patch(i, { unpack_status: 'ok' });
+    await approved(path + '/advance', { to_phase: 'done' });
+    await approved(path + '/finalize');
+    for (const i of [0, 1, 2]) {
+      const saved = await api('/items/' + items[i].id);
+      assert.equal((await api('/locations/' + saved.location_id)).name, deleted || i === 2 ? 'Kitchen' : 'Study');
+    }
+    console.log('PASS box destination', mode);
+  }
+}
+
 async function main() {
   assert(pat, 'Set QINGDAN_TEST_PAT to a fresh test PAT');
   assert.equal((await api('/scenes')).items.length, 0, 'Use a new test account');
@@ -249,6 +348,7 @@ async function main() {
   await client.migrate(batch,true);
   assert.equal((await api('/scenes')).items.filter(s=>s.type==='general').length,1);
   await verifyBoxDialogs(client);
+  await verifyPacking(client);
   console.log('PASS Compose: offline restart, 13 ordered operations, report, legacy import and deduplication');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

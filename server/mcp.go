@@ -29,9 +29,9 @@ var tools = []toolSpec{
 	{"add_scene_entries", "添加条目；搬家条目需关联 item", "scene entries", "", false, false},
 	{"get_scene", "查看场景进度或条目，view: summary / pending / by_box", "scene", "view phase_status", true, false},
 	{"set_decisions", "批量取舍：undecided/keep/sell/discard/donate/give_away；expected_price 单位元", "scene updates", "", false, false},
-	{"set_pack_status", "设置 packed/skipped/pending，box 用箱号，可自动建箱", "scene updates", "", false, false},
+	{"set_pack_status", "设置 packed/skipped/pending，选择已有箱用 existing_box；明确输入新箱号用 box，可建箱", "scene updates", "", false, false},
 	{"set_unpack_status", "设置 pending/ok/damaged/missing/found_later；或 box + all_ok 核对箱内待核项", "scene", "updates box all_ok", false, false},
-	{"manage_boxes", "action: list/create/update；fields.code 是箱号", "scene action", "box fields", false, false},
+	{"manage_boxes", "action: list/create/update；fields.code 为新建箱号，建好后不可改号或复用", "scene action", "box fields", false, false},
 	{"advance_scene_phase", "顺序推进 sorting → packing → unpacking → done，force 允许跳过未完成项", "scene to_phase", "force expected_version", false, true},
 	{"get_scene_report", "列出丢失、损坏、未处理物品", "scene", "", true, false},
 	{"finalize_scene", "完成后将搬家结果写回物品库", "scene", "expected_version", false, true},
@@ -70,7 +70,7 @@ func schema(name, fields, required string) obj {
 		case "items":
 			p = obj{"type": "array", "items": schema(name, itemFields+" location price", "name")}
 		case "updates":
-			sub := map[string]string{"set_decisions": "decision note expected_price disposed", "set_pack_status": "status box", "set_unpack_status": "status note"}[name]
+			sub := map[string]string{"set_decisions": "decision note expected_price disposed", "set_pack_status": "status box existing_box", "set_unpack_status": "status note"}[name]
 			p = obj{"type": "array", "items": schema(name, "entry expected_version "+sub, "entry "+strings.Fields(sub)[0])}
 		}
 		props[k] = p

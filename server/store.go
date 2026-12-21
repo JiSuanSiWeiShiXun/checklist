@@ -48,6 +48,12 @@ func failure(e any) problem {
 	if e == sql.ErrNoRows {
 		status, code = 404, "not_found"
 	} else if err, ok := e.(error); ok && errors.As(err, &pe) {
+		switch pe.ConstraintName {
+		case "immutable_box_code":
+			return problem{409, obj{"code": "box_code_fixed", "message": "箱号不可更改，请新建箱子再把物品移过去"}}
+		case "box_code":
+			return problem{409, obj{"code": "box_code_reserved", "message": "箱号已使用，请选择已有箱子或输入新箱号"}}
+		}
 		switch pe.Code {
 		case "23503":
 			status, code = 404, "not_found"

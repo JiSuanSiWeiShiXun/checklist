@@ -93,7 +93,7 @@ func (a *service) push(m obj) obj {
 				for field := range patch {
 					col := field
 					switch field {
-					case "box":
+					case "box", "existing_box":
 						col = "box_id"
 					case "disposed":
 						col = "disposed_at"
@@ -190,6 +190,9 @@ func (a *service) undo(m obj) obj {
 			patch := obj{"deleted_at": now()}
 			if ev["prev"] != nil {
 				patch = clean(object(ev["prev"]))
+				if table == "scene_items" && patch["box_id"] != nil && len(a.rows("boxes", "AND id=$2", patch["box_id"])) == 0 {
+					boxUnavailable()
+				}
 			} else {
 				var inUse bool
 				must(a.QueryRow(`SELECT EXISTS(SELECT 1 FROM scene_items WHERE owner_id=$1 AND deleted_at IS NULL AND (scene_id=$2 OR item_id=$2 OR parent_id=$2 OR box_id=$2) UNION ALL SELECT 1 FROM boxes WHERE owner_id=$1 AND deleted_at IS NULL AND scene_id=$2 UNION ALL SELECT 1 FROM items WHERE owner_id=$1 AND deleted_at IS NULL AND location_id=$2 UNION ALL SELECT 1 FROM locations WHERE owner_id=$1 AND deleted_at IS NULL AND parent_id=$2 UNION ALL SELECT 1 FROM scenes WHERE owner_id=$1 AND deleted_at IS NULL AND (from_location_id=$2 OR to_location_id=$2))`, a.OwnerID, cur["id"]).Scan(&inUse))
