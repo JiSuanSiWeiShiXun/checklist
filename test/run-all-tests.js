@@ -16,6 +16,7 @@ const testFiles = [
   'test-safety.js',
   'test-moving.js',
   'test-moving-flow.js',
+  'test-moving-local.js',
 ];
 
 console.log('╔════════════════════════════════════════════════════════════╗');
