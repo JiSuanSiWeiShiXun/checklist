@@ -181,6 +181,27 @@ async function phases() {
   assert.equal(commits, 1);
   next.onUnload();
 }
+async function offlineUnpacking() {
+  seed(1, 'sorting');
+  const page = open(createMoving());
+  page.advance();
+  modal.success({ confirm: true });
+  page.chooseBox(tap({ code: 'A01' }));
+  page.onRow(tap({ id: '1' }));
+  page.advance();
+  modal.success({ confirm: true });
+  assert.equal(page.data.awaitingPhase.next, '拆箱核对');
+  page.onUnload();
+  const next = open(createMoving());
+  assert.equal(next.data.scene.phase, 'unpacking');
+  next.onRow(tap({ id: '1' }));
+  sheet.success({ tapIndex: 1 });
+  assert.equal(next.data.scene.groups[0].rows[0].unpack_status, 'damaged');
+  assert.equal(next.data.awaitingPhase.next, '拆箱核对');
+  assert.deepEqual(cache().queue.map(op => op.to_phase || op.patch.pack_status || op.patch.unpack_status),
+    ['packing', 'packed', 'unpacking', 'damaged']);
+  next.onUnload();
+}
 async function distinctions() {
   seed(4);
   const snapshots = [{ brand: '安', model: '65W', tags: ['白色'], location: '客厅' }, { model: '20W' }, {}, {}];
@@ -357,6 +378,7 @@ async function account() {
   await undoPack();
   await filters();
   await phases();
+  await offlineUnpacking();
   await distinctions();
   await mergeRows();
   await networkStatus();
