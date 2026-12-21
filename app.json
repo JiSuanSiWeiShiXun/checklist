@@ -4,8 +4,7 @@
     "pages/detail/detail",
     "pages/login/login",
     "pages/mine/mine",
-    "pages/category-manage/category-manage",
-    "pages/moving/moving"
+    "pages/category-manage/category-manage"
   ],
   "window": {
     "navigationBarTitleText": "清单",

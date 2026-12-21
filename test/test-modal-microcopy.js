@@ -16,7 +16,6 @@ const pageFiles = [
   'pages/detail/detail.js',
   'pages/login/login.js',
   'pages/mine/mine.js',
-  'pages/moving/moving.js',
   'pages/category-manage/category-manage.js',
   'components/tree-item/tree-item.js',
 ];

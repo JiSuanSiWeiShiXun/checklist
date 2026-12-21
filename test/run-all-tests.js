@@ -12,10 +12,6 @@ const testFiles = [
   'test-uuid.js',
   'test-progress.js',
   'test-storage.js',
-  'test-store.js',
-  'test-safety.js',
-  'test-moving.js',
-  'test-moving-flow.js',
 ];
 
 console.log('╔════════════════════════════════════════════════════════════╗');
@@ -40,7 +36,6 @@ for (const file of testFiles) {
     passedSuites++;
   } catch (e) {
     console.log(e.stdout || e.message);
-    if (e.stderr) console.error(e.stderr);
     failedSuites++;
   }
 }

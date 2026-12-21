@@ -1,4 +1,3 @@
-const store = require('../../utils/store');
 const { generateUUID } = require('../../utils/uuid');
 
 Page({
@@ -11,7 +10,7 @@ Page({
   },
 
   _loadCategories() {
-    const categories = store.get('categories') || [];
+    const categories = wx.getStorageSync('categories') || [];
     this.setData({ categories });
   },
 
@@ -49,7 +48,7 @@ Page({
       }
       return c;
     });
-    store.set('categories', categories);
+    wx.setStorageSync('categories', categories);
     this.setData({ categories });
     wx.showToast({ title: '已重命名', icon: 'success' });
   },
@@ -80,18 +79,18 @@ Page({
 
   _deleteCategory(id) {
     // Cascade all checklists to default category
-    const checklists = store.get('checklists') || [];
+    const checklists = wx.getStorageSync('checklists') || [];
     const updatedChecklists = checklists.map(c => {
       if (c.categoryId === id) {
         return { ...c, categoryId: 'default' };
       }
       return c;
     });
-    store.set('checklists', updatedChecklists);
+    wx.setStorageSync('checklists', updatedChecklists);
 
     // Remove category
     const categories = this.data.categories.filter(c => c.id !== id);
-    store.set('categories', categories);
+    wx.setStorageSync('categories', categories);
     this.setData({ categories });
 
     wx.showToast({ title: '已删除', icon: 'success' });
