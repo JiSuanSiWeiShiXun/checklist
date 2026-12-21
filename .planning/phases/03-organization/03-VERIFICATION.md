@@ -1,23 +1,24 @@
 ---
 phase: 03-organization
 verified: 2026-05-07T04:00:00Z
-status: human_needed
+reverified: 2026-05-21T08:35:00Z
+status: verified
 score: 5/5 must-haves verified
 overrides_applied: 0
 gaps: []
-human_verification:
+human_verification_completed:
   - test: "Real device drag-to-reorder verification"
     expected: "Drag card follows finger smoothly within same section, snaps to new position on release, order persists after app restart"
-    why_human: "WeChat DevTools touch simulation is unreliable for drag interactions; WXS touch handling must be tested on physical device"
+    verified_by: "User confirmation on 2026-05-21"
   - test: "Search keyword matching across nested item content"
     expected: "Typing a keyword that exists only in a deeply nested child item returns the parent checklist card in results"
-    why_human: "Requires creating test data with nested items and verifying recursive match behavior in the app"
+    verified_by: "User confirmation on 2026-05-21"
   - test: "Cross-section drag protection"
     expected: "Dragging a pinned card cannot drop it into the normal section and vice versa"
-    why_human: "Touch-based drag interaction requiring real device testing"
+    verified_by: "User confirmation on 2026-05-21"
   - test: "Delete category cascade to default"
     expected: "Deleting a non-default category moves all its checklists to 'Default Category' without orphaned references"
-    why_human: "Multi-step interaction across category-manage page and homepage requiring data verification"
+    verified_by: "User confirmation on 2026-05-21"
 ---
 
 # Phase 3: Organization Verification Report
