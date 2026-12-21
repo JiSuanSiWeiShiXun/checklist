@@ -3,6 +3,7 @@ const { generateUUID } = require('./uuid');
 
 const { apiRoot } = require('./api-config');
 const OWNER = 'moving_owner_v1';
+const LOCAL_OWNER = 'moving_local_owner_v1';
 const phases = ['sorting', 'packing', 'unpacking', 'done'];
 const phaseNames = ['取舍', '打包', '拆箱核对', '核对结果'];
 const damageOptions = { repair: '已搬到新家，待维修', stay: '留在原处', later: '稍后决定' };
@@ -38,7 +39,7 @@ function request(token, path, body, key) {
 function cacheFor(owner) {
   const state = store.get('moving_v1:' + owner);
   if (state === undefined || state === '' || state === null) {
-    return { format: 2, scenes: {}, boxes: {}, entries: {}, queue: [], cursor: '0' };
+    return emptyState();
   }
   if (state.format !== 2 || !Array.isArray(state.queue) ||
       state.queue.some(op => !op || !op.context || !op.context.scene || !op.client_op_id)) return null;
@@ -51,6 +52,9 @@ function load(owner) {
 }
 function save(owner, state) {
   store.set('moving_v1:' + owner, state);
+}
+function emptyState() {
+  return { format: 2, scenes: {}, boxes: {}, entries: {}, queue: [], cursor: '0' };
 }
 function pick(row, keys) {
   const out = {};
@@ -326,9 +330,16 @@ function group(state, id) {
   return { ...scene, report, merges: (state.merges || {})[id] || [], boxList, phaseName: phaseNames[phases.indexOf(phase)], total, completed, groups: list };
 }
 
-function createMoving(send = request) {
-  let owner = store.get(OWNER) || '';
-  let token = '';
+function createMoving(send = request, options = {}) {
+  let localMode = !!options.local;
+  let owner = localMode ? LOCAL_OWNER : (store.get(OWNER) || '');
+  let token = localMode ? 'local' : '';
+  // An absent local cache is safe to initialize. An unreadable old cache is
+  // deliberately left intact so the UI can stop rather than overwrite it.
+  if (localMode) {
+    const raw = store.get('moving_v1:' + owner);
+    if (raw === undefined || raw === '' || raw === null) save(owner, emptyState());
+  }
   let running = null;
   let session = 0;
   let pending = null;
@@ -336,7 +347,7 @@ function createMoving(send = request) {
 
   function snapshot(id) {
     const state = cacheFor(owner);
-    if (!state) return { owner, connected: !!token, obsolete: true, scenes: [], scene: null, queued: 0,
+    if (!state) return { owner, connected: !!token, localMode, obsolete: true, scenes: [], scene: null, queued: 0,
       conflict: null, blocked: false, awaitingPhase: null, pendingAdvance: null, discardList: [], rejected: null, serverSummary: '' };
     const rejected = state.rejected && state.rejected[0];
     const discarded = state.blocked ? dependents(state.queue) : [];
@@ -355,7 +366,7 @@ function createMoving(send = request) {
     if (awaitingPhase && pendingAdvance) {
       awaitingPhase.review = `核对服务器预览 · 「${pendingAdvance.title}」${pendingAdvance.next}`;
     }
-    return { owner, connected: !!token, scenes, scene, awaitingPhase, queued: state.queue.length, obsolete: false,
+    return { owner, connected: !!token, localMode, scenes, scene, awaitingPhase, queued: state.queue.length, obsolete: false,
       discardList: describeList(discarded, state),
       rejected: rejected ? { id: rejected[0].client_op_id, title: rejected[0].context.sceneTitle,
         list: describeList(rejected, state) } : null,
@@ -364,7 +375,125 @@ function createMoving(send = request) {
       migrated: !!state.migrated, conflict, boxRecovery: state.boxRecovery || null, blocked: !!state.blocked, blockedID: state.blocked && state.queue.length ? state.queue[0].client_op_id : null,
       pendingAdvance };
   }
+  function switchMode(mode) {
+    if (running) throw new Error('请等待当前操作完成');
+    session++;
+    pending = migration = null;
+    localMode = mode === 'local';
+    if (localMode) {
+      owner = LOCAL_OWNER;
+      token = 'local';
+      const raw = store.get('moving_v1:' + owner);
+      if (raw === undefined || raw === '' || raw === null) save(owner, emptyState());
+    } else {
+      owner = store.get(OWNER) || '';
+      token = '';
+    }
+  }
+  function createLocalScene(title, items) {
+    if (!localMode) throw new Error('请先进入本机模式');
+    const name = String(title || '').trim();
+    if (!name || Array.from(name).length > 80) throw new Error('请输入 1 至 80 个字的搬家名称');
+    if (!Array.isArray(items) || !items.length) throw new Error('至少录入一件物品');
+    const clean = items.map(item => {
+      const itemName = String(item.name || item.title || '').trim();
+      const quantity = Number(item.quantity || 1);
+      if (!itemName || !Number.isInteger(quantity) || quantity < 1 || quantity > 100000) throw new Error('物品名称或数量不正确');
+      return { name: itemName, quantity, unit: String(item.unit || '件').trim() || '件',
+        spec: String(item.spec || item.distinction || '').trim(), room: String(item.room || '').trim() };
+    });
+    const state = load(LOCAL_OWNER);
+    const id = generateUUID();
+    const scene = { id, type: 'move', title: name, phase: 'sorting', version: 1,
+      archived: false, planned_date: null, finalized_at: null, to_location_id: null };
+    state.scenes[id] = scene;
+    clean.forEach(item => {
+      const entryID = generateUUID();
+      state.entries[entryID] = { id: entryID, scene_id: id, title: item.name, originalName: item.name,
+        quantity: item.quantity, unit: item.unit, version: 1, decision: 'undecided', disposed_at: null,
+        pack_status: 'pending', box_id: null, unpack_status: 'pending', room: item.room, spec: item.spec,
+        distinction: item.spec, damage_choice: '', fragile: false, valuable: false };
+    });
+    save(LOCAL_OWNER, state);
+    return id;
+  }
+  function localBackup() {
+    if (!localMode) throw new Error('请先进入本机模式');
+    const state = load(LOCAL_OWNER);
+    return { format: 'qingdan-local-moving-v1', version: 1, exported_at: new Date().toISOString(),
+      mapping: {
+        scenes: 'moving.scenes → scenes',
+        entries: 'moving.entries → scene_items + snapshot',
+        boxes: 'moving.boxes → boxes',
+        queue: 'moving.queue → ordered offline operations'
+      },
+      moving: { scenes: state.scenes, boxes: state.boxes, entries: state.entries,
+        queue: state.queue, cursor: state.cursor, merges: state.merges || {} } };
+  }
+  function localRestore(payload) {
+    if (!localMode) throw new Error('请先进入本机模式');
+    if (!payload || payload.format !== 'qingdan-local-moving-v1' || payload.version !== 1 ||
+        !payload.moving || typeof payload.moving !== 'object' ||
+        !payload.moving.scenes || !payload.moving.entries || !payload.moving.boxes) {
+      throw new Error('备份格式不受支持，未覆盖本机数据');
+    }
+    const scenes = payload.moving.scenes;
+    const entries = payload.moving.entries;
+    const boxes = payload.moving.boxes;
+    const queue = payload.moving.queue === undefined ? [] : payload.moving.queue;
+    if (Array.isArray(scenes) || Array.isArray(entries) || Array.isArray(boxes) || !Array.isArray(queue) ||
+        Object.values(scenes).some(s => !s || s.type !== 'move' || !s.id) ||
+        Object.values(entries).some(row => !row || !row.id || !row.scene_id || !scenes[row.scene_id]) ||
+        Object.values(boxes).some(box => !box || !box.id || !box.scene_id || !scenes[box.scene_id]) ||
+        queue.some(op => !op || !op.client_op_id || !op.context || !op.context.scene || !scenes[op.context.scene])) {
+      throw new Error('备份内容不完整，未覆盖本机数据');
+    }
+    const clone = value => JSON.parse(JSON.stringify(value));
+    save(LOCAL_OWNER, { format: 2, scenes: clone(scenes), boxes: clone(boxes),
+      entries: clone(entries), queue: clone(queue), cursor: String(payload.moving.cursor || '0'),
+      merges: clone(payload.moving.merges || {}), hasNamedIdentityProjection: true,
+      hasReconciliationProjection: true });
+    return { scenes: Object.keys(scenes).length, entries: Object.keys(entries).length };
+  }
+  function commitLocal() {
+    const state = load(LOCAL_OWNER);
+    if (!state.queue.length) return;
+    for (const op of state.queue) {
+      if (op.to_phase) {
+        const scene = state.scenes[op.scene];
+        if (scene) {
+          scene.phase = op.to_phase;
+          scene.version = (scene.version || 1) + 1;
+        }
+      } else if (op.entity === 'check_box') {
+        for (const row of pendingRows(op)) if (state.entries[row.id]) {
+          state.entries[row.id].unpack_status = 'ok';
+          state.entries[row.id].version = (state.entries[row.id].version || 1) + 1;
+        }
+      } else {
+        const row = state.entries[op.id];
+        if (!row) continue;
+        applyPatch(row, op);
+        row.version = (row.version || 1) + 1;
+        const code = op.patch && (op.patch.existing_box || op.patch.box);
+        if (code) {
+          let box = Object.values(state.boxes).find(item => item.scene_id === row.scene_id && item.code === code);
+          if (!box) {
+            box = { id: generateUUID(), scene_id: row.scene_id, code, label: code, target_room: '' };
+            state.boxes[box.id] = box;
+          }
+          row.box_id = box.id;
+          row.box = code;
+        }
+      }
+    }
+    state.queue = [];
+    state.blocked = false;
+    state.conflict = null;
+    save(LOCAL_OWNER, state);
+  }
   async function connect(value) {
+    if (localMode) throw new Error('本机模式不需要连接服务器');
     if (running) throw new Error('请等待同步完成');
     const pat = value.trim();
     if (!pat) throw new Error('请输入个人令牌');
@@ -378,6 +507,7 @@ function createMoving(send = request) {
     token = pat;
   }
   function disconnect() {
+    if (localMode) { switchMode('local'); return; }
     session++;
     pending = migration = null;
     store.remove(OWNER);
@@ -586,6 +716,10 @@ function createMoving(send = request) {
   }
   function sync() {
     if (running) return running;
+    if (localMode) {
+      running = Promise.resolve().then(() => commitLocal()).finally(() => { running = null; });
+      return running;
+    }
     if (!token) return Promise.resolve();
     running = flush(owner, token).catch(err => {
       if (err.status === 401) token = '';
@@ -700,7 +834,7 @@ function createMoving(send = request) {
     if (migration === batch) migration = null;
     return result.scenes.length;
   }
-  return { connect, disconnect, snapshot, setMerge, enqueue, advance, sync, previewMigration, migrate, resetTrial, clearTrial, withdrawRejected, reselectBox, resetBlocked, approveAdvance };
+  return { connect, disconnect, snapshot, setMerge, enqueue, advance, sync, previewMigration, migrate, resetTrial, clearTrial, withdrawRejected, reselectBox, resetBlocked, approveAdvance, switchMode, createLocalScene, localBackup, localRestore, get localMode() { return localMode; } };
 }
 
-module.exports = { createMoving, phases, phaseNames, labels, damageOptions };
+module.exports = { createMoving, phases, phaseNames, labels, damageOptions, LOCAL_OWNER };

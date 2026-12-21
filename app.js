@@ -18,7 +18,9 @@ App({
   },
 
   onLaunch() {
-    this.moving = createMoving();
+    // The self-use build starts in an isolated local owner. The moving page can
+    // explicitly switch to server mode; ordinary checklist storage is untouched.
+    this.moving = createMoving(undefined, { local: true });
     wx.onNetworkStatusChange(({ isConnected }) => {
       this.networkOffline = !isConnected;
       if (this.movingNetwork) this.movingNetwork(this.networkOffline);
