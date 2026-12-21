@@ -1,3 +1,4 @@
+const { readChecklists, writeChecklists, showError } = require('../../utils/checklists');
 const app = getApp();
 const { importCSVToChecklist } = require('../../utils/csv');
 const { generateUUID } = require('../../utils/uuid');
@@ -100,23 +101,19 @@ Page({
           return;
         }
 
-        // Get existing checklist names
-        var checklists = wx.getStorageSync('checklists') || [];
-        var existingNames = [];
-        for (var i = 0; i < checklists.length; i++) {
-          existingNames.push(checklists[i].title);
-        }
-
-        var result = importCSVToChecklist(csvContent, existingNames);
-
-        if (result === null) {
-          wx.showToast({ title: '导入失败', icon: 'error' });
+        try {
+          const checklists = readChecklists();
+          const result = importCSVToChecklist(csvContent, checklists.map(c => c.title));
+          if (!result) {
+            wx.showToast({ title: '导入失败', icon: 'error' });
+            return;
+          }
+          checklists.push(result);
+          writeChecklists(checklists);
+        } catch (error) {
+          showError(error);
           return;
         }
-
-        // Push new checklist and save
-        checklists.push(result);
-        wx.setStorageSync('checklists', checklists);
 
         wx.showToast({ title: '已导入', icon: 'success' });
       },

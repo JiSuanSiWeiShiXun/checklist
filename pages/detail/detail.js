@@ -1,3 +1,4 @@
+const { readChecklists, writeChecklists, showError } = require('../../utils/checklists');
 const items = require('./items');
 const { exportChecklistToCSV } = require('../../utils/csv');
 
@@ -17,7 +18,7 @@ Page({
 
   onShow() {
     try {
-      const list = this._findList(wx.getStorageSync('checklists') || []);
+      const list = this._findList(readChecklists());
       this._render(list, list.move ? this.data.tab : '');
     } catch (e) {
       wx.showToast({ title: e.message || '加载失败', icon: 'none' });
@@ -45,14 +46,14 @@ Page({
   _change(edit, tab = this.data.tab) {
     let list;
     try {
-      const lists = wx.getStorageSync('checklists') || [];
+      const lists = readChecklists();
       list = this._findList(lists);
-      edit(list);
+      if (edit(list) === false) return false;
       items.updateChecks(list.items);
       list.updatedAt = Date.now();
-      wx.setStorageSync('checklists', lists);
+      writeChecklists(lists);
     } catch (e) {
-      wx.showToast({ title: '存储失败: ' + (e.errMsg || e.message || '未知'), icon: 'none', duration: 3000 });
+      showError(e);
       return false;
     }
     this._render(list, tab);
@@ -178,8 +179,9 @@ Page({
 
   onRegroup(e) {
     const { id } = e.currentTarget.dataset;
-    if (this._change(list => items.regroup(list.items, this.data.editing.id, id))) {
-      this.setData({ 'editing.parentId': id });
+    const itemId = this.data.editing.id;
+    if (this._change(list => items.regroup(list.items, itemId, id))) {
+      this.onEditItem({ detail: { id: itemId } });
     }
   },
 
@@ -192,8 +194,7 @@ Page({
       confirmText: '删除',
       success: res => {
         if (res.confirm && this._change(list => {
-          const { siblings, node } = items.locate(list.items, id);
-          siblings.splice(siblings.indexOf(node), 1);
+          items.detach(items.locate(list.items, id));
         })) this.onCloseSheet();
       },
     });

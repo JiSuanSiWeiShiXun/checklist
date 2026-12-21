@@ -1,0 +1,235 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+let home;
+global.Page = page => { home = page; };
+global.getApp = () => ({ globalData: {} });
+require('../pages/index/index');
+function setup(data) {
+  global.wx = {
+    getStorageInfoSync: () => ({keys:Object.keys(data)}),
+    getStorageSync: k => structuredClone(data[k]),
+    setStorageSync: (k,v) => { data[k] = structuredClone(v); },
+    removeStorageSync: k => { delete data[k]; }, showToast() {},
+  };
+  return { ...home, data: structuredClone(home.data), setData(fields) { Object.assign(this.data, fields); } };
+}
+for (const failure of ['read', 'quota', 'concurrent']) test('home preserves saved trees: ' + failure, () => {
+  const original = [{ id: 'old', title: 'old', items: [{ id: 'child', title: 'child' }] }];
+  const data = { checklists: structuredClone(original), categories: [{ id: 'default' }] };
+  const page = setup(data);
+  const read = wx.getStorageSync, write = wx.setStorageSync;
+  if (failure === 'read') wx.getStorageSync = k => { if (k === 'checklists') throw Error('read'); return read(k); };
+  if (failure === 'quota') wx.setStorageSync = (k,v) => { if (k === 'checklists' && JSON.stringify(v).length > JSON.stringify(original).length) throw Error('quota'); write(k,v); };
+  try { page.onShow(); } catch (e) { assert.equal(e.message, failure); }
+  wx.getStorageSync = read; wx.setStorageSync = write;
+  if (failure === 'concurrent') {
+    data.checklists[0].items[0].title = 'latest';
+    data.checklists.push({ id: 'another', title: 'another' });
+  }
+  const create = () => { page.onCreateChecklist(); page.onNewTitleInput({ detail: {value:'new'} }); page.onConfirmCreate(); };
+  create();
+  if (failure !== 'concurrent') {
+    assert.deepEqual(data.checklists, original);
+    page.onShow(); create();
+  } else {
+    assert(data.checklists.some(c => c.id === 'another'));
+    assert.equal(data.checklists.find(c => c.id === 'old').items[0].title,'latest');
+  }
+  assert(data.checklists.some(c => c.id === 'old'));
+  assert(data.checklists.some(c => c.title === 'new'));
+});
+
+const item = (id, children = []) => ({ id, title: id, children });
+const list = (...items) => ({ id: 'old', title: '清单', categoryId: 'default', items });
+const event = id => ({ detail: { id }, currentTarget: { dataset: { id } } });
+const confirm = options => options.success({ confirm: true });
+const create = page => {
+  page.onNewTitleInput({ detail: { value: '新清单' } });
+  page.onConfirmCreate();
+};
+
+test('home locks all writes after a bad load, including a previous good snapshot', () => {
+  const data = { checklists: [list(item('杯子'))] };
+  const page = setup(data);
+  page.onShow();
+  data.checklists.push({ id: 'bad', items: [null] });
+  const before = structuredClone(data.checklists);
+  try { page.onShow(); } catch (_) { /* legacy progress calculation throws */ }
+  page.onCreateChecklist();
+  create(page);
+  page._deleteChecklist('old');
+  assert.deepEqual(data.checklists, before);
+  assert.equal(page.data.showCreateDialog, false);
+});
+
+test('home aborts a stale dialog, reloads, then writes only raw checklists', () => {
+  const data = { checklists: [list(item('杯子'))] };
+  const page = setup(data);
+  page.onShow();
+  page.onCreateChecklist();
+  data.checklists[0].items[0].note = '保修';
+  const before = structuredClone(data.checklists);
+  create(page);
+  assert.deepEqual(data.checklists, before);
+  assert.equal(page.data.checklists[0].items[0].note, '保修');
+  page.onCreateChecklist();
+  create(page);
+  assert.deepEqual(data.checklists[0], before[0]);
+  assert.equal(data.checklists.length, 2);
+});
+
+test('duplicate checklist ids block migration and deletion', () => {
+  const data = { checklists: [{ id: 'a', title: '账单' }, { id: 'a', title: '搬家' }, list()] };
+  const before = structuredClone(data.checklists);
+  const page = setup(data);
+  let toast;
+  wx.showToast = options => { toast = options.title; };
+  wx.showModal = confirm;
+  page.onShow();
+  page.onDeleteChecklist(event('a'));
+  assert.deepEqual(data.checklists, before);
+  assert.match(toast, /重复/);
+});
+
+let detail;
+global.Page = page => { detail = page; };
+require('../pages/detail/detail');
+const { locate } = require('../pages/detail/items');
+function moving(...items) {
+  const data = { checklists: [{ ...list(...items), move: { tab: 'arrive', box: '箱', boxes: ['箱'] } }] };
+  const homePage = setup(data);
+  const page = { ...detail, data: structuredClone(detail.data), setData(patch) {
+    for (const [path, value] of Object.entries(patch)) {
+      const parts = path.split('.');
+      const key = parts.pop();
+      parts.reduce((target, k) => target[k], this.data)[key] = value;
+    }
+  } };
+  wx.getSystemInfoSync = () => ({ statusBarHeight: 24 });
+  wx.showToast = options => { data.toast = options.title; };
+  wx.showModal = confirm;
+  wx.pageScrollTo = () => {};
+  page.onLoad({ id: 'old' });
+  page.onShow();
+  page.onMove();
+  return { data, page, homePage, find: id => locate(data.checklists[0].items, id) };
+}
+
+for (const duplicate of ['list', 'item']) test(`detail rechecks duplicate ${duplicate} ids before changing a row`, () => {
+  const { data, page } = moving(item('杯子'), item('卧室', [item('台灯')]));
+  if (duplicate === 'list') data.checklists.push(list());
+  else data.checklists[0].items[1].children[0].id = '杯子';
+  const before = structuredClone(data.checklists);
+  page.onToggle(event('杯子'));
+  assert.deepEqual(data.checklists, before);
+  assert.match(data.toast, /重复/);
+});
+
+for (const progress of [
+  { moveState: 'packed', box: '箱' }, { moveState: 'arrived' }, { moveState: 'broken', box: '箱' },
+  { destination: '卖掉' }, { destination: '扔掉', moveState: 'handled' },
+]) test(`paused add keeps ${progress.moveState || progress.destination} and notes`, () => {
+  const { data, page, find } = moving(item('杯子'));
+  page.onPause();
+  page.onAddUnder(event('杯子'));
+  page.onNewItemInput({ detail: { value: '杯盖' } });
+  Object.assign(find('杯子').node, progress, { note: '保修' });
+  const before = structuredClone(data.checklists);
+  page.onAddItem();
+  assert.deepEqual(data.checklists, before);
+  assert.match(data.toast, /带走.*没装/);
+  assert.equal(page.data.newItemTitle, '杯盖');
+});
+
+const rooms = () => moving(...[['厨房', '杯子'], ['卧室', '台灯']].map(([room, id]) =>
+  item(room, [{ ...item(id), moveState: 'arrived', checked: true }])));
+
+test('regroup out and back in one panel keeps 2/2 and highlights only the actual group', () => {
+  const { page, find, homePage } = rooms();
+  page.onEditItem(event('杯子'));
+  page.onRegroup(event('卧室'));
+  assert.equal(find('杯子').parent.id, '卧室');
+  assert.equal(page.data.editing.parentId, '卧室');
+  assert.deepEqual([page.data.received, page.data.total], [2, 2]);
+  homePage.onShow();
+  assert.equal(homePage.data.checklists[0]._total, 2);
+  assert(page.data.groups.some(g => g.id === '厨房'));
+  page.onRegroup(event('厨房'));
+  assert.equal(find('杯子').parent.id, '厨房');
+  assert.equal(page.data.editing.parentId, '厨房');
+  page.onRegroup(event('无效'));
+  assert.equal(page.data.editing.parentId, '厨房');
+  assert.equal(find('杯子').parent.id, '厨房');
+});
+
+test('deleting the last child leaves no missing item or empty group at finish', () => {
+  const { page, find } = rooms();
+  page.onEditItem(event('杯子'));
+  page.onDeleteItem();
+  page.onSummary();
+  assert.deepEqual(page.data.summary.map(s => s.count), [1, 0, 0]);
+  page.onFinish();
+  assert(!find('厨房'));
+  assert(find('台灯'));
+});
+
+test('replaying finish on a stale page does not write twice', () => {
+  const { data, page } = rooms();
+  const stale = page.list;
+  page.onFinish();
+  const before = structuredClone(data.checklists);
+  page.list = stale;
+  let writes = 0;
+  const write = wx.setStorageSync;
+  wx.setStorageSync = (k, v) => { writes++; write(k, v); };
+  page.onFinish();
+  assert.deepEqual(data.checklists, before);
+  assert.equal(writes, 0);
+});
+
+test('a failed view build locks creation even when the raw tree is valid', () => {
+  const data = { checklists: [list(item('杯子'))] };
+  const page = setup(data);
+  page.onShow();
+  const before = structuredClone(data.checklists);
+  page._computeProgress = () => { throw Error('render'); };
+  page.onShow();
+  page.onCreateChecklist();
+  create(page);
+  assert.deepEqual(data.checklists, before);
+  assert.equal(page.data.showCreateDialog, false);
+});
+
+test('home edits fresh raw records and accepts the same item id in separate lists', () => {
+  const data = { checklists: [list(item('杯子')), { ...list(item('杯子')), id: 'other' }] };
+  const page = setup(data);
+  page.onShow();
+  page._reorderChecklists('normal', 0, 1);
+  assert.deepEqual(data.checklists.map(c => c.id), ['other', 'old']);
+  page._togglePin('old');
+  page._moveToCategory('old', 'other-category');
+  page.onEditChecklist(event('old'));
+  page.onEditTitleInput({ detail: { value: '改名' } });
+  page.onConfirmEdit();
+  const changed = data.checklists.find(c => c.id === 'old');
+  assert.equal(changed.pinned, true);
+  assert.equal(changed.categoryId, 'other-category');
+  assert.equal(changed.title, '改名');
+  assert(!Object.keys(changed).some(k => k.startsWith('_')));
+  assert.deepEqual(data.checklists[0], { ...list(item('杯子')), id: 'other' });
+});
+
+test('group identity survives reopening and empty subgroups do not affect parent checks', () => {
+  const { page, find } = moving(item('家', [item('厨房', [item('杯子')]), { ...item('台灯'), checked: true }]));
+  page.onEditItem(event('杯子'));
+  page.onRegroup(event(''));
+  page.onCloseSheet();
+  page.onPause();
+  page.onShow();
+  assert.equal(find('家').node.checked, true);
+  assert.equal(page.data.rows.find(row => row.id === '家').count, '1/1');
+  page.onEditItem(event('杯子'));
+  assert(page.data.groups.some(g => g.id === '厨房'));
+  page.onRegroup(event('厨房'));
+  assert.equal(find('杯子').parent.id, '厨房');
+});

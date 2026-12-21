@@ -1,3 +1,4 @@
+const { readChecklists, writeChecklists, showError } = require('../../utils/checklists');
 const { generateUUID } = require('../../utils/uuid');
 
 Page({
@@ -78,15 +79,16 @@ Page({
   },
 
   _deleteCategory(id) {
-    // Cascade all checklists to default category
-    const checklists = wx.getStorageSync('checklists') || [];
-    const updatedChecklists = checklists.map(c => {
-      if (c.categoryId === id) {
-        return { ...c, categoryId: 'default' };
+    try {
+      const lists = readChecklists();
+      for (const list of lists) {
+        if (list.categoryId === id) list.categoryId = 'default';
       }
-      return c;
-    });
-    wx.setStorageSync('checklists', updatedChecklists);
+      writeChecklists(lists);
+    } catch (error) {
+      showError(error);
+      return;
+    }
 
     // Remove category
     const categories = this.data.categories.filter(c => c.id !== id);

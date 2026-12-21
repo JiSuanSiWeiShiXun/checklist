@@ -1,8 +1,10 @@
+const { ChecklistError } = require('../../utils/checklists');
 const { generateUUID } = require('../../utils/uuid');
 
 // Old lists have no move fields. Absence means 带走 / 没装 (or 待处理).
 const destinations = ['带走', '卖掉', '送人', '扔掉'];
-const group = node => !!(node.children && node.children.length);
+// Old leaves also have children: []; retain the group identity when its last child leaves.
+const group = node => !!(node.isGroup || (node.children && node.children.length));
 const arrived = node => node.moveState === 'arrived' || node.moveState === 'broken';
 
 function walk(items, visit, parent = null, depth = 0) {
@@ -29,15 +31,22 @@ function leaves(items) {
 }
 
 function updateChecks(items) {
+  let total = 0;
+  let checked = 0;
   for (const node of items) {
     if (!group(node)) {
       if (node.indeterminate) node.indeterminate = false;
+      total++;
+      if (node.checked) checked++;
       continue;
     }
-    updateChecks(node.children);
-    node.checked = node.children.every(child => child.checked);
-    node.indeterminate = !node.checked && node.children.some(child => child.checked || child.indeterminate);
+    const children = updateChecks(node.children);
+    node.checked = children.total > 0 && children.checked === children.total;
+    node.indeterminate = !node.checked && children.checked > 0;
+    total += children.total;
+    checked += children.checked;
   }
+  return { total, checked };
 }
 
 function resetMove(node) {
@@ -86,7 +95,9 @@ function toggleCondition(node) {
 function add(list, titles, parentId, tab) {
   const parent = parentId && (!tab || tab === 'sort') && locate(list.items, parentId).node;
   if (parent) {
-    resetMove(parent); // Only leaves have a destination and packing progress.
+    if (!group(parent) && (parent.destination || parent.moveState || parent.box)) {
+      throw new ChecklistError('请先把这件物品还原为「带走、没装」');
+    }
     parent.children = parent.children || [];
     parent.collapsed = false;
   }
@@ -108,14 +119,19 @@ function groupsFor(items, id) {
   return groups;
 }
 
+function detach({ node, parent, siblings }) {
+  siblings.splice(siblings.indexOf(node), 1);
+  if (parent && !siblings.length) parent.isGroup = true;
+  return node;
+}
+
 function regroup(items, id, parentId) {
-  const { node, siblings } = locate(items, id);
-  if (parentId && !groupsFor(items, id).some(g => g.id === parentId)) return;
+  const source = locate(items, id);
+  if (!groupsFor(items, id).some(g => g.id === parentId)) return false;
   const parent = parentId && locate(items, parentId).node;
   const target = parent ? parent.children : items;
-  if (target === siblings) return;
-  siblings.splice(siblings.indexOf(node), 1);
-  target.push(node);
+  if (target === source.siblings) return false;
+  target.push(detach(source));
   if (parent) parent.collapsed = false;
 }
 
@@ -129,10 +145,11 @@ function summary(items) {
 }
 
 function finish(list) {
+  if (!list.move) return false;
   function keep(node) {
     if (group(node)) {
       node.children = node.children.filter(keep);
-      return group(node); // A newly empty group isn't a missing item.
+      return node.children.length > 0; // A newly empty group isn't a missing item.
     }
     if (node.moveState === 'handled') return false;
     let reason;
@@ -169,7 +186,7 @@ function view(list, tab, folded) {
       const isGroup = group(node);
       const children = isGroup ? leaves(node.children) : [node];
       const visible = tab ? children.filter(n => !n.destination && (tab !== 'pack' || !n.moveState)) : children;
-      if (!visible.length) return false;
+      if (tab && !visible.length) return false;
       let count = '';
       if (isGroup) {
         if (!tab) count = `${children.filter(n => n.checked).length}/${children.length}`;
@@ -213,5 +230,5 @@ function view(list, tab, folded) {
 
 module.exports = {
   destinations, locate, group, leaves, updateChecks, setDestination,
-  toggle, toggleCondition, add, groupsFor, regroup, summary, finish, view,
+  toggle, toggleCondition, add, groupsFor, detach, regroup, summary, finish, view,
 };
