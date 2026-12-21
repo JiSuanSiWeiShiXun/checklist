@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { createMoving } = require('../utils/moving');
+const { boxLayout } = require('../pages/moving/layout');
 const storage = new Map();
 let modal, sheet, message;
 global.wx = {
@@ -40,6 +41,164 @@ function seed(count = 60, phase = 'packing') {
   }
   storage.set('moving_v1:alice', { format: 2, scenes: { s: scene }, entries, boxes, queue: [], cursor: '1' });
 }
+function boxLabelStyles() {
+  const read = file => require('node:fs').readFileSync(require.resolve('../pages/moving/' + file), 'utf8');
+  const css = read('moving.wxss');
+  const wxml = read('moving.wxml');
+  assert.equal(JSON.parse(read('moving.json')).navigationBarBackgroundColor, '#FFD21F');
+  assert.match(css, /^\.moving\s*\{[^}]*--mark: #FFD21F/);
+  assert.match(css, /\.rail \{ width: 88px/);
+  assert.match(css, /\.slot \{[^}]*height: 64px/);
+  assert.match(css, /\.tri > view \{[^}]*min-height: 46px/);
+  assert.match(css, /\.panel \{ position: absolute; bottom: 0/);
+  assert.match(css, /env\(safe-area-inset-bottom\)/);
+  assert.match(wxml, /等待联网确认/);
+  assert.match(wxml, /bindlongpress="longRow"/);
+  assert.equal((wxml.match(/bindtap="quickCheck"/g) || []).length, 3);
+  const colors = Object.fromEntries([...css.matchAll(/--([a-z0-9-]+): #([A-F0-9]{6});/g)].map(([, key, hex]) => {
+    const linear = hex.match(/../g).map(x => parseInt(x, 16) / 255).map(c =>
+      c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return [key, linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722];
+  }));
+  for (const light of ['bg', 'section', 'rail', 'mark']) {
+    for (const dark of ['ink', 'ink-2', 'bad']) {
+      assert((colors[light] + 0.05) / (colors[dark] + 0.05) >= 4.5, `${dark} on ${light}`);
+    }
+  }
+}
+function boxCountLabels() {
+  const scene = { phase: 'packing', boxList: [{ code: 'A01', room: '书房' }], groups: [{ code: 'A01', key: 'box:A01', title: 'A01', pending: 5, rows: [
+    { id: '1', quantity: 3, unit: '件', pending: true, pack_status: 'packed' },
+    { id: '2', quantity: 2, unit: '盒', pending: true, pack_status: 'packed' },
+  ] }] };
+  const list = { visible: { 1: true, 2: true } };
+  const rail = boxLayout(scene, list, 'A01').rail[0];
+  assert.equal(rail.countLabel, '3 件、2 盒（2 条记录）');
+  assert.equal(rail.piecesLabel, '3 件、2 盒');
+}
+
+function movingTemplateContracts() {
+  const wxml = require('node:fs').readFileSync(require.resolve('../pages/moving/moving.wxml'), 'utf8');
+  const contracts = [
+    ['phase remains visible', /class="stage"[^>]*>\{\{scene\.phaseName\}\}/],
+    ['completion counts', /拆箱已核对 \{\{scene\.report\.checked\}\}\/\{\{scene\.report\.packed\}\}/],
+    ['completion breakdown', /待处理 \{\{scene\.report\.outstanding\}\} · 损坏 \{\{scene\.report\.damaged\}\} · 丢失 \{\{scene\.report\.missing\}\}/],
+    ['writeback breakdown', /写回结果：\{\{scene\.report\.writebackWritten\}\} 件已写回 · \{\{scene\.report\.writebackSkipped\}\} 件未写回/],
+    ['damage destination action', /(?:bind|catch)tap="chooseDamage"/],
+    ['disposal action', /(?:bind|catch)tap="dispose"/],
+    ['conflict local value', /本机<view>\{\{conflict\.localText\}\}<\/view>/],
+    ['conflict server value', /服务器<view>\{\{conflict\.serverText\}\}<\/view>/],
+    ['conflict list name', /\{\{blockedTitle\}\}/],
+    ['pending phase list name', /class="scene-title"[^>]*>「\{\{awaitingPhase\.title\}\}」/],
+    ['box recovery action', /bindtap="reselectBox"/],
+    ['offline confirmation banner', /等待联网确认/],
+    ['box unit count', /\{\{item\.countLabel\}\}/],
+  ];
+  const check = source => {
+    for (const [name, pattern] of contracts) assert.match(source, pattern, `moving.wxml contract missing: ${name}`);
+  };
+  check(wxml);
+  // Each critical binding is guarded independently so a template-only deletion
+  // cannot be hidden by view-model tests.
+  for (const [name, pattern] of contracts) {
+    const mutated = wxml.replace(pattern, '');
+    assert.notEqual(mutated, wxml, `contract pattern did not match: ${name}`);
+    assert.throws(() => check(mutated), /moving\.wxml contract missing/, `deleting ${name} must fail`);
+  }
+}
+
+async function packingLayout() {
+  for (const count of [60, 300]) {
+    seed(count);
+    const code = 'Z' + '箱'.repeat(23);
+    for (let i = 9; i <= 12; i++) cache().boxes[i] = {
+      scene_id: 's', code: i === 12 ? code : 'A' + i, target_room: '卧室衣帽间',
+    };
+    for (const row of Object.values(cache().entries)) {
+      row.room = Number(row.id) % 2 ? '书房' : '卧室';
+      row.title += '超长物品名'.repeat(12);
+    }
+    cache().entries[1].fragile = cache().entries[2].fragile = cache().entries[2].valuable = true;
+    let title;
+    wx.setNavigationBarTitle = opts => { title = opts.title; };
+    const page = open(createMoving());
+    delete wx.setNavigationBarTitle;
+    const layout = () => page.data.layout;
+    assert.equal(title, '搬家 · 打包');
+    assert.deepEqual(layout().sections.map(s => [s.title, s.rows.length]), [['书房', count / 2], ['卧室', count / 2]]);
+    assert(Buffer.byteLength(JSON.stringify(page.data)) < 1024 * 1024);
+    assert.equal(layout().rail.length, 12);
+    assert(layout().rail.every(b => !b.total));
+    page.onRow(tap({ id: '1' }));
+    assert(page.data.needBox && page.data.pulse);
+    assert.equal(cache().queue.length, 0);
+    page.createSelectorQuery = () => ({ select: () => ({ boundingClientRect: cb => ({ exec: () => cb({ height: 320 }) }) }) });
+    page.chooseBox(tap({ code }));
+    assert.equal(page.data.railTop, 64 * layout().rail.indexOf(layout().current) + 32 - 160);
+    assert(layout().current.compact);
+    assert.equal(layout().current.roomShort, '卧室衣');
+    assert.equal(layout().current.room, '卧室衣帽间');
+    for (const key of ['fragile', 'valuable']) page.toggleFilter(tap({ key }));
+    assert.equal(page.data.list.count, 1);
+    page.onRow(tap({ id: '2' }));
+    assert.equal(cache().queue[0].patch.existing_box, code);
+    assert.equal(layout().current.total, 1);
+    page.clearFilters();
+    page.longRow(tap({ id: '1' }));
+    assert.equal(page.data.panel.title, cache().entries[1].title);
+    assert.equal(page.data.panel.confirmText, '随身带');
+    page.confirmPanel();
+    assert.equal(cache().queue[1].patch.pack_status, 'skipped');
+    assert(!page.data.undo);
+    assert.deepEqual(layout().stats.map(s => s.count), [1, 1, count - 2]);
+    page.onRow(tap({ id: '2' }));
+    sheet.success({ tapIndex: sheet.itemList.indexOf('装入别的箱') });
+    assert.equal(page.data.panel.choices.length, 11);
+    page.moveToBox(tap({ code: 'A01' }));
+    assert.equal(cache().queue[2].patch.existing_box, 'A01');
+    page.undoPack();
+    assert.equal(cache().queue[3].patch.existing_box, code);
+    page.newBox();
+    page.keyboardChanged({ detail: { height: 278 } });
+    assert.equal(page.data.keyboard, 278);
+    page.cancelPanel();
+    assert.equal(page.data.keyboard, 0);
+    page.onUnload();
+  }
+}
+async function unpackingLayout() {
+  seed(6, 'unpacking');
+  for (const row of Object.values(cache().entries)) {
+    Object.assign(row, { pack_status: 'packed', box_id: row.id === '1' ? '1' : '2' });
+  }
+  const page = open(createMoving());
+  const layout = () => page.data.layout;
+  assert.equal(page.data.box, 'A01');
+  assert.equal(layout().sections[0].rows.length, 1);
+  page.chooseBox(tap({ code: 'A02' }));
+  for (const [i, outcome] of ['ok', 'damaged', 'missing'].entries()) {
+    page.quickCheck(tap({ id: String(i + 2), outcome }));
+  }
+  page.quickCheck(tap({ id: '3', outcome: 'ok' }));
+  page.quickCheck(tap({ id: '1', outcome: 'ok' })); // delayed tap from the previous box
+  assert.equal(cache().queue.length, 3);
+  assert.equal(layout().current.exceptions, 2);
+  assert.deepEqual(layout().sections.map(s => [s.key, s.rows.length]), [['todo', 2], ['review', 3]]);
+  page.toggleFilter(tap({ key: 'fragile' }));
+  assert.equal(layout().sections.length, 0);
+  page.checkAll(tap({ code: 'A02' }));
+  assert.match(page.data.panel.content, /隐藏.*A02.*2 件/);
+  page.cancelPanel();
+  assert.equal(cache().queue.length, 3);
+  page.checkAll(tap({ code: 'A02' }));
+  page.confirmPanel();
+  assert.equal(layout().current.exceptions, 2);
+  assert.equal(layout().current.checked, 5);
+  assert.equal(layout().rail[0].pending, 1);
+  page.clearFilters();
+  assert.equal(layout().sections[0].key, 'review');
+  page.onUnload();
+}
 async function boxes() {
   seed();
   cache().entries[60].quantity = 12;
@@ -54,10 +213,12 @@ async function boxes() {
   assert.equal(cache().queue[0].patch.existing_box, literal);
   assert.equal(list().find(b => b.code === literal).count, 12);
   page.newBox();
-  modal.success({ confirm: true, content: ' A01 ' });
+  page.editDraft(input(' A01 '));
+  page.confirmPanel();
   assert.match(message, /已存在/);
   page.newBox();
-  modal.success({ confirm: true, content: ' B09 ' });
+  page.editDraft(input(' B09 '));
+  page.confirmPanel();
   page.onRow(tap({ id: '60' }));
   sheet.success({ tapIndex: 0 });
   assert.equal(cache().queue[1].patch.box, 'B09');
@@ -85,9 +246,8 @@ async function undoPack() {
   seed(300);
   const page = open(createMoving());
   const row = tap({ id: '300' });
-  page.switchBox();
   page.chooseBox(tap({ code: 'A01' }));
-  assert(!page.data.switchingBox);
+  assert.equal(page.data.layout.current.code, 'A01');
   page.onRow(row);
   assert.equal(page.data.undo.title, '物品300');
   assert.equal(page.data.queued, 1);
@@ -125,15 +285,15 @@ async function remainingPieces() {
   assert.deepEqual(box().rows.filter(r => r.warning).map(r => r.label), ['损坏', '丢失']);
   page.search(input('物品5'));
   page.checkAll(tap({ code: 'A01' }));
-  assert.match(modal.content, /隐藏.*剩余 4 件/);
-  modal.success({ confirm: true });
+  assert.match(page.data.panel.content, /隐藏.*剩余 4 件/);
+  page.confirmPanel();
   assert.equal(box().pending, 0);
   assert.deepEqual(box().rows.map(r => r.unpack_status), ['ok', 'damaged', 'missing', 'ok', 'ok']);
   page.onUnload();
   const read = file => require('node:fs').readFileSync(require.resolve(file), 'utf8');
-  assert.match(read('../pages/moving/moving.wxml'), /class="link check-all" bindtap="checkAll"[^>]+>其余 {{section.pending}} 件完好/);
+  assert.match(read('../pages/moving/moving.wxml'), /class="link check-all" bindtap="checkAll"[^>]+>其余 {{layout.current.piecesLabel}}完好/);
   assert.match(read('../pages/moving/moving.wxss'), /\.link\s*\{[^}]*min-height: var\(--tap-min\)/);
-  assert.match(read('../app.wxss'), /page\s*\{[^}]*--tap-min:\s*44px/);
+  assert.match(read('../pages/moving/moving.wxss'), /\.moving\s*\{[^}]*--tap-min:\s*44px/);
 }
 async function filters() {
   for (const count of [60, 300]) {
@@ -146,14 +306,14 @@ async function filters() {
     page.chooseRoom(input(page.data.list.options.indexOf('主卧')));
     assert.equal(page.data.list.count, count / 2);
     page.search(input(' 物品' + count));
-    page.showPending(input(true));
+    page.toggleFilter(tap({ key: 'pendingOnly' }));
     assert.equal(page.data.list.count, 1);
     assert.equal(page.data.scene.total, count);
     assert.equal(page.data.scene.completed, 1);
     page.checkAll(tap({ code: 'A01' }));
-    assert.match(modal.content, /包含|包括筛选隐藏/);
-    assert(modal.content.includes('剩余 ' + (count - 1) + ' 件'));
-    modal.success({ confirm: true });
+    assert.match(page.data.panel.content, /包含|包括筛选隐藏/);
+    assert(page.data.panel.content.includes('剩余 ' + (count - 1) + ' 件'));
+    page.confirmPanel();
     assert.equal(cache().queue[0].guard.rows.length, count);
     assert.equal(page.data.list.count, 0);
     assert.equal(page.data.scene.completed, count);
@@ -192,7 +352,7 @@ async function phases() {
   await client.connect('test');
   const page = open(client);
   page.advance();
-  modal.success({ confirm: true });
+  page.confirmPanel();
   await turn();
   assert.equal(page.data.scene.phase, 'packing');
   assert.equal(page.data.awaitingPhase.next, '打包');
@@ -200,20 +360,25 @@ async function phases() {
   const reboot = createMoving(send);
   const next = open(reboot);
   assert.equal(next.data.awaitingPhase.next, '打包');
-  wx.pageScrollTo = ({ scrollTop }) => assert.equal(scrollTop, 0);
   next.continueAdvance();
   assert(next.data.settings);
   online = true;
   await reboot.connect('test');
   next.toggleSettings();
+  next.newBox();
+  next.editDraft(input('A09'));
   await next.refresh();
-  assert.equal(modal.title, '确认服务器预览');
-  modal.success({ confirm: false });
+  assert.equal(next.data.panel.title, '新箱'); // incoming preview must not replace typed input
+  next.confirmPanel();
+  assert.equal(next.data.box, 'A09');
+  next.continueAdvance();
+  assert.equal(next.data.panel.title, '确认服务器预览');
+  next.cancelPanel();
   modal = null;
   await next.refresh();
-  assert.equal(modal, null);
+  assert.equal(next.data.panel, null);
   next.continueAdvance();
-  modal.success({ confirm: true });
+  next.confirmPanel();
   await turn();
   assert.equal(next.data.awaitingPhase, null);
   assert.equal(next.data.queued, 0);
@@ -239,12 +404,12 @@ async function twoPreviews() {
   assert.equal(page.data.awaitingPhase.next, '核对结果');
   await client.connect('test');
   await page.refresh();
-  modal.success({ confirm: false });
+  page.cancelPanel();
   assert.equal(page.data.awaitingPhase.title, '第二张');
   assert.match(page.data.awaitingPhase.review, /第一张.*拆箱核对/);
   page.continueAdvance();
-  assert.match(modal.content, /第一张.*拆箱核对/);
-  modal.success({ confirm: true });
+  assert.match(page.data.panel.content, /第一张.*拆箱核对/);
+  page.confirmPanel();
   await turn();
   assert.match(page.data.awaitingPhase.review, /第二张.*拆箱核对/);
   page.onUnload();
@@ -253,11 +418,12 @@ async function offlineUnpacking() {
   seed(1, 'sorting');
   const page = open(createMoving());
   page.advance();
-  modal.success({ confirm: true });
+  assert.equal(page.data.panel.confirmText, '先在本机进入');
+  page.confirmPanel();
   page.chooseBox(tap({ code: 'A01' }));
   page.onRow(tap({ id: '1' }));
   page.advance();
-  modal.success({ confirm: true });
+  page.confirmPanel();
   assert.equal(page.data.awaitingPhase.next, '拆箱核对');
   page.onUnload();
   const next = open(createMoving());
@@ -299,6 +465,8 @@ async function distinctions() {
   assert.equal(page.data.list.count, 0);
   page.clearFilters();
   page.editDistinction(tap({ id: '3' }));
+  assert.equal(modal.title, '补充区别（仅本次搬家）');
+  assert.equal(modal.placeholderText, '如：65W 白色或手机用');
   modal.success({ confirm: true, content: ' 手机用 ' });
   assert.equal(cache().queue.length, 1);
   assert.equal(page.data.scene.completed, 0);
@@ -646,6 +814,11 @@ async function account() {
   page.onUnload();
 }
 (async () => {
+  boxLabelStyles();
+  movingTemplateContracts();
+  boxCountLabels();
+  await packingLayout();
+  await unpackingLayout();
   await boxes();
   await emptyOfflineBox();
   await undoPack();

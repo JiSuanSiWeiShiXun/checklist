@@ -1,3 +1,4 @@
+const { boxLayout } = require('./layout');
 const { phases, phaseNames, labels, damageOptions } = require('../../utils/moving');
 const { filterList } = require('../../utils/moving-list');
 const store = require('../../utils/store');
@@ -61,14 +62,23 @@ Page({
   onHide() { this.leave(); },
   onUnload() { this.unloaded = true; this.leave(); },
   leave() {
+    this.cancelPanel();
+    clearTimeout(this.pulseTimer);
+    if (!this.unloaded) this.setData({ pulse: false, keyboard: 0 });
     this.clearUndo();
     this.visible = false;
     this.pat = '';
     app.movingRefresh = null;
     app.movingNetwork = null;
   },
-  onPullDownRefresh() {
-    this.refresh().finally(() => wx.stopPullDownRefresh());
+  async pullItems() {
+    this.setData({ refreshing: true });
+    try { await this.refresh(); }
+    finally { if (!this.unloaded) this.setData({ refreshing: false }); }
+  },
+  trackScroll(e) { this.scrollTop = e.detail.scrollTop; },
+  scrollStart() {
+    this.setData({ itemsTop: this.scrollTop || 0 }, () => this.setData({ itemsTop: 0 }));
   },
   render() {
     if (!this.visible) return;
@@ -78,30 +88,38 @@ Page({
     this.selected = scene && scene.id;
     if (changed || view.blocked || !scene || scene.phase !== 'packing') {
       this.clearUndo();
-      this.setData({ switchingBox: false });
     } else if (this.data.undo && !this.canUndo(view)) this.clearUndo();
     if (view.blocked) {
       if (!this.data.blocked || this.data.blockedID !== view.blockedID ||
           (view.conflict && view.conflict.key !== (this.data.conflict || {}).key)) {
-        this.setData({ deferred: false });
-        wx.pageScrollTo({ scrollTop: 0 });
+        this.setData({ deferred: false, detailsOpen: true });
       }
       this.setData({ error: '' });
     }
     const reset = changed || !scene || this.data.scene.phase !== scene.phase;
-    const done = scene && scene.phase === 'done';
-    const total = scene && (done ? scene.report.packed : scene.total);
-    const completed = scene && (done ? scene.report.checked : scene.completed);
-    this.setData({ ...view, list: scene ? filterList(scene, reset ? {} : this.data.list) : null, ...(changed || view.blocked ? { box: '', existingBox: false } : {}), shortID: view.owner.slice(0, 8),
-      phaseIndex: scene ? phases.indexOf(scene.phase) : 0,
-      progress: total ? Math.round(100 * completed / total) : 0 });
+    if (reset || view.blocked) this.cancelPanel();
+    if (reset) this.scrollStart();
+    const list = scene ? filterList(scene, reset ? {} : this.data.list) : null;
+    const layout = scene ? boxLayout(scene, list, reset || view.blocked ? '' : this.data.box) : null;
+    const title = scene && !this.data.settings ? scene.title + ' · ' + scene.phaseName : '搬家清单';
+    if (wx.setNavigationBarTitle && this.navTitle !== title) {
+      wx.setNavigationBarTitle({ title });
+      this.navTitle = title;
+    }
+    const autoSelect = scene && scene.phase === 'unpacking' && layout.current;
+    const center = autoSelect && this.data.box !== autoSelect.code;
+    this.setData({ ...view, list, layout, ...(reset || view.blocked ? { box: '', existingBox: false, needBox: false, railTop: 0 } : {}),
+      ...(autoSelect ? { box: autoSelect.code } : {}), shortID: view.owner.slice(0, 8),
+      phaseIndex: scene ? phases.indexOf(scene.phase) : 0 }, () => {
+      if (center) this.centerBox(autoSelect.code);
+    });
   },
   async refresh() {
     if (this.data.syncing || this.unloaded) return;
     this.setData({ syncing: true, error: '' });
     try {
       await app.moving.sync();
-      if (this.visible && !this.data.blocked) this.setData({ unreachable: false });
+      if (this.visible) this.setData({ unreachable: false });
     } catch (err) {
       if (this.visible) this.setData({ error: err.message, unreachable: !!err.offline });
     }
@@ -109,20 +127,22 @@ Page({
       if (!this.unloaded) this.setData({ syncing: false });
       this.render();
       const preview = this.data.pendingAdvance;
-      if (this.visible && !this.data.settings && preview && preview.id !== this.shownPreview) this.confirmAdvance();
+      if (this.visible && !this.data.settings && !this.data.panel && preview && preview.id !== this.shownPreview) this.confirmAdvance();
     }
   },
+  toggleDetails() { this.setData({ detailsOpen: !this.data.detailsOpen }); },
   continueAdvance() {
     if (this.data.syncing || this.data.connecting) return;
     if (!this.data.connected) {
       this.setData({ settings: true });
-      wx.pageScrollTo({ scrollTop: 0 });
+      this.render();
     } else if (this.data.pendingAdvance) this.confirmAdvance();
     else this.refresh();
   },
   toggleSettings() {
     this.pat = '';
-    this.setData({ settings: !this.data.settings });
+    this.setData({ settings: !this.data.settings, detailsOpen: false });
+    this.render();
   },
   inputToken(e) { this.pat = e.detail.value; },
   async connect() {
@@ -177,7 +197,7 @@ Page({
     this.shownPreview = preview.id;
     const report = preview.report;
     const summary = report ? ' 丢失 ' + report.missing.length + '，损坏 ' + report.damaged.length + '，未处理 ' + report.undisposed.length + '。' : '';
-    wx.showModal({ title: '确认服务器预览', content: '「' + preview.title + '」将进入「' + preview.next + '」。' + summary + '确认同步？',
+    this.openPanel({ title: '确认服务器预览', confirmText: '确认同步', content: '「' + preview.title + '」将进入「' + preview.next + '」。' + summary + '确认同步？',
       success: ({ confirm }) => {
         if (!confirm || !this.visible) return;
         try { app.moving.approveAdvance(preview.id); this.refresh(); } catch (err) { toast(err.message); }
@@ -238,21 +258,48 @@ Page({
   },
   chooseScene(e) {
     this.selected = this.data.scenes[Number(e.detail.value)].id;
-    this.setData({ box: '', existingBox: false });
+    this.setData({ box: '', existingBox: false, detailsOpen: false });
     this.render();
   },
   filter(changes) {
-    if (this.data.scene) this.setData({ list: filterList(this.data.scene, changes) });
+    const { scene, box } = this.data;
+    if (!scene) return;
+    const list = filterList(scene, changes);
+    this.setData({ list, layout: boxLayout(scene, list, box) });
   },
   search(e) { this.filter({ ...this.data.list, query: e.detail.value }); },
   chooseRoom(e) { this.filter({ ...this.data.list, room: this.data.list.options[Number(e.detail.value)] }); },
-  showPending(e) { this.filter({ ...this.data.list, pendingOnly: e.detail.value }); },
   clearFilters() { this.filter({}); },
-  switchBox() { this.setData({ switchingBox: !this.data.switchingBox }); },
-  inputBox(e) { this.setData({ box: e.detail.value.trim(), existingBox: false, switchingBox: false }); },
+  toggleFilter(e) {
+    const key = e.currentTarget.dataset.key;
+    this.filter({ ...this.data.list, [key]: !this.data.list[key] });
+  },
+  openPanel({ success, ...panel }) {
+    if (!this.visible) return;
+    this.panelAction = success;
+    this.draft = '';
+    this.setData({ panel, keyboard: 0 });
+  },
+  cancelPanel() {
+    this.panelAction = null;
+    if (this.data.panel && !this.unloaded) this.setData({ panel: null, keyboard: 0 });
+  },
+  confirmPanel() {
+    const action = this.panelAction;
+    this.cancelPanel();
+    if (action && this.visible) action({ confirm: true, content: this.draft });
+  },
+  moveToBox(e) {
+    this.draft = e.currentTarget.dataset.code;
+    this.confirmPanel();
+  },
+  editDraft(e) { this.draft = e.detail.value; },
+  keyboardClosed() { this.setData({ keyboard: 0 }); },
+  keyboardChanged(e) { this.setData({ keyboard: e.detail.height }); },
+  inputBox(e) { this.selectCode(e.detail.value.trim(), false); },
   newBox() {
     const { owner, scene } = this.data;
-    wx.showModal({ title: '新箱', editable: true, placeholderText: '输入箱号，如 A01，首次装入时创建',
+    this.openPanel({ title: '新箱', editable: true, confirmText: '使用新箱', placeholderText: '输入箱号，如 A01，首次装入时创建',
       success: ({ confirm, content }) => {
         if (!confirm || !this.visible || this.data.owner !== owner || this.data.blocked || !this.data.scene ||
             this.data.scene.id !== scene.id || this.data.scene.phase !== 'packing') return;
@@ -262,9 +309,23 @@ Page({
         this.inputBox({ detail: { value: code } });
       } });
   },
-  chooseBox(e) { this.setData({ box: e.currentTarget.dataset.code, existingBox: !!e.currentTarget.dataset.code, switchingBox: false }); },
+  chooseBox(e) { this.selectCode(e.currentTarget.dataset.code, true); },
+  selectCode(box, existingBox) {
+    const { scene, list } = this.data;
+    const layout = boxLayout(scene, list, box);
+    this.setData({ box, existingBox, layout, needBox: false });
+    if (scene.phase === 'unpacking') this.scrollStart();
+    this.centerBox(box);
+  },
+  centerBox(box) {
+    if (!this.visible || !this.data.layout) return;
+    const index = this.data.layout.rail.findIndex(item => item.code === box);
+    if (index < 0 || !this.createSelectorQuery) return;
+    this.createSelectorQuery().select('.rail').boundingClientRect(rect => {
+      if (rect && this.visible && this.data.box === box) this.setData({ railTop: Math.max(0, 64 * index + 32 - rect.height / 2) });
+    }).exec();
+  },
   clearUndo() {
-    clearTimeout(this.undoTimer);
     if (this.data.undo && !this.unloaded) this.setData({ undo: null });
   },
   offerUndo(action) {
@@ -277,7 +338,6 @@ Page({
     const members = action.guard.rows.map(({ id }) => ({ id, version: packedRow(this.data.scene, id, action.box).projectedVersion }));
     this.setData({ undo: { owner: action.owner, scene: action.guard.scene, id: row.id, title: row.title,
       code: action.box, members, patch } });
-    this.undoTimer = setTimeout(() => this.clearUndo(), 4500);
   },
   canUndo(view) {
     const undo = this.data.undo;
@@ -319,6 +379,7 @@ Page({
       }
       if (updates || scope === 'box') app.moving.enqueue(updates, action);
       else app.moving.advance(scene, phase, action);
+      this.clearUndo();
       this.render();
       if (!undoIds && updates && updates[0].patch.pack_status === 'packed') this.offerUndo(action);
       this.refresh();
@@ -356,7 +417,7 @@ Page({
     if (!action || action.guard.rows.length !== 1 || action.guard.phase === 'done') return;
     const find = scene => scene && scene.groups.reduce((found, g) => found || g.rows.find(r => r.id === id), null);
     const row = find(this.data.scene);
-    wx.showModal({ title: '补充区别', editable: true, content: row.distinction || '', placeholderText: '如：65W 白色、手机用（仅本次搬家）',
+    wx.showModal({ title: '补充区别（仅本次搬家）', editable: true, content: row.distinction || '', placeholderText: '如：65W 白色或手机用',
       success: ({ confirm, content }) => {
         if (!confirm || !this.visible) return;
         const distinction = (content || '').trim();
@@ -365,6 +426,27 @@ Page({
         if (!latest || latest.distinction !== row.distinction) return toast('区别已变化，请重新核对');
         if (distinction !== row.distinction) this.submit(action, [{ id, patch: { distinction } }]);
       } });
+  },
+  longRow(e) {
+    const { id } = e.currentTarget.dataset;
+    const { scene } = this.data;
+    if (!scene) return;
+    const group = scene.groups.find(g => g.rows.some(r => r.id === id));
+    if (!group) return;
+    const row = group.rows.find(r => r.id === id);
+    const action = intent(this.data, 'row', id);
+    const carry = action && scene.phase === 'packing' && row.pending;
+    this.openPanel({ title: row.title, content: [row.spec, row.distinction].filter(Boolean).join(' '),
+      confirmText: carry ? '随身带' : '知道了', success: () => {
+        if (carry) this.submit(action, [{ id, patch: { pack_status: 'skipped' } }]);
+      } });
+  },
+  quickCheck(e) {
+    const { id, outcome } = e.currentTarget.dataset;
+    const action = intent(this.data, 'row', id);
+    if (!action || action.guard.phase !== 'unpacking' || !['ok', 'damaged', 'missing'].includes(outcome) ||
+        !action.guard.rows.length || action.guard.rows.some(r => r.code !== this.data.box || r.status !== 'pending')) return;
+    this.submit(action, [{ id, patch: { unpack_status: outcome } }]);
   },
   onRow(e, ask = false) {
     const { id } = e.currentTarget.dataset;
@@ -379,12 +461,31 @@ Page({
       const box = action.box;
       if (!action.existingBox && box.length > 24) return toast('箱号最多 24 个字符');
       const pack = () => update({ pack_status: 'packed', [action.existingBox ? 'existing_box' : 'box']: box });
-      if (!ask && row.status === 'pending' && box) return pack();
-      const options = ['随身带', '恢复待打包'];
-      if (box) options.unshift('装入 ' + box);
+      if (!ask && row.status === 'pending') {
+        if (box) return pack();
+        this.setData({ needBox: true, pulse: true });
+        clearTimeout(this.pulseTimer);
+        this.pulseTimer = setTimeout(() => { if (this.visible) this.setData({ pulse: false }); }, 400);
+        return;
+      }
+      const choices = scene.boxList.filter(b => b.code !== row.code);
+      const options = ['随身带', '放回没装'];
+      if (choices.length) options.unshift('装入别的箱');
+      if (box && box !== row.code) options.unshift('装入 ' + box);
       wx.showActionSheet({ itemList: options, success: ({ tapIndex }) => {
-        if (box && tapIndex === 0) return pack();
-        update({ pack_status: tapIndex === options.length - 1 ? 'pending' : 'skipped' });
+        if (!this.visible) return;
+        const choice = options[tapIndex];
+        if (choice === '装入别的箱') {
+          this.openPanel({ title: '装入别的箱', choices, success: ({ content }) => {
+            if (!choices.some(b => b.code === content) || !this.data.scene ||
+                this.data.scene.id !== scene.id || this.data.owner !== action.owner || this.data.blocked ||
+                !this.data.scene.boxList.some(b => b.code === content)) return toast('进度已变化，请重新核对');
+            this.selectCode(content, true);
+            this.submit({ ...action, box: content, existingBox: true }, [{ id, patch: { pack_status: 'packed', existing_box: content } }]);
+          } });
+        } else if (choice === '随身带' || choice === '放回没装') {
+          update({ pack_status: choice === '随身带' ? 'skipped' : 'pending' });
+        } else if (box && choice === '装入 ' + box) pack();
       } });
       return;
     }
@@ -427,7 +528,7 @@ Page({
     if (!count) return;
     if (action.guard.rows.length > 2000) return toast('整箱超过 2000 件，请逐件核对');
     const scope = this.data.list.active ? '核对整箱，包括筛选隐藏的物品。' : '';
-    wx.showModal({ title: '整箱核对', content: scope + '将 ' + code + ' 剩余 ' + count + ' 件标为完好？已记录的异常会保留。',
+    this.openPanel({ title: '整箱核对', confirmText: '确定', content: scope + '将 ' + code + ' 剩余 ' + count + ' 件标为完好？已记录的异常会保留。',
       success: ({ confirm }) => { if (confirm) this.submit(action, null, () => this.askBox(code)); } });
   },
   advance() {
@@ -435,7 +536,10 @@ Page({
     if (!scene || scene.phase === 'done' || scene.completed < scene.total) return;
     const action = intent(this.data, 'scene');
     const next = phaseNames[this.data.phaseIndex + 1];
-    wx.showModal({ title: '结束' + scene.phaseName, content: '进入「' + next + '」后，不能再修改上一阶段。确认继续？',
+    const offline = !this.data.connected || this.data.offline || this.data.unreachable;
+    this.openPanel({ title: '开始' + next + '？', stats: this.data.layout.stats,
+      confirmText: offline ? '先在本机进入' : '进入' + next,
+      content: '进入后不能再改上一阶段记录。' + (offline ? '先在本机记录，联网后再核对。' : '本机先进入，再核对服务器预览。'),
       success: ({ confirm }) => { if (confirm) this.submit(action, null, () => this.advance()); },
     });
   },

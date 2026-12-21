@@ -50,10 +50,9 @@ async function approved(path, data = {}) {
 }
 
 async function verifyBoxDialogs(client) {
-  let screen, modal;
+  let screen;
   global.getApp = () => ({ moving: client });
   global.Page = def => { screen = { ...def, visible: true, setData(v) { Object.assign(this.data, v); } }; };
-  wx.showModal = opts => { modal = opts; };
   wx.showToast = () => {};
   require('../pages/moving/moving');
   for (const order of ['refresh-first', 'confirm-first', 'offline', 'unchanged']) {
@@ -69,12 +68,12 @@ async function verifyBoxDialogs(client) {
       online = false;
       wx.showActionSheet = opts => opts.success({ tapIndex: 0 });
       const tapBoth = () => rows.forEach(r => screen.onRow({ currentTarget: { dataset: { id: r.id } } }));
-      const advance = () => { screen.advance(); modal.success({ confirm: true }); };
+      const advance = () => { screen.advance(); screen.confirmPanel(); };
       tapBoth(); advance();
       screen.inputBox({ detail: { value: 'A01' } });
       tapBoth(); advance();
       screen.checkAll({ currentTarget: { dataset: { code: 'A01' } } });
-      modal.success({ confirm: true }); advance();
+      screen.confirmPanel(); advance();
       await assert.rejects(client.sync());
       online = true;
       const reboot = createMoving(); await reboot.connect(pat);
@@ -103,7 +102,7 @@ async function verifyBoxDialogs(client) {
       // The previously checked member also belongs to the confirmed roster.
       online = false;
       screen.checkAll({ currentTarget: { dataset: { index: 0 } } });
-      modal.success({ confirm: true });
+      screen.confirmPanel();
       await assert.rejects(client.sync());
       online = true;
       await patch(rows[0], { unpack_status: 'damaged' });
@@ -127,14 +126,14 @@ async function verifyBoxDialogs(client) {
       const refreshing = screen.refresh();
       await held;
       screen.checkAll({ currentTarget: { dataset: { index: 0 } } });
-      const dialog = modal;
+      assert.equal(screen.data.panel.title, '整箱核对');
       if (order === 'refresh-first') {
         release(); await refreshing;
-        dialog.success({ confirm: true });
+        screen.confirmPanel();
         await client.sync();
         assert.equal(client.snapshot(id).queued, 0);
       } else {
-        dialog.success({ confirm: true });
+        screen.confirmPanel();
         release(); await refreshing;
         const paused = client.snapshot(id);
         assert(paused.blocked);
@@ -339,12 +338,13 @@ async function verifyLargeBox(client) {
   let screen;
   global.getApp = () => ({ moving: client });
   global.Page = def => { screen = { ...def, selected: id, visible: true, setData(v) { Object.assign(this.data, v); } }; };
-  wx.showModal = opts => { assert.match(opts.content, /201/); opts.success({ confirm: true }); };
   delete require.cache[require.resolve('../pages/moving/moving')];
   require('../pages/moving/moving');
   await screen.refresh();
   online = false;
   screen.askBox('XL');
+  assert.match(screen.data.panel.content, /201/);
+  screen.confirmPanel();
   await assert.rejects(client.sync(), /离线/);
   assert.equal(client.snapshot(id).scene.completed, 202);
   online = true;
