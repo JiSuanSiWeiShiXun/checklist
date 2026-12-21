@@ -270,6 +270,13 @@ function group(state, id) {
     for (const box of Object.values(state.boxes)) {
       if (box.scene_id === id) boxes.set(box.code, { code: box.code, room: box.target_room || '', count: 0 });
     }
+    // Creating a box and undoing the pack are separate durable operations.
+    // Until the creation is acknowledged it is still a selectable empty box.
+    for (const op of state.queue) {
+      if (state.blocked || op.context.scene !== id || !op.patch || op.patch.pack_status !== 'packed') continue;
+      const code = op.patch.box;
+      if (code && !boxes.has(code)) boxes.set(code, { code, room: '', count: 0 });
+    }
     for (const section of list) {
       if (!section.code) continue;
       const box = boxes.get(section.code) || { code: section.code, room: '' };

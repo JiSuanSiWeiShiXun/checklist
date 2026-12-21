@@ -65,6 +65,22 @@ async function boxes() {
   assert.equal(list().length, 9);
   page.onUnload();
 }
+async function emptyOfflineBox() {
+  seed(2);
+  const page = open(createMoving());
+  page.inputBox(input('A09'));
+  page.onRow(tap({ id: '1' }));
+  page.undoPack();
+  assert.equal(page.data.scene.boxList.find(b => b.code === 'A09').count, 0);
+  page.onUnload();
+  const next = open(createMoving());
+  assert.equal(next.data.scene.boxList.find(b => b.code === 'A09').count, 0);
+  next.chooseBox(tap({ code: 'A09' }));
+  next.onRow(tap({ id: '2' }));
+  assert.equal(cache().queue[2].patch.existing_box, 'A09');
+  assert.equal(next.data.scene.boxList.find(b => b.code === 'A09').count, 1);
+  next.onUnload();
+}
 async function undoPack() {
   seed(300);
   const page = open(createMoving());
@@ -565,6 +581,7 @@ async function account() {
 }
 (async () => {
   await boxes();
+  await emptyOfflineBox();
   await undoPack();
   await filters();
   await phases();
