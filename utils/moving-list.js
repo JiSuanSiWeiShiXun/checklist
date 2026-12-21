@@ -3,7 +3,8 @@
 function collectMerges(group, visible, confirmed, merges) {
   const matching = new Map();
   for (const row of group.rows) {
-    const key = JSON.stringify([row.title, row.spec, row.distinction, !!row.fragile, !!row.valuable, row.label]);
+    if (!row.identity) continue;
+    const key = JSON.stringify([row.title, row.identity, row.distinction || '', row.label]);
     if (!matching.has(key)) matching.set(key, []);
     matching.get(key).push(row);
   }
@@ -12,7 +13,7 @@ function collectMerges(group, visible, confirmed, merges) {
     const first = rows[0];
     const ids = rows.map(r => r.id);
     // A changed specification, quantity or roster needs a new confirmation.
-    const key = JSON.stringify([first.title, first.spec, first.distinction, !!first.fragile, !!first.valuable,
+    const key = JSON.stringify([first.title, first.identity, first.distinction || '',
       rows.map(r => [r.id, r.quantity || 1]).sort()]);
     const merged = confirmed.has(key);
     const quantity = rows.reduce((n, r) => n + (r.quantity || 1), 0);

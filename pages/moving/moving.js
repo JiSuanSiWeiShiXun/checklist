@@ -318,7 +318,7 @@ Page({
     const title = [row.title, row.spec, row.distinction].filter(Boolean).join(' ');
     const usage = merge.ids.length > 200 ? '超过 200 条，操作前需撤销合并。' : '点这一行将一起操作。';
     wx.showModal({ title: '合并预览', confirmText: '合并显示',
-      content: `${group.title} · ${row.label}\n${merge.ids.length} 条 → ${title} ×${merge.quantity}\n确认是无需区分的相同物品？仅在本机合并显示，不删除原记录，可随时撤销。${usage}`,
+      content: `${group.title} · ${row.label}\n${merge.ids.length} 条 → ${title} ×${merge.quantity}${row.unit || ''}\n确认是无需区分的相同物品？仅在本机合并显示，不删除原记录，可随时撤销。${usage}`,
       success: ({ confirm }) => { if (confirm) apply(); } });
   },
   editDistinction(e) {

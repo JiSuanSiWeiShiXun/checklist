@@ -28,7 +28,7 @@ func TestMCPDuplicateReview(t *testing.T) {
 
 func TestSceneDistinction(t *testing.T) {
 	c := newClient(t)
-	it := c.post("items", obj{"name": "充电器", "model": "65W", "tags": []string{"白色"}, "size_hint": "s"})
+	it := c.post("items", obj{"name": "充电器", "model": "65W", "tags": []string{"白色"}, "size_hint": "s", "unit": "盒"})
 	sc := c.post("scenes", obj{"type": "move", "title": "家"})
 	s := str(sc, "id")
 	row := c.post("scenes/"+s+"/items", obj{"item_id": it["id"]})
@@ -43,6 +43,7 @@ func TestSceneDistinction(t *testing.T) {
 	equal(t, snap["distinction"], "手机用")
 	equal(t, snap["model"], "65W")
 	equal(t, snap["size_hint"], "s")
+	equal(t, snap["unit"], "盒")
 	equal(t, array(snap["tags"])[0], "白色")
 	equal(t, saved["decision"], "undecided")
 	op["client_op_id"] = "stale"
@@ -66,6 +67,9 @@ func TestMergedRowAtomicity(t *testing.T) {
 	for range 2 {
 		item := c.post("items", obj{"name": "杯子"})
 		row := c.post(path, obj{"item_id": item["id"]})
+		if _, known := object(row["snapshot"])["unit"]; !known {
+			t.Fatal("missing explicit empty unit")
+		}
 		id := row["id"]
 		guard := obj{"scene": scene["id"], "phase": "sorting", "scope": "row", "target": id, "version": scene["version"], "rows": []obj{{"id": id, "version": row["version"], "status": "undecided", "disposed": false, "code": "", "box_id": ""}}}
 		ops = append(ops, obj{"client_op_id": id, "entity": "scene_items", "id": id, "guard": guard, "base_version": 1, "patch": obj{"decision": "keep"}})

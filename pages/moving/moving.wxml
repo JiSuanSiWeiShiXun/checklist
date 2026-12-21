@@ -118,7 +118,7 @@
       <view wx:for="{{section.rows}}" wx:if="{{list.visible[item.id]}}" wx:key="id" class="row" data-id="{{item.id}}" bindtap="onRow">
         <view class="mark {{item.pending ? '' : item.warning ? 'bad' : 'checked'}}">{{item.pending ? '' : item.warning ? '!' : '✓'}}</view>
         <view class="details">
-          <view class="name">{{item.title}}<text wx:if="{{list.merges[item.id].merged}}"> ×{{list.merges[item.id].quantity}}</text><text wx:elif="{{item.quantity > 1}}"> ×{{item.quantity}}</text></view>
+          <view class="name">{{item.title}}<text wx:if="{{list.merges[item.id].merged}}"> ×{{list.merges[item.id].quantity}}{{item.unit}}</text><text wx:elif="{{item.quantity > 1 || item.unit}}"> ×{{item.quantity}}{{item.unit}}</text></view>
           <view wx:if="{{item.spec || item.distinction}}" class="spec">{{item.spec}} {{item.distinction}}</view>
           <view wx:if="{{!list.merges[item.id].merged && list.editable[item.id] && scene.phase !== 'done'}}" class="link" catchtap="editDistinction" data-id="{{item.id}}">{{list.ambiguous[item.id] ? '同名，待补充区别' : '修改区别'}}</view>
           <view wx:if="{{list.merges[item.id]}}" class="link" catchtap="toggleMerge" data-id="{{item.id}}">{{list.merges[item.id].merged ? '撤销合并' : '合并相同物品 · 预览'}}</view>

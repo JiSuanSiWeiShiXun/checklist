@@ -246,8 +246,83 @@ async function distinctions() {
   assert.deepEqual(next.data.list.visible, { 3: true });
   next.onUnload();
 }
+async function reliableIdentity() {
+  seed(4);
+  const known = { brand: null, model: null, size_hint: null, tags: [], unit: null, fragile: false, valuable: false };
+  const rows = Object.values(cache().entries);
+  rows.forEach(row => { row.title = '同名'; });
+  cache().hasDetails = true; // Previous version only kept a display string.
+  const old = createMoving();
+  old.enqueue([{ id: '4', patch: { pack_status: 'packed', box: 'A01' } }]);
+  const firstID = cache().queue[0].client_op_id;
+  const offline = open(createMoving());
+  assert.deepEqual(offline.data.list.merges, {});
+  offline.toggleMerge(tap({ id: '1' }));
+  assert.equal(modal, null);
+  offline.chooseBox(tap({ code: 'A01' }));
+  offline.onRow(tap({ id: '3' }));
+  assert.equal(cache().queue.length, 2);
+  assert.equal(cache().queue[0].client_op_id, firstID);
+  offline.onUnload();
+  let interrupt = true;
+  let specs = [{ model: '65W' }, { model: '18W' }];
+  const client = createMoving(async (_, path, data) => {
+    if (path === '/me') return { sub: 'alice' };
+    if (path === '/sync/push') {
+      const [op] = data.operations;
+      return { results: [{ client_op_id: op.client_op_id, conflicts: [], row: { ...rows[op.id - 1], version: 2, pack_status: 'packed', box_id: '1' } }] };
+    }
+    if (path.endsWith('since=half')) throw new Error('断开');
+    if (!cache().hasIdentityProjection) assert(path.endsWith('since=0'));
+    return { cursor: interrupt ? 'half' : 'full', has_more: interrupt, changes: specs.map((fields, i) => ({
+      entity: 'scene_items', row: { ...rows[i], snapshot: { ...known, ...fields } }
+    })) };
+  });
+  await client.connect('test');
+  await assert.rejects(client.sync(), /断开/);
+  assert.equal(cache().entries[1].identity, undefined);
+  assert.equal(cache().cursor, '1');
+  assert.equal(client.snapshot().scene.completed, 2);
+  interrupt = false;
+  const page = open(client);
+  await page.refresh();
+  assert.equal(cache().entries[1].spec, '65W');
+  assert.deepEqual(page.data.list.merges, {});
+  for (specs of [[{ model: 'M' }, { size_hint: 'm' }], [{ model: 'Pro Max' }, { model: 'Pro', tags: ['Max'] }],
+    [{ brand: 'M' }, { model: 'M' }], [{ unit: '盒' }, { unit: '个' }], [{ unit: undefined }, { unit: undefined }]]) {
+    await page.refresh();
+    assert.equal(cache().entries[1].spec, cache().entries[2].spec);
+    assert.deepEqual(page.data.list.merges, {});
+  }
+  specs = [{}, {}];
+  await page.refresh();
+  page.toggleMerge(tap({ id: '1' }));
+  specs = [{ unit: '盒' }, { unit: '盒' }];
+  await page.refresh();
+  modal.success({ confirm: true });
+  assert.match(message, /重新预览/);
+  page.toggleMerge(tap({ id: '1' }));
+  assert.match(modal.content, /×2盒/);
+  page.onUnload();
+
+  seed(2, 'sorting');
+  cache().entries[1].title = cache().entries[2].title;
+  const waiting = createMoving(async (_, path) => {
+    if (path === '/me') return { sub: 'alice' };
+    assert(path.endsWith('/advance'));
+    return { preview_token: 'proof', scene: { id: 's', phase: 'packing' } };
+  });
+  waiting.advance('s', 'sorting');
+  await waiting.connect('test');
+  await waiting.sync();
+  assert(waiting.snapshot().pendingAdvance);
+  assert.equal(cache().queue.length, 1);
+  assert.deepEqual(open(waiting).data.list.merges, {});
+}
 async function mergeRows() {
   seed(3);
+  for (const row of Object.values(cache().entries)) row.identity = [null, null, null, [], null, false, false];
+  cache().entries[3].identity[3] = ['蓝色'];
   Object.assign(cache().entries[1], { title: '杯子', room: '书房', quantity: 2 });
   Object.assign(cache().entries[2], { title: '杯子', room: '客厅' });
   Object.assign(cache().entries[3], { title: '杯子', spec: '蓝色' });
@@ -380,6 +455,7 @@ async function account() {
   await phases();
   await offlineUnpacking();
   await distinctions();
+  await reliableIdentity();
   await mergeRows();
   await networkStatus();
   await account();

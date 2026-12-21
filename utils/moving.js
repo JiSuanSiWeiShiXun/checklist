@@ -73,6 +73,13 @@ function apply(state, entity, row) {
       const fields = [snap.brand, snap.model, ...(snap.tags || []), snap.size_hint && snap.size_hint.toUpperCase()];
       entry.spec = Array.from(new Set(fields.filter(Boolean))).join(' ');
       entry.distinction = snap.distinction || '';
+      // Null is a known empty field. Missing keys in historical snapshots
+      // cannot be inferred from today's inventory or from display text.
+      const identity = ['brand', 'model', 'size_hint', 'tags', 'unit', 'fragile', 'valuable'];
+      if (identity.every(k => snap[k] !== undefined) && Array.isArray(snap.tags)) {
+        entry.identity = identity.map(k => snap[k]);
+      }
+      entry.unit = snap.unit || '';
       entry.fragile = !!(row.snapshot && row.snapshot.fragile);
       entry.valuable = !!(row.snapshot && row.snapshot.valuable);
       state.entries[id] = entry;
@@ -331,9 +338,9 @@ function createMoving(send = request) {
     save(owner, state);
   }
   async function pull(cache, account, pat) {
-    // Older projections dropped snapshot details. Replay only into this private
+    // Older projections dropped field boundaries and units. Replay only into this private
     // pull copy, after pending writes; a failed replay never publishes a cursor.
-    if (!cache.hasDetails) cache.cursor = '0';
+    if (!cache.hasIdentityProjection) cache.cursor = '0';
     let page;
     do {
       page = await send(pat, '/sync/changes?limit=100&since=' + encodeURIComponent(cache.cursor));
@@ -461,7 +468,7 @@ function createMoving(send = request) {
       await pull(cache, account, pat);
       const state = load(account);
       const { scenes, boxes, entries, cursor } = cache;
-      save(account, { ...state, scenes, boxes, entries, cursor, hasDetails: true });
+      save(account, { ...state, scenes, boxes, entries, cursor, hasIdentityProjection: true });
       if (!state.queue.length) break;
     }
   }
@@ -497,7 +504,7 @@ function createMoving(send = request) {
       const latest = load(account);
       if (!latest.blocked || latest.queue[0].client_op_id !== id) throw new Error('请重新核对');
       save(account, { ...latest, scenes: state.scenes, boxes: state.boxes, entries: state.entries,
-        cursor: state.cursor, hasDetails: true, queue: latest.queue.filter(op => !drop.has(op.client_op_id)), blocked: false, conflict: null, boxMessage: null });
+        cursor: state.cursor, hasIdentityProjection: true, queue: latest.queue.filter(op => !drop.has(op.client_op_id)), blocked: false, conflict: null, boxMessage: null });
     }).finally(() => { running = null; });
     return running;
   }
