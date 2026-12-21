@@ -51,3 +51,4 @@ button::after { border: none; }
 .undo .link { flex-shrink: 0; }
 .filters { font-size: var(--fs-small); }
 .filters picker { max-width: 50%; word-break: break-all; }
+.phase-status { padding: 8rpx 16rpx; word-break: break-all; }

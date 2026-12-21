@@ -82,7 +82,17 @@ Page({
     finally {
       if (!this.unloaded) this.setData({ syncing: false });
       this.render();
+      const preview = this.data.pendingAdvance;
+      if (this.visible && !this.data.settings && preview && preview.id !== this.shownPreview) this.confirmAdvance();
     }
+  },
+  continueAdvance() {
+    if (this.data.syncing || this.data.connecting) return;
+    if (!this.data.connected) {
+      this.setData({ settings: true });
+      wx.pageScrollTo({ scrollTop: 0 });
+    } else if (this.data.pendingAdvance) this.confirmAdvance();
+    else this.refresh();
   },
   toggleSettings() {
     this.pat = '';
@@ -140,7 +150,8 @@ Page({
   },
   confirmAdvance() {
     const preview = this.data.pendingAdvance;
-    if (!preview) return;
+    if (!preview || this.data.syncing || !this.visible) return;
+    this.shownPreview = preview.id;
     const report = preview.report;
     const summary = report ? ' 丢失 ' + report.missing.length + '，损坏 ' + report.damaged.length + '，未处理 ' + report.undisposed.length + '。' : '';
     wx.showModal({ title: '确认服务器预览', content: '「' + preview.title + '」将进入「' + preview.next + '」。' + summary + '确认同步？',

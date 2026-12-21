@@ -209,7 +209,7 @@ function createMoving(send = request) {
   function snapshot(id) {
     const state = cacheFor(owner);
     if (!state) return { owner, connected: !!token, obsolete: true, scenes: [], scene: null, queued: 0,
-      conflict: null, blocked: false, pendingAdvance: null, discardList: [], rejected: null, serverSummary: '' };
+      conflict: null, blocked: false, awaitingPhase: null, pendingAdvance: null, discardList: [], rejected: null, serverSummary: '' };
     const rejected = state.rejected && state.rejected[0];
     const discarded = state.blocked ? dependents(state.queue) : [];
     const conflict = state.conflict;
@@ -221,7 +221,11 @@ function createMoving(send = request) {
     const scenes = Object.values(state.scenes).filter(s => !s.archived);
     const selected = scenes.find(s => s.id === id) || scenes[0];
     const scene = selected ? group(state, selected.id) : null;
-    return { owner, connected: !!token, scenes, scene, queued: state.queue.length, obsolete: false,
+    // Projected phase can be several confirmations ahead of the server.
+    const advances = state.blocked ? [] : state.queue.filter(op => op.to_phase);
+    const local = advances.reverse().find(op => scene && op.scene === scene.id) || advances[advances.length - 1];
+    const awaitingPhase = local ? { title: local.context.sceneTitle, next: phaseNames[phases.indexOf(local.to_phase)] } : null;
+    return { owner, connected: !!token, scenes, scene, awaitingPhase, queued: state.queue.length, obsolete: false,
       discardList: describeList(discarded, state),
       rejected: rejected ? { id: rejected[0].client_op_id, title: rejected[0].context.sceneTitle,
         list: describeList(rejected, state) } : null,

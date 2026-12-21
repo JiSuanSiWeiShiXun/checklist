@@ -7,6 +7,10 @@
 </template>
 <view class="moving">
   <view class="sticky">
+    <view wx:if="{{awaitingPhase && !settings}}" class="notice phase-status" bindtap="continueAdvance">
+      <view>「{{awaitingPhase.title}}」已在本机进入{{awaitingPhase.next}}，{{pendingAdvance ? '待确认' : '待联网确认'}}</view>
+      <view class="link">{{syncing ? '正在同步' : pendingAdvance ? '核对服务器预览 · ' + pendingAdvance.next : connected ? '继续确认' : '重新连接并确认'}}</view>
+    </view>
     <block wx:if="{{scene && scene.phase === 'packing' && !settings}}">
       <view class="bar">
         <view class="link box-current" bindtap="switchBox"><text>{{box ? '装入 ' + box : '未选箱'}}</text> · {{switchingBox ? '收起' : '换箱'}}</view>
@@ -32,7 +36,6 @@
     </view>
   </view>
   <view wx:if="{{error}}" class="hint warning">{{error}}</view>
-  <view wx:if="{{pendingAdvance}}" class="notice" bindtap="confirmAdvance">点此核对并确认同步阶段：{{pendingAdvance.next}}</view>
   <view wx:if="{{obsolete}}" class="notice">
     旧版搬家缓存或队列无法升级，已停止同步。重置前请先核对账号并另行保留需要的试用数据。
     <button class="secondary" disabled="{{syncing || connecting}}" bindtap="resetTrial">重置旧版搬家缓存</button>

@@ -132,9 +132,59 @@ async function filters() {
   await client.sync();
   assert.equal(cache().entries[1].room, '书房');
 }
+async function phases() {
+  seed(60, 'sorting');
+  let online = false, previews = 0, commits = 0;
+  const send = async (_, path, data) => {
+    if (path === '/me') return { sub: 'alice' };
+    if (!online) throw new Error('暂时离线');
+    if (path.startsWith('/sync/changes')) return { changes: [], cursor: '2' };
+    const scene = { ...cache().scenes.s, phase: data.to_phase, type: 'move', version: 2 };
+    if (data.dry_run) {
+      previews++;
+      return { scene, preview_token: 'preview' };
+    }
+    assert.equal(data.preview_token, 'preview');
+    commits++;
+    return { scene };
+  };
+  const client = createMoving(send);
+  await client.connect('test');
+  const page = open(client);
+  page.advance();
+  modal.success({ confirm: true });
+  await turn();
+  assert.equal(page.data.scene.phase, 'packing');
+  assert.equal(page.data.awaitingPhase.next, '打包');
+  page.onUnload();
+  const reboot = createMoving(send);
+  const next = open(reboot);
+  assert.equal(next.data.awaitingPhase.next, '打包');
+  wx.pageScrollTo = ({ scrollTop }) => assert.equal(scrollTop, 0);
+  next.continueAdvance();
+  assert(next.data.settings);
+  online = true;
+  await reboot.connect('test');
+  next.toggleSettings();
+  await next.refresh();
+  assert.equal(modal.title, '确认服务器预览');
+  modal.success({ confirm: false });
+  modal = null;
+  await next.refresh();
+  assert.equal(modal, null);
+  next.continueAdvance();
+  modal.success({ confirm: true });
+  await turn();
+  assert.equal(next.data.awaitingPhase, null);
+  assert.equal(next.data.queued, 0);
+  assert.equal(previews, 1);
+  assert.equal(commits, 1);
+  next.onUnload();
+}
 (async () => {
   await boxes();
   await undoPack();
   await filters();
+  await phases();
   console.log('PASS moving flow');
 })().catch(err => { console.error(err); process.exitCode = 1; });
