@@ -68,6 +68,7 @@ function apply(state, entity, row) {
     if (row.deleted_at) delete state.entries[id];
     else {
       const entry = pick(row, 'id scene_id title quantity version decision disposed_at pack_status box_id unpack_status');
+      entry.room = (row.snapshot && row.snapshot.location) || '';
       entry.fragile = !!(row.snapshot && row.snapshot.fragile);
       entry.valuable = !!(row.snapshot && row.snapshot.valuable);
       state.entries[id] = entry;
@@ -299,6 +300,9 @@ function createMoving(send = request) {
     save(owner, state);
   }
   async function pull(cache, account, pat) {
+    // Older projections dropped snapshot details. Replay only into this private
+    // pull copy, after pending writes; a failed replay never publishes a cursor.
+    if (!cache.hasDetails) cache.cursor = '0';
     let page;
     do {
       page = await send(pat, '/sync/changes?limit=100&since=' + encodeURIComponent(cache.cursor));
@@ -426,7 +430,7 @@ function createMoving(send = request) {
       await pull(cache, account, pat);
       const state = load(account);
       const { scenes, boxes, entries, cursor } = cache;
-      save(account, { ...state, scenes, boxes, entries, cursor });
+      save(account, { ...state, scenes, boxes, entries, cursor, hasDetails: true });
       if (!state.queue.length) break;
     }
   }
@@ -462,7 +466,7 @@ function createMoving(send = request) {
       const latest = load(account);
       if (!latest.blocked || latest.queue[0].client_op_id !== id) throw new Error('请重新核对');
       save(account, { ...latest, scenes: state.scenes, boxes: state.boxes, entries: state.entries,
-        cursor: state.cursor, queue: latest.queue.filter(op => !drop.has(op.client_op_id)), blocked: false, conflict: null, boxMessage: null });
+        cursor: state.cursor, hasDetails: true, queue: latest.queue.filter(op => !drop.has(op.client_op_id)), blocked: false, conflict: null, boxMessage: null });
     }).finally(() => { running = null; });
     return running;
   }

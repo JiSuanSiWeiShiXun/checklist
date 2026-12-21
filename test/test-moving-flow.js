@@ -95,8 +95,46 @@ async function undoPack() {
   page.onUnload();
   assert.equal(createMoving().snapshot().scene.completed, 2);
 }
+async function filters() {
+  for (const count of [60, 300]) {
+    seed(count, 'unpacking');
+    for (const r of Object.values(cache().entries)) {
+      Object.assign(r, { room: Number(r.id) % 2 ? '书房' : '主卧', pack_status: 'packed', box_id: '1' });
+    }
+    cache().entries[1].unpack_status = 'damaged';
+    const page = open(createMoving());
+    page.chooseRoom(input(page.data.list.options.indexOf('主卧')));
+    assert.equal(page.data.list.count, count / 2);
+    page.search(input(' 物品' + count));
+    page.showPending(input(true));
+    assert.equal(page.data.list.count, 1);
+    assert.equal(page.data.scene.total, count);
+    assert.equal(page.data.scene.completed, 1);
+    page.checkAll(tap({ code: 'A01' }));
+    assert.match(modal.content, /包含|包括筛选隐藏/);
+    assert(modal.content.includes('剩余 ' + (count - 1) + ' 件'));
+    modal.success({ confirm: true });
+    assert.equal(cache().queue[0].guard.rows.length, count);
+    assert.equal(page.data.list.count, 0);
+    assert.equal(page.data.scene.completed, count);
+    page.clearFilters();
+    assert.equal(page.data.list.count, count);
+    assert.equal(page.data.scene.groups[0].rows[0].unpack_status, 'damaged');
+    page.onUnload();
+  }
+  seed(1);
+  const client = createMoving(async (_, path) => {
+    if (path === '/me') return { sub: 'alice' };
+    assert(path.endsWith('since=0'));
+    return { cursor: '2', changes: [{ entity: 'scene_items', row: { ...cache().entries[1], snapshot: { location: '书房' } } }] };
+  });
+  await client.connect('test');
+  await client.sync();
+  assert.equal(cache().entries[1].room, '书房');
+}
 (async () => {
   await boxes();
   await undoPack();
+  await filters();
   console.log('PASS moving flow');
 })().catch(err => { console.error(err); process.exitCode = 1; });

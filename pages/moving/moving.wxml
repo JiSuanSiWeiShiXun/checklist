@@ -89,13 +89,27 @@
       <view class="hint">{{box ? '装入 ' + box : '先选箱或点「新箱」'}}，再点物品装箱。未选箱时可选随身带，点已装箱物品可改箱。</view>
     </view>
     <view wx:if="{{!scene.total}}" class="hint">本阶段暂无物品。</view>
-    <view wx:for="{{scene.groups}}" wx:for-item="section" wx:for-index="sectionIndex" wx:key="key" class="card">
-      <view class="bar group">
-        <view class="group-title">{{section.title}} · {{section.rows.length}}</view>
-        <view wx:if="{{section.code && scene.phase === 'packing'}}" class="link" bindtap="chooseBox" data-code="{{section.code}}">{{box === section.code ? '当前箱' : '选此箱'}}</view>
-        <view wx:if="{{section.code && section.pending && scene.phase === 'unpacking'}}" class="link" bindtap="checkAll" data-code="{{section.code}}">整箱完好</view>
+    <block wx:if="{{scene.total}}">
+      <input class="input" value="{{list.query}}" bindinput="search" placeholder="搜索物品名称" confirm-type="search" />
+      <view class="bar filters">
+        <picker mode="selector" range="{{list.roomLabels}}" value="{{list.roomIndex}}" bindchange="chooseRoom">
+          <view class="link">{{list.roomLabels[list.roomIndex]}} ▾</view>
+        </picker>
+        <label>只看未完成 <switch checked="{{list.pendingOnly}}" bindchange="showPending" /></label>
       </view>
-      <view wx:for="{{section.rows}}" wx:key="id" class="row" data-id="{{item.id}}" bindtap="onRow">
+      <view class="bar" wx:if="{{list.active}}">
+        <text>显示 {{list.count}} / {{scene.total}} 条 · 进度按全部计算</text>
+        <view class="link" bindtap="clearFilters">清除筛选</view>
+      </view>
+      <view wx:if="{{!list.count}}" class="hint">没有符合条件的物品</view>
+    </block>
+    <view wx:for="{{scene.groups}}" wx:if="{{list.counts[sectionIndex]}}" wx:for-item="section" wx:for-index="sectionIndex" wx:key="key" class="card">
+      <view class="bar group">
+        <view class="group-title">{{section.title}} · {{list.active ? list.counts[sectionIndex] + ' / ' : ''}}{{section.rows.length}}</view>
+        <view wx:if="{{section.code && scene.phase === 'packing'}}" class="link" bindtap="chooseBox" data-code="{{section.code}}">{{box === section.code ? '当前箱' : '选此箱'}}</view>
+        <view wx:if="{{section.code && section.pending && scene.phase === 'unpacking'}}" class="link" bindtap="checkAll" data-code="{{section.code}}">整箱完好{{list.active ? '（含隐藏项）' : ''}}</view>
+      </view>
+      <view wx:for="{{section.rows}}" wx:if="{{list.visible[item.id]}}" wx:key="id" class="row" data-id="{{item.id}}" bindtap="onRow">
         <view class="mark {{item.pending ? '' : item.warning ? 'bad' : 'checked'}}">{{item.pending ? '' : item.warning ? '!' : '✓'}}</view>
         <view class="details">
           <view class="name">{{item.title}}<text wx:if="{{item.quantity > 1}}"> × {{item.quantity}}</text></view>

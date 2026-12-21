@@ -1,4 +1,5 @@
 const { phases, phaseNames, labels } = require('../../utils/moving');
+const { filterList } = require('../../utils/moving-list');
 const store = require('../../utils/store');
 const app = getApp();
 const decisions = ['keep', 'sell', 'discard', 'donate', 'give_away', 'undecided'];
@@ -68,7 +69,8 @@ Page({
       this.clearUndo();
       this.setData({ switchingBox: false });
     } else if (this.data.undo && !this.canUndo(view)) this.clearUndo();
-    this.setData({ ...view, ...(changed || view.blocked ? { box: '', existingBox: false } : {}), shortID: view.owner.slice(0, 8),
+    const reset = changed || !scene || this.data.scene.phase !== scene.phase;
+    this.setData({ ...view, list: scene ? filterList(scene, reset ? {} : this.data.list) : null, ...(changed || view.blocked ? { box: '', existingBox: false } : {}), shortID: view.owner.slice(0, 8),
       phaseIndex: scene ? phases.indexOf(scene.phase) : 0,
       progress: scene && scene.total ? Math.round(100 * scene.completed / scene.total) : 0 });
   },
@@ -191,6 +193,13 @@ Page({
     this.setData({ box: '', existingBox: false });
     this.render();
   },
+  filter(changes) {
+    if (this.data.scene) this.setData({ list: filterList(this.data.scene, changes) });
+  },
+  search(e) { this.filter({ ...this.data.list, query: e.detail.value }); },
+  chooseRoom(e) { this.filter({ ...this.data.list, room: this.data.list.options[Number(e.detail.value)] }); },
+  showPending(e) { this.filter({ ...this.data.list, pendingOnly: e.detail.value }); },
+  clearFilters() { this.filter({}); },
   switchBox() { this.setData({ switchingBox: !this.data.switchingBox }); },
   inputBox(e) { this.setData({ box: e.detail.value.trim(), existingBox: false, switchingBox: false }); },
   newBox() {
@@ -307,7 +316,8 @@ Page({
     const count = action.guard.rows.filter(r => r.status === 'pending').length;
     if (!count) return;
     if (action.guard.rows.length > 2000) return toast('整箱超过 2000 件，请逐件核对');
-    wx.showModal({ title: '整箱核对', content: '将 ' + code + ' 剩余 ' + count + ' 件标为完好？已记录的异常会保留。',
+    const scope = this.data.list.active ? '核对整箱，包括筛选隐藏的物品。' : '';
+    wx.showModal({ title: '整箱核对', content: scope + '将 ' + code + ' 剩余 ' + count + ' 件标为完好？已记录的异常会保留。',
       success: ({ confirm }) => { if (confirm) this.submit(action, null, () => this.askBox(code)); } });
   },
   advance() {

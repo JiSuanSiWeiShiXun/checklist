@@ -49,3 +49,5 @@ button::after { border: none; }
 .box-menu { height: 40vh; }
 .undo { padding: 0 16rpx; }
 .undo .link { flex-shrink: 0; }
+.filters { font-size: var(--fs-small); }
+.filters picker { max-width: 50%; word-break: break-all; }
