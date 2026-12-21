@@ -5,27 +5,43 @@ milestone_name: 物品资产清单
 status: complete
 last_updated: 2026-12-21
 last_activity: 2026-12-21
-last_activity_desc: P1 and P2 local integration verified
+last_activity_desc: "P1 and P2 verified locally and merged into master (PR #1)"
+state_head: 84ca41322e3c30e2c6bb1dc0c50d08042539eb9a
 progress:
   total_phases: 2
   completed_phases: 2
+  total_plans: 3
+  completed_plans: 3
+  percent: 100
 ---
 
 # Project State
+
+## Project Reference
+
+[项目](PROJECT.md) · [路线图](ROADMAP.md) · [v1.2 归档](MILESTONES.md)
+
+**Core value:** 让用户快速创建和管理分层清单，在需要时逐一确认，防止遗漏。
 
 ## Quick Tasks Completed
 
 | # | Description | Date | Commit | Status | Directory |
 |---|-------------|------|--------|--------|-----------|
-| 261221-2o3 | Sanitize repository history and prepare public GitHub publication | 2026-12-21 | 3add077 | passed | [261221-2o3-sanitize-repository-history-and-prepare-](./quick/261221-2o3-sanitize-repository-history-and-prepare-/) |
+| 261221-2o3 | Sanitize repository history and prepare public GitHub publication | 2026-12-21 | 01afcbe | passed | [261221-2o3-sanitize-repository-history-and-prepare-](./quick/261221-2o3-sanitize-repository-history-and-prepare-/) |
 
 261221-1xm — 方案与约束更新。
 
 261221-2mh — 私有方案留在本地，核对本分支新增内容。
 
+261221-hhx — 整合 v1.2 归档与 v2.0 已合并的本机验收记录。
+
 ## Current Position
 
-Phase: 8 (P2) — 2/2 完成；新基线上 P1、P2 回归和本机联调通过。微信开发者工具交互与真机未验收。
+v1.2 已归档（7 阶段、17 份计划）。当前进度统计为 v2.0（2 阶段、3 份计划）：P1、P2 已通过本机联调，2026-12-21 随 PR #1 合入 master（84ca413），未部署。
+
+### Pending Todos / Operator Next Steps
+
+v1.2 的待办已归档。下一步核实小程序权限和测试环境，验收微信开发者工具交互及真机离线同步。独立运行配置另行评审。
 
 ## Phase History
 
@@ -35,7 +51,9 @@ Phase: 8 (P2) — 2/2 完成；新基线上 P1、P2 回归和本机联调通过�
 | 2 | Core Checklist | 3/3 | Complete | 2026-05-05 |
 | 3 | Organization | 3/3 | Complete | 2026-05-07 |
 | 4 | Data Portability | 2/2 | Complete | 2026-05-07 |
-| 5 | UI Redesign | 5/5 | Complete | 2026-05-20 |
+| 5 | 纸与像素 UI Redesign | 5/5 | Complete | 2026-05-11 |
+| 5.1 | iOS CSV Export Fix | 1/1 | Complete | 2026-05-21 |
+| 6 | Visibility + Bulk Actions | 1/1 | Complete | 2026-05-21 |
 | 7 | Asset API and MCP | 1/1 | Complete | 2026-12-21 |
 | 8 | Offline moving | 2/2 | Complete | 2026-12-21 |
 
@@ -44,7 +62,7 @@ Phase: 8 (P2) — 2/2 完成；新基线上 P1、P2 回归和本机联调通过�
 ### Decisions
 
 - [v2.0]: 本机 Go 服务支持 AI 和同步；小程序离线优先。PAT 仅驻内存，通用清单由用户选择是否备份上传。
-- [Init]: Pure frontend, no backend — wx.setStorage + CSV export for backup
+- [Init, v1.2 only]: Pure frontend, no backend — wx.setStorage + CSV export for backup
 - [Init]: Custom categories (user-defined), not system presets
 - [Init]: Default sort by modified time, support drag + multi-pin
 - [Phase 1]: TDesign Miniprogram as UI component library
@@ -70,6 +88,9 @@ Phase: 8 (P2) — 2/2 完成；新基线上 P1、P2 回归和本机联调通过�
 - [Phase 05-ui-redesign]: Home page index.wxss fully converted to design tokens; index.wxml emoji replaced with Lucide SVG icons (05-02)
 - [Phase 05-ui-redesign]: All toast/modal messages use Qīngdān voice; emoji swept from chrome; TDesign npm dependency removed (05-05)
 - [Phase 05-ui-redesign-verified]: Modal buttons fixed, search layout adjusted, category active state enhanced, duplicate category check added
+
+### 本机验收记录
+
 - 261221-dqo — 数据流程回归：小程序与本机服务验证通过。
 - 261221-eh3 — 搬家流程连续性本机验收通过。
 - 261221-f0w — 搬家操作确认与离线队列本机验收通过。
