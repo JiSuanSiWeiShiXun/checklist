@@ -5,6 +5,7 @@ const { apiRoot } = require('./api-config');
 const OWNER = 'moving_owner_v1';
 const phases = ['sorting', 'packing', 'unpacking', 'done'];
 const phaseNames = ['取舍', '打包', '拆箱核对', '核对结果'];
+const damageOptions = { repair: '已搬到新家，待维修', stay: '留在原处', later: '稍后决定' };
 const labels = {
   undecided: '待取舍', keep: '带走', sell: '出售', discard: '丢弃', donate: '捐赠', give_away: '送人',
   packed: '已装箱', skipped: '随身带', ok: '完好', damaged: '损坏', missing: '丢失', found_later: '已找回',
@@ -60,7 +61,7 @@ function apply(state, entity, row) {
   const id = row.id;
   if (entity === 'scenes' && row.type === 'move') {
     if (row.deleted_at) delete state.scenes[id];
-    else state.scenes[id] = pick(row, 'id title phase version archived planned_date finalized_at');
+    else state.scenes[id] = pick(row, 'id title phase version archived planned_date finalized_at to_location_id');
   } else if (entity === 'boxes' && state.scenes[row.scene_id]) {
     if (row.deleted_at) delete state.boxes[id];
     else state.boxes[id] = pick(row, 'id scene_id code label target_room');
@@ -74,6 +75,7 @@ function apply(state, entity, row) {
       const fields = [snap.name !== row.title && snap.name, snap.brand, snap.model, ...(snap.tags || []), snap.size_hint && snap.size_hint.toUpperCase()];
       entry.spec = Array.from(new Set(fields.filter(Boolean))).join(' ');
       entry.distinction = snap.distinction || '';
+      entry.damage_choice = snap.damage_choice || '';
       // Null is a known empty field. Missing keys in historical snapshots
       // cannot be inferred from today's inventory or from display text.
       const identity = ['brand', 'model', 'size_hint', 'tags', 'unit', 'fragile', 'valuable'];
@@ -176,7 +178,7 @@ function group(state, id) {
   if (!scene) return null;
   const phase = scene.phase;
   const groups = new Map();
-  const report = { packed: 0, checked: 0, outstanding: 0, damaged: 0, missing: 0 };
+  const report = { packed: 0, checked: 0, outstanding: 0, damaged: 0, missing: 0, undecidedDamage: 0 };
   let total = 0, completed = 0;
   Object.values(state.entries).forEach(row => {
     if (row.scene_id !== id) return;
@@ -200,6 +202,8 @@ function group(state, id) {
       if (row.decision === 'keep' && row.pack_status === 'packed') {
         report.packed += n;
         if (!pending) report.checked += n;
+        if (status === 'damaged' && (!row.damage_choice || row.damage_choice === 'later' ||
+            (row.damage_choice === 'repair' && !scene.to_location_id))) report.undecidedDamage += n;
         if (status === 'missing' || status === 'damaged') report[status] += n;
       }
       if (pending) report.outstanding += n;
@@ -208,8 +212,10 @@ function group(state, id) {
     if (pending) section.pending++;
     else completed++;
     const label = labels[status] || (phase === 'packing' ? '待打包' : '待核对');
+    const damageLabel = phase === 'done' && status === 'damaged' ?
+      (row.damage_choice === 'repair' && !scene.to_location_id ? '未设置新家，不写回' : damageOptions[row.damage_choice] || '待选择去向') : '';
     // Push acknowledgements can refresh individual rows before a full replay.
-    section.rows.push({ ...row, identity: state.hasNamedIdentityProjection ? row.identity : undefined,
+    section.rows.push({ ...row, damageLabel, identity: state.hasNamedIdentityProjection ? row.identity : undefined,
       label: (awaitingDisposal ? '待' : '') + label + (row.disposed_at ? ' · 已处理' : ''), pending, disposal,
       warning: status === 'damaged' || status === 'missing' });
   });
@@ -580,4 +586,4 @@ function createMoving(send = request) {
   return { connect, disconnect, snapshot, setMerge, enqueue, advance, sync, previewMigration, migrate, resetTrial, clearTrial, withdrawRejected, resetBlocked, approveAdvance };
 }
 
-module.exports = { createMoving, phases, phaseNames, labels };
+module.exports = { createMoving, phases, phaseNames, labels, damageOptions };

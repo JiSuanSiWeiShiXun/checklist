@@ -259,13 +259,22 @@ async function reconciliation() {
   const page = open(createMoving());
   const scene = page.data.scene;
   assert.equal(scene.phaseName, '核对结果');
-  assert.deepEqual(scene.report, { packed: 56, checked: 56, outstanding: 3, damaged: 1, missing: 1 });
+  assert.deepEqual(scene.report, { packed: 56, checked: 56, outstanding: 3, damaged: 1, missing: 1, undecidedDamage: 1 });
   assert.deepEqual(scene.groups.flatMap(g => g.rows.filter(r => r.pending).map(r => r.label)), ['待捐赠', '待丢弃', '待出售']);
   page.dispose(tap({ id: '57', disposed: false }));
   assert.equal(cache().queue[0].guard.rows[0].status, 'done');
   assert.equal(createMoving().snapshot().scene.report.outstanding, 2);
   page.dispose(tap({ id: '57', disposed: true }));
   assert.deepEqual(page.data.scene.report, scene.report);
+  cache().scenes.s.to_location_id = 'home';
+  page.chooseDamage(tap({ id: '2' }));
+  assert.deepEqual(sheet.itemList, ['已搬到新家，待维修', '留在原处', '稍后决定']);
+  sheet.success({ tapIndex: 2 });
+  assert.equal(createMoving().snapshot().scene.report.undecidedDamage, 1);
+  page.chooseDamage(tap({ id: '2' }));
+  sheet.success({ tapIndex: 0 });
+  assert.equal(createMoving().snapshot().scene.report.undecidedDamage, 0);
+  assert.deepEqual(cache().queue[3].patch, { damage_choice: 'repair' });
   page.onUnload();
 }
 async function reliableIdentity() {

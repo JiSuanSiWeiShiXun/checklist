@@ -91,6 +91,7 @@
     <block wx:if="{{scene.phase === 'done'}}">
       <view class="summary">拆箱已核对 {{scene.report.checked}}/{{scene.report.packed}}</view>
       <view class="hint">待处理 {{scene.report.outstanding}} · 损坏 {{scene.report.damaged}} · 丢失 {{scene.report.missing}}</view>
+      <view wx:if="{{scene.report.undecidedDamage}}" class="notice">{{scene.report.undecidedDamage}} 件损坏物品待确认去向，不写回物品库。{{scene.finalized_at ? '请另行核对物品库。' : '请在下方选择去向并同步，再预览写回。'}}</view>
       <view wx:if="{{scene.finalized_at}}" class="hint">已写回物品库。此后补记只更新本清单，物品库请另外核对。</view>
     </block>
     <view wx:else class="bar summary"><text>{{scene.phaseName}}</text><text>{{scene.completed}} / {{scene.total}}</text></view>
@@ -127,6 +128,8 @@
           <view wx:if="{{item.spec || item.distinction}}" class="spec">{{item.spec}} {{item.distinction}}</view>
           <view wx:if="{{!list.merges[item.id].merged && list.editable[item.id] && scene.phase !== 'done'}}" class="link" catchtap="editDistinction" data-id="{{item.id}}">{{list.ambiguous[item.id] ? '同名，待补充区别' : '修改区别'}}</view>
           <view wx:if="{{list.merges[item.id]}}" class="link" catchtap="toggleMerge" data-id="{{item.id}}">{{list.merges[item.id].merged ? '撤销合并' : '合并相同物品 · 预览'}}</view>
+          <view wx:if="{{item.damageLabel}}" class="warning">{{item.damageLabel}}</view>
+          <view wx:if="{{item.damageLabel && !scene.finalized_at}}" class="link" catchtap="chooseDamage" data-id="{{item.id}}">选择损坏去向</view>
           <view wx:if="{{item.fragile || item.valuable}}" class="flags">{{item.fragile ? '易碎 ' : ''}}{{item.valuable ? '贵重' : ''}}</view>
           <view wx:if="{{(scene.phase === 'sorting' || scene.phase === 'done') && item.disposal}}" class="link" catchtap="dispose" data-id="{{item.id}}" data-disposed="{{!!item.disposed_at}}">{{item.disposed_at ? '撤销处理' : '标为已处理'}}</view>
         </view>

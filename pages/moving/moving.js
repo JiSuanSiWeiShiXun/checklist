@@ -1,4 +1,4 @@
-const { phases, phaseNames, labels } = require('../../utils/moving');
+const { phases, phaseNames, labels, damageOptions } = require('../../utils/moving');
 const { filterList } = require('../../utils/moving-list');
 const store = require('../../utils/store');
 const app = getApp();
@@ -368,6 +368,15 @@ Page({
       itemList: values.map(v => labels[v] || '待核对'),
       success: ({ tapIndex }) => update({ [sorting ? 'decision' : 'unpack_status']: values[tapIndex] }),
     });
+  },
+  chooseDamage(e) {
+    const { id } = e.currentTarget.dataset;
+    const action = intent(this.data, 'row', id);
+    if (!action || action.guard.phase !== 'done' || this.data.scene.finalized_at) return;
+    const keys = Object.keys(damageOptions);
+    wx.showActionSheet({ itemList: keys.map(k => damageOptions[k]), success: ({ tapIndex }) => {
+      this.submit(action, [{ id, patch: { damage_choice: keys[tapIndex] } }]);
+    } });
   },
   dispose(e) {
     const { id, disposed } = e.currentTarget.dataset;

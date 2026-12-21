@@ -34,7 +34,7 @@ var tools = []toolSpec{
 	{"manage_boxes", "action: list/create/update；fields.code 为新建箱号，建好后不可改号或复用", "scene action", "box fields limit cursor", false, false},
 	{"advance_scene_phase", "顺序推进 sorting → packing → unpacking → done，force 允许跳过未完成项", "scene to_phase", "force expected_version", false, true},
 	{"get_scene_report", "列出丢失、损坏、未处理物品", "scene", "", true, false},
-	{"finalize_scene", "完成后将搬家结果写回物品库", "scene", "expected_version", false, true},
+	{"finalize_scene", "写回搬家结果。先列出 skipped 及原因，逐件询问 damaged 的去向，按 entry_id 和 choice（repair/stay/later）传 damage_choices，变更后重新预览", "scene", "expected_version damage_choices", false, true},
 	{"undo_last", "撤销最近的 MCP 操作，scope: scene/item，最多 20 步", "", "scope steps", false, true},
 }
 
@@ -65,6 +65,8 @@ func schema(name, fields, required string) obj {
 			p = schema(name, boxFields, "")
 		case "patch":
 			p = schema(name, itemFields+" location price", "")
+		case "damage_choices":
+			p = obj{"type": "array", "items": schema(name, "entry_id choice", "entry_id choice")}
 		case "entries":
 			p = obj{"type": "array", "items": schema(name, "title quantity item", "title")}
 		case "items":

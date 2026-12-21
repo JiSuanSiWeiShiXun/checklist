@@ -5,7 +5,7 @@ function collectMerges(group, visible, confirmed, merges) {
   for (const row of group.rows) {
     // Older projections had every spec except the original inventory name.
     if (!row.originalName || !row.identity) continue;
-    const key = JSON.stringify([row.title, row.originalName, row.identity, row.distinction || '', row.label]);
+    const key = JSON.stringify([row.title, row.originalName, row.identity, row.distinction || '', row.label, row.damage_choice || '']);
     if (!matching.has(key)) matching.set(key, []);
     matching.get(key).push(row);
   }
