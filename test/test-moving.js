@@ -55,17 +55,18 @@ async function offlinePage() {
   tap('a', 0);
   assert(!first(reboot).disposed_at);
   tap('b', 0);
-  screen.advance();
+  screen.advance(); screen.confirmPanel();
   assert.throws(() => reboot.advance('s', 'sorting'), /阶段已变化/);
   screen.inputBox({ detail: { value: ' A01 ' } });
   tap('a');
   tap('b');
-  screen.advance();
+  screen.advance(); screen.confirmPanel();
   assert.equal(screen.data.scene.groups[0].code, 'A01');
   tap('a', 1); // damaged
   screen.checkAll({ currentTarget: { dataset: { index: 0 } } });
+  screen.confirmPanel();
   assert.deepEqual(screen.data.scene.groups[0].rows.map(r => r.unpack_status), ['damaged', 'ok']);
-  screen.advance();
+  screen.advance(); screen.confirmPanel();
   screen.onUnload();
   const again = createMoving(send);
   assert.equal(again.snapshot().scene.phase, 'done');
@@ -123,12 +124,11 @@ async function literalBoxSelection() {
 async function staleChoices() {
   const { client, send } = await setup();
   const moving = createMoving(send); // offline, rendered data may lag the durable cache
-  let screen, choose, confirm, prompts = 0;
+  let screen, choose, prompts = 0;
   global.getApp = () => ({ moving });
   global.Page = def => { screen = { ...def, visible: true, setData(v) { Object.assign(this.data, v); } }; };
   wx.showToast = () => {};
   wx.showActionSheet = opts => { choose = opts.success; prompts++; };
-  wx.showModal = opts => { confirm = opts.success; prompts++; };
   delete require.cache[require.resolve('../pages/moving/moving')];
   require('../pages/moving/moving');
   const key = 'moving_v1:alice';
@@ -136,6 +136,8 @@ async function staleChoices() {
   const { a, b } = cache.entries;
   const event = { currentTarget: { dataset: { id: 'a', disposed: false } } };
   const tap = () => screen.onRow(event);
+  const open = screen.openPanel.bind(screen);
+  screen.openPanel = panel => { prompts++; open(panel); };
   const box = () => screen.checkAll({ currentTarget: { dataset: { index: 0 } } });
   const unchanged = () => assert.equal(moving.snapshot().queued, 0);
   screen.render(); tap();
@@ -144,7 +146,7 @@ async function staleChoices() {
   a.version++; a.decision = 'discard';
   screen.dispose(event); unchanged();
   a.decision = b.decision = 'keep'; screen.render(); screen.advance();
-  b.version++; screen.render(); confirm({ confirm: true }); unchanged();
+  b.version++; screen.render(); screen.confirmPanel(); unchanged();
   cache.scenes.s.phase = 'packing'; screen.render();
   screen.inputBox({ detail: { value: 'A01' } });
   a.version++; tap(); unchanged();
@@ -155,20 +157,20 @@ async function staleChoices() {
   cache.scenes.s.phase = 'unpacking'; screen.render(); tap();
   a.unpack_status = 'missing'; a.version++; screen.render(); choose({ tapIndex: 0 }); unchanged();
   box(); const count = prompts;
-  a.unpack_status = 'damaged'; a.version++; screen.render(); confirm({ confirm: true }); unchanged();
+  a.unpack_status = 'damaged'; a.version++; screen.render(); screen.confirmPanel(); unchanged();
   assert.equal(prompts, count + 1, 'ask again with the new box roster');
-  cache.boxes.x.code = 'B01'; screen.render(); confirm({ confirm: true }); unchanged();
-  box(); cache.scenes.s.version++; screen.render(); confirm({ confirm: true }); unchanged();
-  box(); cache.entries.c = { ...b, id: 'c' }; screen.render(); confirm({ confirm: true }); unchanged();
-  box(); cache.scenes.s.phase = 'done'; screen.render(); confirm({ confirm: true }); unchanged();
+  cache.boxes.x.code = 'B01'; screen.render(); screen.confirmPanel(); unchanged();
+  box(); cache.scenes.s.version++; screen.render(); screen.confirmPanel(); unchanged();
+  box(); cache.entries.c = { ...b, id: 'c' }; screen.render(); screen.confirmPanel(); unchanged();
+  box(); cache.scenes.s.phase = 'done'; screen.render(); screen.confirmPanel(); unchanged();
   cache.scenes.s.phase = 'unpacking'; screen.render(); box();
   cache.scenes.other = { ...cache.scenes.s, id: 'other' };
-  screen.selected = 'other'; screen.render(); confirm({ confirm: true }); unchanged();
+  screen.selected = 'other'; screen.render(); screen.confirmPanel(); unchanged();
   screen.selected = 's'; screen.render();
-  box(); screen.onHide(); confirm({ confirm: true }); unchanged();
+  box(); screen.onHide(); screen.confirmPanel(); unchanged();
   screen.visible = true; screen.render(); box();
   storage.set('moving_v1:bob', structuredClone(cache));
-  await moving.connect('other'); screen.render(); confirm({ confirm: true }); unchanged();
+  await moving.connect('other'); screen.render(); screen.confirmPanel(); unchanged();
   assert.equal(client.snapshot().queued, 0);
 }
 

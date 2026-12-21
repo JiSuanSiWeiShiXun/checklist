@@ -304,7 +304,7 @@ function group(state, id) {
   const list = Array.from(groups.values()).sort((a, b) => a.code.localeCompare(b.code));
   // A local new box may not have a server id until the first pack is acknowledged.
   const boxes = new Map();
-  if (phase === 'packing') {
+  if (phase === 'packing' || phase === 'unpacking') {
     for (const box of Object.values(state.boxes)) {
       if (box.scene_id === id) boxes.set(box.code, { code: box.code, room: box.target_room || '', count: 0 });
     }

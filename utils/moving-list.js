@@ -28,6 +28,7 @@ function filterList(scene, filters = {}) {
   const query = filters.query || '';
   const needle = query.trim().toLowerCase();
   const pendingOnly = !!filters.pendingOnly;
+  const fragile = !!filters.fragile, valuable = !!filters.valuable;
   const rooms = new Set(), names = new Map(), details = new Map();
   const detailKey = r => JSON.stringify([r.title, r.spec || '', r.distinction || '']);
   for (const group of scene.groups) for (const row of group.rows) {
@@ -38,13 +39,14 @@ function filterList(scene, filters = {}) {
   }
   const options = [null, ...Array.from(rooms).sort()];
   const room = rooms.has(filters.room) ? filters.room : null;
-  const active = !!needle || pendingOnly || room !== null;
+  const active = !!needle || pendingOnly || fragile || valuable || room !== null;
   const visible = {}, counts = [], ambiguous = {}, editable = {};
   const confirmed = new Set(scene.merges || []), merges = {};
   let count = 0;
   for (const group of scene.groups) {
     const before = count;
     for (const row of group.rows) {
+      if ((fragile && !row.fragile) || (valuable && !row.valuable)) continue;
       if (pendingOnly && !row.pending) continue;
       if (room !== null && (row.room || '') !== room) continue;
       const detail = [row.spec, row.distinction].filter(Boolean).join(' ');
@@ -57,7 +59,7 @@ function filterList(scene, filters = {}) {
     counts.push(count - before);
     collectMerges(group, visible, confirmed, merges);
   }
-  return { query, pendingOnly, room, active, count, visible, counts, options, ambiguous, editable, merges,
+  return { query, pendingOnly, fragile, valuable, room, active, count, visible, counts, options, ambiguous, editable, merges,
     roomIndex: options.indexOf(room), roomLabels: options.map(r => r === null ? '全部房间' : r || '未设房间') };
 }
 
