@@ -13,6 +13,7 @@ const testFiles = [
   'test-progress.js',
   'test-storage.js',
   'test-store.js',
+  'test-safety.js',
   'test-moving.js',
 ];
 

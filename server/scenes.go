@@ -54,7 +54,14 @@ func (a *service) patchEntry(sc, e, m obj, action string) obj {
 			m["box_id"] = a.box(sc, str(m, "box"), true)["id"]
 			delete(m, "box")
 		}
-		if m["box_id"] != nil && a.get("boxes", str(m, "box_id"))["scene_id"] != sc["id"] {
+		box := str(e, "box_id")
+		if _, changed := m["box_id"]; changed {
+			box = str(m, "box_id")
+		}
+		if m["pack_status"] == "packed" || m["pack_status"] == nil {
+			require(box != "")
+		}
+		if box != "" && a.get("boxes", box)["scene_id"] != sc["id"] {
 			fail(404, "not_found")
 		}
 		if m["pack_status"] != nil {
@@ -69,7 +76,7 @@ func (a *service) patchEntry(sc, e, m obj, action string) obj {
 		}
 	case "returning", "unpacking":
 		check(m, "unpack_status unpack_note")
-		require(e["pack_status"] == "packed")
+		require(e["decision"] == "keep" && e["pack_status"] == "packed" && e["box_id"] != nil)
 		if m["unpack_status"] != nil {
 			m["unpacked_at"] = now()
 			if m["unpack_status"] == "pending" {
@@ -89,7 +96,7 @@ func (a *service) checkAll(box, m obj) obj {
 	require(sc["phase"] == "unpacking" || sc["phase"] == "returning")
 	out := []obj{}
 	for _, e := range a.entries(sc) {
-		if e["box_id"] == box["id"] && e["pack_status"] == "packed" && e["unpack_status"] == "pending" {
+		if e["decision"] == "keep" && e["box_id"] == box["id"] && e["pack_status"] == "packed" && e["unpack_status"] == "pending" {
 			out = append(out, a.patchEntry(sc, e, obj{"unpack_status": "ok"}, "check_all"))
 		}
 	}
@@ -105,7 +112,7 @@ func phaseStatus(sc, e obj) (any, bool) {
 			return e["pack_status"], e["pack_status"] == "pending"
 		}
 	case "unpacking", "returning":
-		if e["pack_status"] == "packed" {
+		if e["decision"] == "keep" && e["pack_status"] == "packed" {
 			return e["unpack_status"], e["unpack_status"] == "pending"
 		}
 	case "active":
@@ -164,6 +171,9 @@ func (a *service) advance(sc, m obj) obj {
 	}
 	pending := []obj{}
 	for _, e := range a.entries(sc) {
+		if sc["phase"] == "packing" && e["pack_status"] == "packed" && (e["decision"] != "keep" || e["box_id"] == nil || a.get("boxes", str(e, "box_id"))["scene_id"] != sc["id"]) {
+			fail(409, "invalid_packing")
+		}
 		if _, todo := phaseStatus(sc, e); todo {
 			pending = append(pending, e)
 		}
@@ -228,7 +238,7 @@ func (a *service) finalize(sc, m obj) obj {
 		}
 		patch := obj{}
 		switch {
-		case e["unpack_status"] == "missing":
+		case e["decision"] == "keep" && e["pack_status"] == "packed" && e["unpack_status"] == "missing":
 			patch["status"] = "lost"
 		case e["disposed_at"] != nil:
 			patch["status"] = map[string]string{"sell": "sold", "discard": "discarded", "donate": "donated", "give_away": "donated"}[str(e, "decision")]

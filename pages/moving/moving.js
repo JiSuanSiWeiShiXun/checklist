@@ -81,32 +81,55 @@ Page({
     this.render();
   },
   migrate() {
-    wx.showModal({
-      title: '迁移本机清单',
-      content: '将本机通用清单备份并复制到账号 ' + this.data.shortID + '。原清单保留，之后的本机编辑不会自动上传。',
-      confirmText: '备份上传', cancelText: '稍后',
-      success: async ({ confirm }) => {
+    let view;
+    try { view = app.moving.previewMigration(); } catch (err) { return toast(err.message); }
+    const upload = async (approved) => {
+      if (!this.visible || this.data.owner !== view.account) return;
+      try {
+        const count = await app.moving.migrate(view, approved);
+        this.render();
+        toast('已迁移 ' + count + ' 份清单');
+      } catch (err) {
+        if (!err.changed || !this.visible || this.data.owner !== view.account) return toast(err.message);
+        wx.showModal({ title: '另存变更的清单',
+          content: '账号 ' + view.account + ' 已有其他版本：' + err.changed.join('、') + '。保留原版并另存新副本？',
+          success: ({ confirm }) => { if (confirm) upload(true); } });
+      }
+    };
+    wx.showModal({ title: '迁移本机清单',
+      content: '目标账号：' + view.account + '\n批次：' + view.batch + '\n本机快照（' + view.titles.length + ' 份）：' + view.titles.join('、') + '。原清单保留，后续编辑不会自动上传。',
+      confirmText: '备份上传', cancelText: '稍后', success: ({ confirm }) => { if (confirm) upload(false); } });
+  },
+  confirmAdvance() {
+    const preview = this.data.pendingAdvance;
+    if (!preview) return;
+    const report = preview.report;
+    const summary = report ? ' 丢失 ' + report.missing.length + '，损坏 ' + report.damaged.length + '，未处理 ' + report.undisposed.length + '。' : '';
+    wx.showModal({ title: '确认服务器预览', content: '「' + preview.title + '」将进入「' + preview.next + '」。' + summary + '确认同步？',
+      success: ({ confirm }) => {
         if (!confirm || !this.visible) return;
-        try {
-          const count = await app.moving.migrate();
-          this.render();
-          toast('已迁移 ' + count + ' 份清单');
-        } catch (err) { toast(err.message); }
-      },
-    });
+        try { app.moving.approveAdvance(preview.id); this.refresh(); } catch (err) { toast(err.message); }
+      } });
   },
   resolveConflict() {
-    const blocked = this.data.blocked;
-    wx.showModal({
-      title: blocked ? '重新加载服务器进度' : '核对变更',
-      content: blocked ? '服务器场景已变更。放弃本账号全部 ' + this.data.queued + ' 条未同步操作，重新获取进度？' : '同一字段被多端修改，已按时间合并。请再次核对清单。',
-      confirmText: blocked ? '放弃并刷新' : '知道了',
-      success: ({ confirm }) => {
-        if (!confirm) return;
-        try { app.moving.resetBlocked(); this.render(); this.refresh(); }
-        catch (err) { toast(err.message); }
-      },
-    });
+    const { conflict, blockedID, queued, owner } = this.data;
+    const resolve = choice => {
+      if (!this.visible || this.data.owner !== owner) return;
+      const local = choice === 'local';
+      wx.showModal({ title: local ? '使用本机修改' : '重新加载服务器进度',
+        content: local ? '确认应用本机修改并继续同步后续操作？' : '放弃本账号全部 ' + queued + ' 条未同步操作，重新获取进度？',
+        confirmText: local ? '继续同步' : '放弃并刷新', success: ({ confirm }) => {
+          if (!confirm || !this.visible || this.data.owner !== owner) return;
+          try { app.moving.resetBlocked(choice, blockedID); this.render(); this.refresh(); } catch (err) { toast(err.message); }
+        } });
+    };
+    if (!conflict || !conflict.current) return resolve('server');
+    const row = conflict.current;
+    const remote = { decision: row.decision, disposed: !!row.disposed_at, pack_status: row.pack_status, box_id: row.box_id, unpack_status: row.unpack_status };
+    wx.showModal({ title: row.title || '核对变更', content: '本机：' + JSON.stringify(conflict.local) + '\n服务器：' + JSON.stringify(remote),
+      confirmText: '选择版本', cancelText: '稍后', success: ({ confirm }) => {
+        if (confirm) wx.showActionSheet({ itemList: ['使用本机修改', '以服务器为准'], success: ({ tapIndex }) => resolve(tapIndex === 0 ? 'local' : 'server') });
+      } });
   },
   chooseScene(e) {
     this.selected = this.data.scenes[Number(e.detail.value)].id;

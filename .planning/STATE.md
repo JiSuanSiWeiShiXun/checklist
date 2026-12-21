@@ -70,3 +70,4 @@ Phase: 8 (P2) — 2/2 完成；新基线上 P1、P2 回归和本机联调通过�
 - [Phase 05-ui-redesign]: Home page index.wxss fully converted to design tokens; index.wxml emoji replaced with Lucide SVG icons (05-02)
 - [Phase 05-ui-redesign]: All toast/modal messages use Qīngdān voice; emoji swept from chrome; TDesign npm dependency removed (05-05)
 - [Phase 05-ui-redesign-verified]: Modal buttons fixed, search layout adjusted, category active state enhanced, duplicate category check added
+- 261221-dqo — 数据流程回归：小程序与本机服务验证通过。

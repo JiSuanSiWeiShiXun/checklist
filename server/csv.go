@@ -1,8 +1,10 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/csv"
 	"fmt"
+	"qingdan/db"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,42 +13,93 @@ import (
 var inventoryHeader = strings.Split("name,category,brand,model,quantity,price,purchase_date,location_path,tags,notes", ",")
 var legacyHeader = strings.Split("type,indent,title,checked,createdAt,updatedAt,categoryId,pinned,collapsed,indeterminate", ",")
 
+// Only fields that actually become general-scene data define a revision.
+func legacyTree(items any, depth int) []obj {
+	out := []obj{}
+	if items == nil {
+		return out
+	}
+	require(depth < 128)
+	for _, x := range array(items) {
+		it := object(x)
+		out = append(out, obj{"title": str(it, "title"), "checked": flag(it, "checked"), "collapsed": flag(it, "collapsed"), "indeterminate": flag(it, "indeterminate"), "children": legacyTree(it["children"], depth+1)})
+	}
+	return out
+}
+
 func (a *service) importData(m obj) obj {
-	key := fmt.Sprintf("import:%x", digest(string(encode(m))))
-	return a.once(key, m, func() obj {
-		if m["csv"] != nil {
-			return a.fromCSV(str(m, "csv"))
+	if m["csv"] != nil {
+		key := fmt.Sprintf("import:%x", digest(string(encode(m))))
+		return a.once(key, m, func() obj { return a.fromCSV(str(m, "csv")) })
+	}
+	check(m, "categories checklists confirm dry_run preview_token")
+	cats := map[string]string{}
+	if m["categories"] != nil {
+		for _, v := range array(m["categories"]) {
+			c := object(v)
+			cats[str(c, "id")] = str(c, "name")
 		}
-		check(m, "categories checklists")
-		cats := map[string]string{}
-		if m["categories"] != nil {
-			for _, v := range array(m["categories"]) {
-				c := object(v)
-				cats[str(c, "id")] = str(c, "name")
-			}
-		}
+	}
+	run := func() obj {
 		out := []obj{}
+		changed := []string{}
+		batch := []string{}
+		seen := map[string]bool{}
 		for _, v := range array(m["checklists"]) {
 			c := object(v)
 			cat := str(c, "categoryId")
-			sc := a.edit("scenes", nil, obj{"type": "general", "title": c["title"], "description": c["description"], "pinned": flag(c, "pinned"), "category_id": cat, "category_name": cats[cat]})
-			var walk func(any, any, int)
-			walk = func(items, parent any, depth int) {
-				if items == nil {
-					return
+			if cat == "" {
+				cat = "default"
+			}
+			fields := obj{"type": "general", "title": str(c, "title"), "description": str(c, "description"), "pinned": flag(c, "pinned"), "category_id": cat, "category_name": cats[cat]}
+			tree := legacyTree(c["items"], 0)
+			revision := fmt.Sprintf("%x", digest(string(encode([]any{fields, tree}))))
+			source := str(c, "id")
+			if source == "" {
+				source = "anonymous:" + revision
+			}
+			key := fmt.Sprintf("legacy:%x", digest(source))
+			require(!seen[key])
+			seen[key] = true
+			batch = append(batch, key+revision)
+			prior, err := a.GetRequest(a.ctx, db.GetRequestParams{OwnerID: a.OwnerID, Key: key})
+			if err == nil {
+				if prior.Fingerprint == revision {
+					out = append(out, decode(prior.Result))
+					continue
 				}
-				require(depth < 128)
-				for i, x := range array(items) {
-					it := object(x)
-					e := a.addEntry(sc, obj{"parent_id": parent, "sort": i, "title": it["title"], "checked": flag(it, "checked"), "collapsed": flag(it, "collapsed"), "indeterminate": flag(it, "indeterminate")})
-					walk(it["children"], e["id"], depth+1)
+				changed = append(changed, str(c, "title"))
+				if !flag(m, "dry_run") && !flag(m, "confirm") {
+					fail(409, "migration_changed")
+				}
+			} else if err != sql.ErrNoRows {
+				must(err)
+			}
+			// A changed source gets a separate version only after explicit approval;
+			// never overwrite an existing scene or its subsequent server-side edits.
+			sc := a.edit("scenes", nil, fields)
+			var walk func([]obj, any)
+			walk = func(items []obj, parent any) {
+				for i, it := range items {
+					children := it["children"].([]obj)
+					delete(it, "children")
+					it["parent_id"] = parent
+					it["sort"] = i
+					e := a.addEntry(sc, it)
+					walk(children, e["id"])
 				}
 			}
-			walk(c["items"], nil, 0)
+			walk(tree, nil)
+			_, err = a.ExecContext(a.ctx, `INSERT INTO requests(owner_id,key,fingerprint,result) VALUES($1,$2,$3,$4) ON CONFLICT(owner_id,key) DO UPDATE SET fingerprint=excluded.fingerprint,result=excluded.result`, a.OwnerID, key, revision, encode(sc))
+			must(err)
 			out = append(out, sc)
 		}
-		return obj{"scenes": out, "import_batch_id": key}
-	})
+		return obj{"scenes": out, "changed": changed, "import_batch_id": fmt.Sprintf("%x", digest(string(encode(batch))))}
+	}
+	if m["dry_run"] != nil || m["confirm"] != nil || m["preview_token"] != nil {
+		return a.guarded("import/local", m, run)
+	}
+	return run()
 }
 
 func (a *service) fromCSV(data string) obj {

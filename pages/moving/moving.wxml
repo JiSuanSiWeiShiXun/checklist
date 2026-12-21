@@ -10,6 +10,7 @@
     </view>
   </view>
   <view wx:if="{{error}}" class="hint warning">{{error}}</view>
+  <view wx:if="{{pendingAdvance}}" class="notice" bindtap="confirmAdvance">点此核对并确认同步阶段：{{pendingAdvance.next}}</view>
   <view wx:if="{{blocked || conflict}}" class="notice" bindtap="resolveConflict">
     {{blocked ? '场景已变化，队列已暂停。点此处理' : '有多端修改，请点此核对'}}
   </view>
@@ -23,7 +24,7 @@
     </block>
     <block wx:else>
       <view class="hint">本机清单和搬家数据分开保存。断开连接不会删除本机待同步的操作。</view>
-      <button wx:if="{{hasLegacy}}" class="primary" bindtap="migrate" disabled="{{migrated}}">{{migrated ? '已迁移通用清单' : '迁移本机通用清单'}}</button>
+      <button wx:if="{{hasLegacy}}" class="primary" bindtap="migrate" disabled="{{syncing}}">{{migrated ? '预览新的迁移批次' : '迁移本机通用清单'}}</button>
     </block>
     <button wx:if="{{owner}}" class="secondary" disabled="{{syncing || connecting}}" bindtap="disconnect">断开并隐藏缓存</button>
   </view>

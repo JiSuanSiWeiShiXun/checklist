@@ -66,6 +66,12 @@ Page({
   },
 
   onShow() {
+    this.loadedLists = null;
+    try { this._loadHome(); }
+    catch (error) { this.setData({ loadFailed: true }); }
+  },
+
+  _loadHome() {
     // Re-check login status from storage on every show
     const userInfo = store.get('userInfo');
     const isLoggedIn = userInfo && userInfo.nickName && userInfo.nickName.trim() !== '';
@@ -181,7 +187,7 @@ Page({
       categoryId: this.data.newChecklistCategoryId || 'default',
     };
     const checklists = [...this.data.checklists, checklist];
-    this._saveChecklists(checklists);
+    if (!this._saveChecklists(checklists)) return;
     this.setData({
       showCreateDialog: false,
       newChecklistTitle: '',
@@ -244,7 +250,7 @@ Page({
       }
       return c;
     });
-    this._saveChecklists(checklists);
+    if (!this._saveChecklists(checklists)) return;
     this.setData({
       showEditDialog: false,
       editingChecklist: null,
@@ -273,7 +279,7 @@ Page({
 
   _deleteChecklist(id) {
     const checklists = this.data.checklists.filter((c) => c.id !== id);
-    this._saveChecklists(checklists);
+    this._saveChecklists(checklists, id);
   },
 
   onChecklistTap(e) {
@@ -282,6 +288,12 @@ Page({
   },
 
   _loadChecklists() {
+    this.loadedLists = null;
+    try { this._readLists(); }
+    catch (error) { this.setData({ loadFailed: true }); }
+  },
+
+  _readLists() {
     const checklists = store.get('checklists') || [];
     // Sort by updatedAt descending (newest first)
     checklists.sort((a, b) => b.updatedAt - a.updatedAt);
@@ -322,7 +334,7 @@ Page({
     const normalCompletedCount = allFiltered.filter(c => !c.pinned && c._percent === 100 && c._total > 0).length;
 
     this.setData({
-      checklists: enriched,
+      checklists: enriched, loadFailed: false,
       pinnedChecklists,
       normalChecklists,
       filteredChecklists: allFiltered,
@@ -330,6 +342,7 @@ Page({
       pinnedCompletedCount,
       normalCompletedCount,
     });
+    this.loadedLists = checklists;
   },
 
   _getCategoryById(id) {
@@ -345,9 +358,19 @@ Page({
     return cat ? cat.name : '默认分类';
   },
 
-  _saveChecklists(checklists) {
-    store.set('checklists', checklists);
+  _saveChecklists(checklists, removeID) {
+    if (!this.loadedLists) {
+      wx.showToast({ title: '请先重新加载清单', icon: 'none' });
+      return false;
+    }
+    try { store.mergeChecklists(this.loadedLists, this.data.checklists, checklists, removeID); }
+    catch (error) {
+      this.loadedLists = null;
+      this.setData({ loadFailed: true });
+      return false;
+    }
     this._loadChecklists();
+    return true;
   },
 
   _filterChecklists(keyword) {
@@ -448,7 +471,7 @@ Page({
       }
       return c;
     });
-    this._saveChecklists(checklists);
+    if (!this._saveChecklists(checklists)) return;
     const updated = checklists.find(c => c.id === id);
     const action = updated && updated.pinned ? '已置顶' : '已取消置顶';
     wx.showToast({ title: action, icon: 'success' });
@@ -517,16 +540,13 @@ Page({
   _moveToCategory(id, targetCategoryId) {
     const checklists = this.data.checklists.map(c => {
       if (c.id === id) {
-        const targetCat = this._getCategoryById(targetCategoryId);
-        wx.showToast({
-          title: `已移到「${targetCat ? targetCat.name : '默认分类'}」`,
-          icon: 'success'
-        });
         return { ...c, categoryId: targetCategoryId, updatedAt: Date.now() };
       }
       return c;
     });
-    this._saveChecklists(checklists);
+    if (!this._saveChecklists(checklists)) return;
+    const targetCat = this._getCategoryById(targetCategoryId);
+    wx.showToast({title: `已移到「${targetCat ? targetCat.name : '默认分类'}」`, icon: 'success'});
   },
 
   _exportChecklistCSV(id) {

@@ -59,12 +59,6 @@ func (s server) rest(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(out)
 }
 
-func confirm(m obj) {
-	if !flag(m, "confirm") && !flag(m, "dry_run") {
-		fail(400, "confirmation_required")
-	}
-}
-
 func (a *service) route(method, path string, m obj) obj {
 	switch method + " " + path {
 	case "GET me":
@@ -112,7 +106,7 @@ func (a *service) route(method, path string, m obj) obj {
 			return a.edit(t, row, m)
 		case "DELETE":
 			if t != "scene_items" {
-				return a.remove(t, row, m)
+				return a.guarded(method+" "+path, m, func() obj { return a.remove(t, row, m) })
 			}
 		}
 	} else if t == "boxes" && parts[2] == "check-all" && method == "POST" {
@@ -122,10 +116,9 @@ func (a *service) route(method, path string, m obj) obj {
 		case "POST copy-from-items":
 			return a.copyItems(row, m)
 		case "POST advance":
-			return a.advance(row, m)
+			return a.guarded(method+" "+path, m, func() obj { return a.advance(row, m) })
 		case "POST finalize":
-			confirm(m)
-			return a.finalize(row, m)
+			return a.guarded(method+" "+path, m, func() obj { return a.finalize(row, m) })
 		case "GET report":
 			return a.report(row)
 		case "GET items":

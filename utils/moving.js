@@ -19,6 +19,7 @@ function request(token, path, body, key) {
       if (statusCode === 200) return resolve(data);
       const error = new Error(statusCode === 401 ? '令牌已失效，请重新连接' : '同步失败，操作仍在本机');
       error.status = statusCode;
+      error.details = data;
       reject(error);
     },
     fail: () => reject(new Error('暂时离线，操作保存在本机')),
@@ -86,7 +87,7 @@ function group(state, id) {
   Object.values(state.entries).forEach(row => {
     if (row.scene_id !== id) return;
     if (phase === 'packing' && row.decision !== 'keep') return;
-    if (phase === 'unpacking' && row.pack_status !== 'packed') return;
+    if (phase === 'unpacking' && (row.decision !== 'keep' || row.pack_status !== 'packed')) return;
     let status = row.decision;
     let code = '';
     if (phase !== 'sorting' && row.decision === 'keep') {
@@ -114,14 +115,18 @@ function createMoving(send = request) {
   let token = '';
   let running = null;
   let session = 0;
+  let pending = null;
+  let migration = null;
 
   function snapshot(id) {
-    const state = project(load(owner));
+    const state = load(owner);
+    if (!state.blocked) project(state);
     const scenes = Object.values(state.scenes).filter(s => !s.archived);
     const selected = scenes.find(s => s.id === id) || scenes[0];
     const scene = selected ? group(state, selected.id) : null;
     return { owner, connected: !!token, scenes, scene, queued: state.queue.length,
-      migrated: !!state.migrated, conflict: !!state.conflict, blocked: !!state.blocked };
+      migrated: !!state.migrated, conflict: state.conflict || null, blocked: !!state.blocked, blockedID: state.blocked && state.queue.length ? state.queue[0].client_op_id : null,
+      pendingAdvance: pending && pending.account === owner ? pending.view : null };
   }
   async function connect(value) {
     if (running) throw new Error('请等待同步完成');
@@ -132,11 +137,13 @@ function createMoving(send = request) {
     if (attempt !== session) throw new Error('已取消连接');
     if (!user.sub || typeof user.sub !== 'string') throw new Error('无法确认账号');
     store.set(OWNER, user.sub);
+    pending = migration = null;
     owner = user.sub;
     token = pat;
   }
   function disconnect() {
     session++;
+    pending = migration = null;
     store.remove(OWNER);
     owner = '';
     token = '';
@@ -174,26 +181,54 @@ function createMoving(send = request) {
       if (head) {
         let result;
         try {
-          result = head.to_phase
-            ? await send(pat, '/scenes/' + head.scene + '/advance', { to_phase: head.to_phase }, head.client_op_id)
-            : await send(pat, '/sync/push', { operations: [head] });
+          if (head.to_phase) {
+            const path = '/scenes/' + head.scene + '/advance';
+            if (!head.proof) {
+              if (pending && pending.view.id === head.client_op_id) return;
+              const preview = await send(pat, path, { to_phase: head.to_phase, dry_run: true });
+              if (owner !== account || token !== pat) return;
+              if (!preview.preview_token || preview.scene.id !== head.scene || preview.scene.phase !== head.to_phase) {
+                throw new Error('阶段预览不匹配');
+              }
+              pending = { account, proof: preview.preview_token, view: { id: head.client_op_id,
+                title: preview.scene.title, next: phaseNames[phases.indexOf(head.to_phase)], report: preview.report || null } };
+              return;
+            }
+            result = await send(pat, path, { to_phase: head.to_phase, confirm: true, preview_token: head.proof }, head.client_op_id);
+          } else {
+            result = await send(pat, '/sync/push', { operations: [head] });
+          }
         } catch (err) {
           if ([400, 404, 409].includes(err.status)) {
             const state = load(account);
+            const details = err.details || {};
+            if (details.code === 'preview_stale' && head.proof) {
+              delete state.queue[0].proof;
+              save(account, state);
+              continue;
+            }
             state.blocked = true;
+            if (details.code === 'sync_conflict' && details.client_op_id === head.client_op_id) {
+              state.conflict = { current: details.current, local: head.patch, id: head.client_op_id };
+            }
             save(account, state);
           }
           throw err;
         }
         const state = load(account);
         if (!state.queue.length || state.queue[0].client_op_id !== head.client_op_id) return;
+        if (!head.to_phase && result.results[0].conflicts.length) {
+          state.blocked = true;
+          state.conflict = { current: result.results[0].row, local: head.patch, id: head.client_op_id };
+          save(account, state);
+          return;
+        }
         state.queue.shift();
         state.blocked = false;
         if (head.to_phase) apply(state, 'scenes', result.scene);
         else {
           const ack = result.results[0];
           if (ack.client_op_id !== head.client_op_id) throw new Error('同步响应不匹配');
-          if (ack.conflicts.length) state.conflict = true;
           apply(state, 'scene_items', ack.row);
           // Later edits to the same item were made on top of this one.
           const next = state.queue.find(op => op.id === head.id);
@@ -229,30 +264,60 @@ function createMoving(send = request) {
     }).finally(() => { running = null; });
     return running;
   }
-  function resetBlocked() {
+  function approveAdvance(id) {
+    if (!pending || pending.account !== owner || !token || running || pending.view.id !== id) throw new Error('请重新同步');
+    const state = load(owner);
+    if (!state.queue.length || state.queue[0].client_op_id !== id) throw new Error('请重新同步');
+    state.queue[0].proof = pending.proof;
+    save(owner, state);
+    pending = null;
+  }
+  function resetBlocked(choice, id) {
     if (running || !token) throw new Error('请连接后再试');
     const state = load(owner);
-    if (state.blocked) {
-      // Only explicitly confirmed by the user. Later operations may depend
-      // on the failed phase transition, so do not silently rebase them.
-      state.queue = [];
-      state.blocked = false;
-    }
-    state.conflict = false;
+    if (!state.blocked || !state.queue.length || state.queue[0].client_op_id !== id) throw new Error('请重新核对');
+    if (choice === 'local' && state.conflict && state.conflict.id === id) {
+      const head = state.queue[0];
+      head.client_op_id = generateUUID();
+      head.base_version = state.conflict.current.version;
+    } else if (choice === 'server') state.queue = [];
+    else throw new Error('请选择处理方式');
+    state.blocked = false;
+    state.conflict = null;
     save(owner, state);
   }
-  async function migrate() {
+  function previewMigration() {
     if (!token) throw new Error('请先连接账号');
+    const snapshot = store.legacySnapshot();
+    const view = { account: owner, batch: generateUUID(), titles: snapshot.checklists.map(row => row.title) };
+    migration = { view, snapshot, session };
+    return view;
+  }
+  async function migrate(view, approveChange = false) {
+    const batch = migration;
+    if (!token || !batch || batch.view !== view || view.account !== owner || session !== batch.session) throw new Error('请重新预览账号与清单');
     const account = owner;
-    const backup = store.backupLegacy();
-    // Server deduplicates by content, including retries from another device.
-    const result = await send(token, '/import/local', backup);
+    const backup = store.backupLegacy(account, view.batch, batch.snapshot);
+    const pat = token;
+    let result;
+    try {
+      const payload = approveChange && batch.proof ? { ...backup, confirm: true, preview_token: batch.proof } : backup;
+      result = await send(pat, '/import/local', payload);
+    } catch (err) {
+      if (err.details && err.details.code === 'migration_changed') {
+        const preview = await send(pat, '/import/local', { ...backup, dry_run: true });
+        batch.proof = preview.preview_token;
+        err.changed = preview.changed;
+      }
+      throw err;
+    }
     const state = load(account);
     state.migrated = true;
     save(account, state);
+    if (migration === batch) migration = null;
     return result.scenes.length;
   }
-  return { connect, disconnect, snapshot, enqueue, advance, sync, migrate, resetBlocked };
+  return { connect, disconnect, snapshot, enqueue, advance, sync, previewMigration, migrate, resetBlocked, approveAdvance };
 }
 
 module.exports = { createMoving, phases, phaseNames, labels };

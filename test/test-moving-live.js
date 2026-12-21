@@ -3,6 +3,9 @@ const assert = require('node:assert/strict');
 const { createMoving } = require('../utils/moving');
 const pat = process.env.QINGDAN_TEST_PAT;
 const root = 'http://127.0.0.1:18771/qingdan/api/v1';
+const local = process.env.QINGDAN_TEST_PORT || '18771';
+assert(/^\d{1,5}$/.test(local));
+const endpoint = url => url.replace('127.0.0.1:18771', '127.0.0.1:' + local);
 const storage = new Map();
 let online = true;
 
@@ -14,14 +17,14 @@ global.wx = {
     if (!online) return fail();
     assert(url.startsWith(root + '/'));
     try {
-      const response = await fetch(url, { method, headers: header, body: JSON.stringify(data), redirect: 'error' });
+      const response = await fetch(endpoint(url), { method, headers: header, body: JSON.stringify(data), redirect: 'error' });
       success({ statusCode: response.status, data: await response.json() });
     } catch { fail(); }
   },
 };
 
 async function api(path, data) {
-  const response = await fetch(root + path, {
+  const response = await fetch(endpoint(root + path), {
     method: data ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + pat },
     body: JSON.stringify(data), redirect: 'error',
   });
@@ -63,8 +66,14 @@ async function main() {
   online = true;
   await client.connect(pat);
   await client.sync();
+  for (let i=0; i<3; i++) {
+    const preview = client.snapshot().pendingAdvance;
+    assert(preview);
+    client.approveAdvance(preview.id);
+    await client.sync();
+  }
   assert.equal(client.snapshot().queued, 0);
-  assert.equal(client.snapshot().conflict, false);
+  assert.equal(client.snapshot().conflict, null);
   assert.equal((await api(path)).phase, 'done');
   const report = await api(path + '/report');
   assert.deepEqual(report.missing.map(r => r.id), [rows[1].id]);
@@ -72,8 +81,8 @@ async function main() {
   assert.equal((await api(path + '/boxes')).items.length, 2);
   storage.set('checklists', [{ title: '购物', categoryId: 'c', items: [{ title: '菜', children: [{ title: '葱', checked: true }] }] }]);
   storage.set('categories', [{ id: 'c', name: '日常' }]);
-  assert.equal(await client.migrate(), 1);
-  assert.equal(await client.migrate(), 1);
+  assert.equal(await client.migrate(client.previewMigration()), 1);
+  assert.equal(await client.migrate(client.previewMigration()), 1);
   await client.sync();
   const scenes = (await api('/scenes')).items;
   assert.equal(scenes.length, 2);
@@ -82,6 +91,22 @@ async function main() {
   const migrated = (await api('/scenes/' + general.id + '/items')).items;
   assert.equal(migrated.find(r => r.checked).parent_id, migrated.find(r => r.title === '菜').id);
   assert.equal(client.snapshot().scenes.length, 1);
+  const other = await api('/scenes', { type: 'move', title: '多端核对' });
+  const entry = await api('/scenes/' + other.id + '/items', {item_id:items[0].id});
+  await client.sync();
+  client.enqueue([{id:entry.id, patch:{decision:'sell'}},{id:entry.id,patch:{disposed:true}}]);
+  client.advance(other.id,'sorting');
+  await api('/scenes/' + other.id + '/items:batch', {updates:[{entry:entry.id,decision:'discard'}]});
+  await assert.rejects(client.sync());
+  const blocked = client.snapshot(other.id);
+  assert.equal(blocked.queued,3);
+  assert.equal(blocked.conflict.current.decision,'discard');
+  assert.equal(blocked.conflict.local.decision,'sell');
+  assert.equal((await api('/scene-items/' + entry.id)).disposed_at,null);
+  assert.equal((await api('/scenes/' + other.id)).phase,'sorting');
+  client.resetBlocked('server',blocked.blockedID);
+  await client.sync();
+  assert.equal(client.snapshot(other.id).queued,0);
   console.log('PASS Compose: offline restart, 13 ordered operations, report, legacy import and deduplication');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

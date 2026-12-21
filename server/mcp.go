@@ -41,7 +41,7 @@ var tools = []toolSpec{
 func (t toolSpec) fields() string {
 	f := t.required + " " + t.optional
 	if t.destructive {
-		f += " confirm dry_run"
+		f += " confirm dry_run preview_token"
 	}
 	return f
 }
@@ -87,7 +87,7 @@ func (s server) mcp() http.Handler {
 	for _, t := range tools {
 		desc := t.description + "。对象引用可用 ID 或名称，歧义时请用户选择。"
 		if t.destructive {
-			desc += "先 dry_run:true 预览，用户明确同意后传 confirm:true。"
+			desc += "先 dry_run:true 预览，用户明确同意后用相同参数传 confirm:true 和预览返回的 preview_token。"
 		}
 		srv.AddTool(&mcp.Tool{Name: t.name, Description: desc, InputSchema: schema(t.name, t.fields(), t.required), Annotations: &mcp.ToolAnnotations{ReadOnlyHint: t.read, DestructiveHint: &t.destructive}}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := obj{}
@@ -102,7 +102,7 @@ func (s server) mcp() http.Handler {
 					require(args[k] != nil)
 				}
 				if t.destructive {
-					confirm(args)
+					return a.guarded(t.name, args, func() obj { return a.tool(t.name, args) })
 				}
 				return a.tool(t.name, args)
 			})

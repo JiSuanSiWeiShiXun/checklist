@@ -9,7 +9,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"time"
 )
 
 func limit(m obj) int {
@@ -98,28 +97,23 @@ func (a *service) push(m obj) obj {
 						col = "box_id"
 					case "disposed":
 						col = "disposed_at"
+					case "price":
+						col = "purchase_price_cents"
+					case "location", "from_location", "to_location":
+						col = field + "_id"
 					}
-					if !reflect.DeepEqual(prev[col], row[col]) {
+					// Scene actions depend on the entire preceding decision and phase.
+					if entity == "scene_items" || !reflect.DeepEqual(prev[col], row[col]) {
 						conflicts = append(conflicts, field)
-						action = "sync_conflict"
-						client, e := time.Parse(time.RFC3339Nano, str(op, "updated_at"))
-						require(e == nil)
-						server, e := time.Parse(time.RFC3339Nano, str(row, "updated_at"))
-						must(e)
-						if !client.After(server) {
-							delete(patch, field)
-							if field == "pack_status" {
-								delete(patch, "box")
-								delete(patch, "box_id")
-							}
-						}
 					}
+				}
+				if len(conflicts) > 0 {
+					slices.Sort(conflicts)
+					panic(problem{409, obj{"code": "sync_conflict", "message": "choose a version", "conflicts": conflicts, "current": row, "local": patch, "client_op_id": key}})
 				}
 			}
 			var out obj
 			switch {
-			case len(patch) == 0:
-				out = a.save(entity, row, obj{}, action)
 			case entity == "scene_items":
 				out = a.patchEntry(a.get("scenes", str(row, "scene_id")), row, patch, action)
 			default:
@@ -153,6 +147,13 @@ func (a *service) undo(m obj) obj {
 		for _, ev := range events {
 			table := str(ev, "table")
 			next := object(ev["next"])
+			if table == "scenes" && ev["prev"] != nil && object(ev["prev"])["phase"] != next["phase"] {
+				var dependent bool
+				must(a.QueryRowContext(a.ctx, `SELECT EXISTS(SELECT 1 FROM events WHERE owner_id=$1 AND entity IN ('scene_items','boxes') AND after_row->>'scene_id'=$2 AND seq>(SELECT max(seq) FROM events WHERE owner_id=$1 AND operation=$3))`, a.OwnerID, next["id"], operation).Scan(&dependent))
+				if dependent {
+					fail(409, "dependent_changes")
+				}
+			}
 			var raw []byte
 			must(a.QueryRow(`SELECT after_row FROM events WHERE owner_id=$1 AND entity=$2 AND entity_id=$3 ORDER BY seq DESC LIMIT 1`, a.OwnerID, table, next["id"]).Scan(&raw))
 			cur := decode(raw)

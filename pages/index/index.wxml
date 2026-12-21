@@ -43,6 +43,7 @@
       onTouchEnd: onTouchEnd
     };
   </wxs>
+  <button wx:if="{{loadFailed}}" bindtap="onShow">清单加载或保存失败，点此重试</button>
 
   <!-- Header -->
   <view class="header" style="padding-top: {{statusBarHeight + 20}}px">

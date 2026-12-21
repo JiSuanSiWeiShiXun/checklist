@@ -173,6 +173,12 @@ func (a *service) remove(table string, row, m obj) obj {
 	check(m, "confirm dry_run")
 	id := row["id"]
 	switch table {
+	case "items":
+		var used bool
+		must(a.QueryRowContext(a.ctx, `SELECT EXISTS(SELECT 1 FROM scene_items e JOIN scenes s ON (s.owner_id,s.id)=(e.owner_id,e.scene_id) WHERE e.owner_id=$1 AND e.item_id=$2 AND e.deleted_at IS NULL AND s.deleted_at IS NULL AND s.type='move' AND s.finalized_at IS NULL)`, a.OwnerID, id).Scan(&used))
+		if used {
+			fail(409, "item_in_use")
+		}
 	case "locations":
 		if len(a.rows("items", "AND location_id=$2", id))+len(a.rows("locations", "AND parent_id=$2", id))+len(a.rows("scenes", "AND (from_location_id=$2 OR to_location_id=$2)", id)) > 0 {
 			fail(409, "location_in_use")

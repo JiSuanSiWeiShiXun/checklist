@@ -151,7 +151,7 @@ func TestMoveMCP(t *testing.T) {
 	entry := object(array(c.get("scenes/" + id + "/items")["items"])[0])
 	equal(t, object(entry["snapshot"])["name"], "电视")
 	advance := func(phase string) {
-		c.call("advance_scene_phase", obj{"scene": id, "to_phase": phase, "confirm": true})
+		c.approved("advance_scene_phase", obj{"scene": id, "to_phase": phase})
 	}
 	c.call("advance_scene_phase", obj{"scene": id, "to_phase": "packing"}, true)
 	c.call("advance_scene_phase", obj{"scene": id, "to_phase": "packing", "confirm": true}, true)
@@ -170,15 +170,16 @@ func TestMoveMCP(t *testing.T) {
 	c.call("finalize_scene", obj{"scene": id}, true)
 	c.call("finalize_scene", obj{"scene": id, "dry_run": true})
 	equal(t, c.call("get_item", obj{"item": "电视机"}), before)
-	c.call("finalize_scene", obj{"scene": id, "confirm": true})
+	c.approved("finalize_scene", obj{"scene": id})
 	equal(t, len(array(c.call("search_items", obj{"location": "新家/卧室"})["items"])), 1)
-	c.call("undo_last", obj{"confirm": true})
+	c.approved("undo_last", obj{})
 	equal(t, c.call("get_item", obj{"item": "电视机"})["location_id"], before["location_id"])
 	c.call("delete_item", obj{"item": "电视机"}, true)
-	c.call("delete_item", obj{"item": "电视机", "dry_run": true})
-	c.call("delete_item", obj{"item": "电视机", "confirm": true})
+	c.call("delete_item", obj{"item": "电视机", "dry_run": true}, true)
+	c.approved("finalize_scene", obj{"scene": id})
+	c.approved("delete_item", obj{"item": "电视机"})
 	c.call("get_item", obj{"item": "电视机"}, true)
-	c.call("undo_last", obj{"confirm": true})
+	c.approved("undo_last", obj{})
 	c.call("get_item", obj{"item": "电视机"})
 }
 
@@ -203,6 +204,9 @@ func TestImportSync(t *testing.T) {
 	c.request("PATCH", path, obj{"expected_version": 1, "notes": "B"}, 409, "")
 	op := obj{"entity": "items", "id": it["id"], "base_version": 1, "patch": obj{"notes": "old", "brand": "new"}, "updated_at": "2020-01-01T00:00:00Z", "client_op_id": "op"}
 	m := obj{"operations": []obj{op}}
+	c.request("POST", "sync/push", m, 409, "")
+	equal(t, c.get(path)["version"], 2)
+	op["patch"] = obj{"brand": "new"}
 	r := c.post("sync/push", m)
 	equal(t, c.post("sync/push", m), r)
 	updated := c.get(path)
@@ -232,18 +236,18 @@ func TestThreeStageREST(t *testing.T) {
 	e := object(entries[0])
 	entry := "scene-items/" + str(e, "id")
 	c.request("PATCH", entry, obj{"pack_status": "packed"}, 400, "")
-	c.request("POST", path+"advance", obj{"to_phase": "done"}, 409, "")
+	c.request("POST", path+"advance", obj{"to_phase": "done", "dry_run": true}, 409, "")
 	c.post(path+"items:batch", obj{"updates": []obj{{"entry": "桌子", "decision": "sell", "disposed": true}, {"entry": "床", "decision": "donate"}}})
-	c.post(path+"advance", obj{"to_phase": "packing", "force": true})
+	c.confirmed("POST", path+"advance", obj{"to_phase": "packing", "force": true})
 	equal(t, len(array(c.get(path + "items")["items"])), 2)
 	c.post(path+"items:batch", obj{"updates": []obj{{"entry": "杯子", "pack_status": "packed", "box": "A1"}, {"entry": "碗", "pack_status": "packed", "box": "A1"}}})
-	c.post(path+"advance", obj{"to_phase": "unpacking"})
+	c.confirmed("POST", path+"advance", obj{"to_phase": "unpacking"})
 	c.post(path+"items:batch", obj{"updates": []obj{{"entry": "杯子", "unpack_status": "missing"}, {"entry": "碗", "unpack_status": "damaged"}}})
-	r := c.post(path+"advance", obj{"to_phase": "done"})
+	r := c.confirmed("POST", path+"advance", obj{"to_phase": "done"})
 	for _, k := range []string{"missing", "damaged", "undisposed"} {
 		equal(t, len(array(object(r["report"])[k])), 1)
 	}
-	c.post(path+"finalize", obj{"confirm": true})
+	c.confirmed("POST", path+"finalize", obj{})
 	equal(t, c.call("get_item", obj{"item": "杯子"})["status"], "lost")
 	equal(t, c.call("get_item", obj{"item": "桌子"})["status"], "sold")
 }

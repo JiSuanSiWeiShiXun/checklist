@@ -12,6 +12,7 @@ import (
 	"github.com/sqlc-dev/pqtype"
 	"log"
 	"maps"
+	"math"
 	"qingdan/db"
 	"slices"
 	"strconv"
@@ -86,7 +87,22 @@ func flag(m obj, key string) bool {
 	return v
 }
 
-func number(v any) int  { n, err := strconv.Atoi(fmt.Sprint(v)); require(err == nil); return n }
+func number(v any) int {
+	switch n := v.(type) {
+	case float64:
+		require(math.Trunc(n) == n && math.Abs(n) <= 9007199254740991)
+		return int(n)
+	case int:
+		return n
+	case string:
+		value, err := strconv.Atoi(n)
+		require(err == nil)
+		return value
+	default:
+		fail(400, "invalid_number")
+		return 0
+	}
+}
 func object(v any) obj  { m, ok := v.(obj); require(ok && m != nil); return m }
 func array(v any) []any { a, ok := v.([]any); require(ok); return a }
 func check(m obj, fields string) {

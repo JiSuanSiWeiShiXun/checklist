@@ -103,10 +103,11 @@ async function retryAndConcurrentEdit() {
   assert.deepEqual(sent[0], sent[1]);
   assert.equal(sent[2].base_version, 2);
   assert.notEqual(sent[1].client_op_id, sent[2].client_op_id);
-  assert.equal(first(again).decision, 'sell');
-  assert.equal(again.snapshot().queued, 0);
+  assert.equal(first(again).decision, 'keep');
+  assert.equal(again.snapshot().conflict.local.decision, 'sell');
+  assert.equal(again.snapshot().queued, 1);
   assert(again.snapshot().conflict);
-  again.resetBlocked();
+  again.resetBlocked('local', again.snapshot().blockedID);
   assert(!again.snapshot().conflict);
 }
 
@@ -147,7 +148,7 @@ async function blockedAndInvalidToken() {
   await client.sync();
   assert.equal(attempts, 2);
   assert.throws(() => client.enqueue(edit('sell')), /暂停/);
-  client.resetBlocked();
+  client.resetBlocked('server', client.snapshot().blockedID);
   await client.sync();
   assert.equal(client.snapshot().queued, 0);
   assert.equal(client.snapshot().scene, null);
@@ -157,16 +158,17 @@ async function migration() {
   let count = 0;
   const { client } = await setup(async (path, data) => {
     assert.equal(path, '/import/local');
-    assert.deepEqual(storage.get('legacy_backup_v1'), data);
+    assert.deepEqual(storage.get('legacy_backup_v2:alice:' + batch.batch), data);
     assert.equal(data.checklists[0].title, '购物');
     if (!count++) throw new Error('offline');
     return { scenes: [{}] };
   });
   storage.set('checklists', [{ title: '购物' }]);
-  await assert.rejects(client.migrate(), /offline/);
+  const batch = client.previewMigration();
+  await assert.rejects(client.migrate(batch), /offline/);
   assert(!client.snapshot().migrated);
   storage.set('checklists', [{ title: '本机修改' }]);
-  assert.equal(await client.migrate(), 1);
+  assert.equal(await client.migrate(batch), 1);
   assert(client.snapshot().migrated);
   assert.equal(storage.get('checklists')[0].title, '本机修改');
 }
