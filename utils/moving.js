@@ -104,9 +104,10 @@ function applyPatch(row, op) {
 function pendingRows(op) {
   return op.guard.rows.filter(row => row.status === 'pending');
 }
-function project(state) {
+function project(state, skipScene) {
   // load() returns a fresh value; never write this derived copy back.
   state.queue.forEach(op => {
+    if (skipScene && op.context && op.context.scene === skipScene) return;
     if (op.to_phase) {
       const scene = state.scenes[op.scene];
       if (scene) scene.phase = op.to_phase;
@@ -169,7 +170,14 @@ function conflictView(state) {
   const op = state.queue.find(o => o.client_op_id === conflict.id);
   if (!op || (op !== head && (!head.context.batch || op.context.batch !== head.context.batch))) return null;
   const row = conflict.current;
-  const local = applyPatch({ ...op.context }, op);
+  // The rejected operation is only the first visible delta. Build the same
+  // net value that will be written after its later queued edits (undo, merge,
+  // or a second offline choice) instead of showing a stale intermediate.
+  const local = { ...op.context };
+  const start = state.queue.indexOf(op);
+  for (const later of state.queue.slice(start)) {
+    if (later.entity === 'scene_items' && later.id === op.id) applyPatch(local, later);
+  }
   const code = conflict.code || (state.boxes[row.box_id] || {}).code || '';
   const packing = !!op.patch.pack_status;
   const canRetry = op.entity === 'scene_items' && op.guard && op.guard.scope === 'row' &&
@@ -282,7 +290,7 @@ function group(state, id) {
     // Creating a box and undoing the pack are separate durable operations.
     // Until the creation is acknowledged it is still a selectable empty box.
     for (const op of state.queue) {
-      if (state.blocked || op.context.scene !== id || !op.patch || op.patch.pack_status !== 'packed') continue;
+      if (op.context.scene !== id || !op.patch || op.patch.pack_status !== 'packed') continue;
       const code = op.patch.box;
       if (code && !boxes.has(code)) boxes.set(code, { code, room: '', count: 0 });
     }
@@ -313,13 +321,14 @@ function createMoving(send = request) {
     const discarded = state.blocked ? dependents(state.queue) : [];
     const conflict = conflictView(state);
     if (!state.blocked) project(state);
+    else project(state, state.queue[0] && state.queue[0].context.scene);
     const scenes = Object.values(state.scenes).filter(s => !s.archived);
     const selected = scenes.find(s => s.id === id) || scenes[0];
     const scene = selected ? group(state, selected.id) : null;
     // Projected phase can be several confirmations ahead of the server.
     const advances = state.blocked ? [] : state.queue.filter(op => op.to_phase);
     const first = advances[0];
-    const local = advances.reverse().find(op => scene && op.scene === scene.id) || first;
+    const local = first || advances.reverse().find(op => scene && op.scene === scene.id);
     const awaitingPhase = local ? { title: local.context.sceneTitle, next: phaseNames[phases.indexOf(local.to_phase)] } : null;
     const pendingAdvance = pending && pending.account === owner ? pending.view : null;
     if (awaitingPhase && pendingAdvance) {
