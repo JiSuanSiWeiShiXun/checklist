@@ -1,8 +1,35 @@
+<template name="boxes">
+  <view class="bar"><text>全部箱子</text><view class="link" bindtap="newBox">新箱</view></view>
+  <view wx:for="{{boxes}}" wx:key="code" class="bar box-choice {{box === item.code ? 'here' : ''}}" bindtap="chooseBox" data-code="{{item.code}}">
+    <text>{{item.code}} · {{item.room || '未设目标房间'}} · {{item.count}} 件</text>
+    <text wx:if="{{box === item.code}}">当前箱</text>
+  </view>
+</template>
 <view class="moving">
+  <view class="sticky">
+    <view wx:if="{{awaitingPhase}}" class="notice phase-status" bindtap="continueAdvance">
+      <view class="phase-title">{{awaitingPhase.title}}</view>
+      <view>已在本机进入{{awaitingPhase.next}}，{{pendingAdvance ? '待确认' : '待联网确认'}}</view>
+      <view wx:if="{{!settings}}" class="link">{{syncing ? '正在同步' : pendingAdvance ? '核对服务器预览 · ' + pendingAdvance.next : connected ? '继续确认' : '重新连接并确认'}}</view>
+    </view>
+    <block wx:if="{{scene && scene.phase === 'packing' && !settings}}">
+      <view class="bar">
+        <view class="link box-current" bindtap="switchBox"><text>{{box ? '装入 ' + box : '未选箱'}}</text> · {{switchingBox ? '收起' : '换箱'}}</view>
+        <view class="connection" bindtap="refresh">{{offline || !connected || error ? '离线' : syncing ? '同步中' : '已连接'}} · {{queued}} 条待同步</view>
+      </view>
+      <scroll-view wx:if="{{switchingBox}}" scroll-y class="box-menu">
+        <template is="boxes" data="{{boxes: scene.boxList, box: box}}" />
+        <view class="link" bindtap="chooseBox" data-code="">不选箱 · 随身带</view>
+      </scroll-view>
+      <view class="bar notice undo" wx:if="{{undo}}" bindtap="undoPack">
+        <text>{{undo.title}}已装入 {{undo.code}}</text><view class="link"> · 撤销</view>
+      </view>
+    </block>
+  </view>
   <view class="bar">
-    <view class="connection">
-      <view class="dot {{connected && !error ? 'online' : ''}}"></view>
-      <text>{{!owner ? '本机模式' : syncing ? '同步中' : !connected || error ? '离线' : '已连接'}}{{queued ? ' · ' + queued + ' 条待同步' : ''}}</text>
+    <view wx:if="{{!scene || scene.phase !== 'packing' || settings}}" class="connection">
+      <view class="dot {{connected && !offline && !error ? 'online' : ''}}"></view>
+      <text>{{!owner ? '本机模式' : syncing ? '同步中' : offline || !connected || error ? '离线' : '已连接'}}{{queued ? ' · ' + queued + ' 条待同步' : ''}}</text>
     </view>
     <view class="actions">
       <view wx:if="{{connected}}" class="link" bindtap="refresh">同步</view>
@@ -10,7 +37,6 @@
     </view>
   </view>
   <view wx:if="{{error}}" class="hint warning">{{error}}</view>
-  <view wx:if="{{pendingAdvance}}" class="notice" bindtap="confirmAdvance">点此核对并确认同步阶段：{{pendingAdvance.next}}</view>
   <view wx:if="{{obsolete}}" class="notice">
     旧版搬家缓存或队列无法升级，已停止同步。重置前请先核对账号并另行保留需要的试用数据。
     <button class="secondary" disabled="{{syncing || connecting}}" bindtap="resetTrial">重置旧版搬家缓存</button>
@@ -31,7 +57,8 @@
   <view wx:if="{{!owner || settings}}" class="card setup">
     <view class="heading">{{owner ? '账号 ' + shortID : '连接搬家清单'}}</view>
     <block wx:if="{{!connected}}">
-      <view class="hint">仅连接本机服务。令牌在本次运行中有效，不写入本机缓存。首次同步后可离线勾选。</view>
+      <view class="hint">向服务管理员索取本账号的小程序令牌（REST，确认权限），粘贴完整的 qd. 开头的令牌。首次同步后可离线勾选。</view>
+      <view class="hint">令牌只保留在内存中。重启后点「重新连接」，再次粘贴同一账号的有效令牌即可同步。</view>
       <input class="input" password maxlength="256" placeholder="粘贴个人访问令牌" bindinput="inputToken" bindconfirm="connect" />
       <button class="primary" bindtap="connect" disabled="{{connecting || syncing}}">{{connecting ? '连接中' : '连接并同步'}}</button>
     </block>
@@ -39,7 +66,8 @@
       <view class="hint">本机清单和搬家数据分开保存。断开连接不会删除本机待同步的操作。</view>
       <button wx:if="{{hasLegacy && !obsolete}}" class="primary" bindtap="migrate" disabled="{{syncing}}">{{migrated ? '预览新的迁移批次' : '迁移本机通用清单'}}</button>
     </block>
-    <button wx:if="{{owner && !obsolete}}" class="secondary" disabled="{{syncing || connecting || queued || rejected}}" bindtap="clearTrial">清理试用缓存</button>
+    <view wx:if="{{owner && !obsolete}}" class="hint">清理缓存后，重新联网并同步前无法离线查看搬家清单。</view>
+    <button wx:if="{{owner && !obsolete}}" class="secondary" disabled="{{syncing || connecting || queued || rejected}}" bindtap="clearTrial">清理当前账号的搬家缓存</button>
     <button wx:if="{{owner}}" class="secondary" disabled="{{syncing || connecting}}" bindtap="disconnect">断开并隐藏缓存</button>
   </view>
   <view wx:elif="{{obsolete}}"></view>
@@ -63,20 +91,37 @@
     <view class="bar summary"><text>{{scene.phaseName}}</text><text>{{scene.completed}} / {{scene.total}}</text></view>
     <view class="track"><view style="width: {{progress}}%" class="progress"></view></view>
     <view wx:if="{{scene.phase === 'packing'}}" class="box-input">
-      <input class="input" maxlength="24" value="{{box}}" bindinput="inputBox" placeholder="当前箱号，如 A01" />
-      <view class="hint">填写箱号后点物品直接装箱。留空可选随身带，点已装箱物品可改箱。</view>
+      <template is="boxes" data="{{boxes: scene.boxList, box: box}}" />
+      <view class="hint">{{box ? '装入 ' + box : '先选箱或点「新箱」'}}，再点物品装箱。未选箱时可选随身带，点已装箱物品可改箱。</view>
     </view>
     <view wx:if="{{!scene.total}}" class="hint">本阶段暂无物品。</view>
-    <view wx:for="{{scene.groups}}" wx:for-item="section" wx:for-index="sectionIndex" wx:key="key" class="card">
-      <view class="bar group">
-        <view class="group-title">{{section.title}} · {{section.rows.length}}</view>
-        <view wx:if="{{section.code && scene.phase === 'packing'}}" class="link" bindtap="chooseBox" data-code="{{section.code}}">{{box === section.code ? '当前箱' : '选此箱'}}</view>
-        <view wx:if="{{section.code && section.pending && scene.phase === 'unpacking'}}" class="link" bindtap="checkAll" data-code="{{section.code}}">整箱完好</view>
+    <block wx:if="{{scene.total}}">
+      <input class="input" value="{{list.query}}" bindinput="search" placeholder="搜索名称、规格或区别" confirm-type="search" />
+      <view class="bar filters">
+        <picker mode="selector" range="{{list.roomLabels}}" value="{{list.roomIndex}}" bindchange="chooseRoom">
+          <view class="link">{{list.roomLabels[list.roomIndex]}} ▾</view>
+        </picker>
+        <label>只看未完成 <switch checked="{{list.pendingOnly}}" bindchange="showPending" /></label>
       </view>
-      <view wx:for="{{section.rows}}" wx:key="id" class="row" data-id="{{item.id}}" bindtap="onRow">
+      <view class="bar" wx:if="{{list.active}}">
+        <text>显示 {{list.count}} / {{scene.total}} 条 · 进度按全部计算</text>
+        <view class="link" bindtap="clearFilters">清除筛选</view>
+      </view>
+      <view wx:if="{{!list.count}}" class="hint">没有符合条件的物品</view>
+    </block>
+    <view wx:for="{{scene.groups}}" wx:if="{{list.counts[sectionIndex]}}" wx:for-item="section" wx:for-index="sectionIndex" wx:key="key" class="card">
+      <view class="bar group">
+        <view class="group-title">{{section.title}} · {{list.active ? list.counts[sectionIndex] + ' / ' : ''}}{{section.rows.length}}</view>
+        <view wx:if="{{section.code && scene.phase === 'packing'}}" class="link" bindtap="chooseBox" data-code="{{section.code}}">{{box === section.code ? '当前箱' : '选此箱'}}</view>
+        <view wx:if="{{section.code && section.pending && scene.phase === 'unpacking'}}" class="link" bindtap="checkAll" data-code="{{section.code}}">整箱完好{{list.active ? '（含隐藏项）' : ''}}</view>
+      </view>
+      <view wx:for="{{section.rows}}" wx:if="{{list.visible[item.id]}}" wx:key="id" class="row" data-id="{{item.id}}" bindtap="onRow">
         <view class="mark {{item.pending ? '' : item.warning ? 'bad' : 'checked'}}">{{item.pending ? '' : item.warning ? '!' : '✓'}}</view>
         <view class="details">
-          <view class="name">{{item.title}}<text wx:if="{{item.quantity > 1}}"> × {{item.quantity}}</text></view>
+          <view class="name">{{item.title}}<text wx:if="{{list.merges[item.id].merged}}"> ×{{list.merges[item.id].quantity}}{{item.unit}}</text><text wx:elif="{{item.quantity > 1 || item.unit}}"> ×{{item.quantity}}{{item.unit}}</text></view>
+          <view wx:if="{{item.spec || item.distinction}}" class="spec">{{item.spec}} {{item.distinction}}</view>
+          <view wx:if="{{!list.merges[item.id].merged && list.editable[item.id] && scene.phase !== 'done'}}" class="link" catchtap="editDistinction" data-id="{{item.id}}">{{list.ambiguous[item.id] ? '同名，待补充区别' : '修改区别'}}</view>
+          <view wx:if="{{list.merges[item.id]}}" class="link" catchtap="toggleMerge" data-id="{{item.id}}">{{list.merges[item.id].merged ? '撤销合并' : '合并相同物品 · 预览'}}</view>
           <view wx:if="{{item.fragile || item.valuable}}" class="flags">{{item.fragile ? '易碎 ' : ''}}{{item.valuable ? '贵重' : ''}}</view>
           <view wx:if="{{scene.phase === 'sorting' && item.decision !== 'keep' && item.decision !== 'undecided'}}" class="link" catchtap="dispose" data-id="{{item.id}}" data-disposed="{{!!item.disposed_at}}">{{item.disposed_at ? '撤销处理' : '标为已处理'}}</view>
         </view>
@@ -84,7 +129,7 @@
       </view>
     </view>
     <button wx:if="{{phaseIndex < 3}}" class="primary" disabled="{{scene.completed < scene.total || blocked}}" bindtap="advance">
-      {{scene.completed < scene.total ? '还有 ' + (scene.total - scene.completed) + ' 件待确认' : '下一步 · ' + phaseNames[phaseIndex + 1]}}
+      {{scene.completed < scene.total ? '还有 ' + (scene.total - scene.completed) + ' 条待确认' : '下一步 · ' + phaseNames[phaseIndex + 1]}}
     </button>
     <view wx:else class="hint">核对结束。请通过 AI 查看报告，预览并确认后再写回物品库。</view>
   </block>

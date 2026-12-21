@@ -1,0 +1,485 @@
+const assert = require('node:assert/strict');
+const { createMoving } = require('../utils/moving');
+const storage = new Map();
+let modal, sheet, message;
+global.wx = {
+  getStorageInfoSync: () => ({ keys: [...storage.keys()] }),
+  getStorageSync: key => structuredClone(storage.get(key)),
+  setStorageSync: (key, value) => storage.set(key, structuredClone(value)),
+  removeStorageSync: key => storage.delete(key),
+  showToast: ({ title }) => { message = title; },
+  showModal: options => { modal = options; },
+  showActionSheet: options => { sheet = options; },
+};
+const tap = dataset => ({ currentTarget: { dataset } });
+const input = value => ({ detail: { value } });
+const cache = () => storage.get('moving_v1:alice');
+const turn = () => new Promise(resolve => setImmediate(resolve));
+function open(moving, app = { moving }) {
+  let screen;
+  global.getApp = () => app;
+  global.Page = def => { screen = { ...def, visible: true, setData(v) { Object.assign(this.data, v); } }; };
+  delete require.cache[require.resolve('../pages/moving/moving')];
+  require('../pages/moving/moving');
+  screen.onLoad({});
+  screen.render();
+  return screen;
+}
+function seed(count = 60, phase = 'packing') {
+  storage.clear();
+  modal = sheet = message = null;
+  storage.set('moving_owner_v1', 'alice');
+  const scene = { id: 's', title: '搬家', phase, version: 1 };
+  const boxes = {};
+  for (let i = 1; i <= 8; i++) boxes[i] = { scene_id: 's', code: 'A0' + i, target_room: '房间' + i };
+  boxes.other = { scene_id: 'other', code: '别的场景' };
+  const entries = {};
+  for (let i = 1; i <= count; i++) {
+    entries[i] = { id: String(i), scene_id: 's', version: 1, title: '物品' + i, quantity: 1,
+      decision: 'keep', pack_status: 'pending', unpack_status: 'pending' };
+  }
+  storage.set('moving_v1:alice', { format: 2, scenes: { s: scene }, entries, boxes, queue: [], cursor: '1' });
+}
+async function boxes() {
+  seed();
+  cache().entries[60].quantity = 12;
+  const literal = '\uFEFFA01';
+  cache().boxes[2].code = literal;
+  const page = open(createMoving());
+  const list = () => page.data.scene.boxList;
+  assert.equal(list().length, 8);
+  assert(list().every(b => b.count === 0 && b.room));
+  page.chooseBox(tap({ code: literal }));
+  page.onRow(tap({ id: '60' }));
+  assert.equal(cache().queue[0].patch.existing_box, literal);
+  assert.equal(list().find(b => b.code === literal).count, 12);
+  page.newBox();
+  modal.success({ confirm: true, content: ' A01 ' });
+  assert.match(message, /已存在/);
+  page.newBox();
+  modal.success({ confirm: true, content: ' B09 ' });
+  page.onRow(tap({ id: '60' }));
+  sheet.success({ tapIndex: 0 });
+  assert.equal(cache().queue[1].patch.box, 'B09');
+  assert.equal(list().find(b => b.code === literal).count, 0);
+  assert.equal(list().length, 9);
+  page.onUnload();
+}
+async function undoPack() {
+  seed(300);
+  const page = open(createMoving());
+  const row = tap({ id: '300' });
+  page.switchBox();
+  page.chooseBox(tap({ code: 'A01' }));
+  assert(!page.data.switchingBox);
+  page.onRow(row);
+  assert.equal(page.data.undo.title, '物品300');
+  assert.equal(page.data.queued, 1);
+  page.chooseBox(tap({ code: 'A02' }));
+  page.undoPack();
+  assert.equal(cache().queue[1].patch.pack_status, 'pending');
+  assert.equal(page.data.scene.completed, 0);
+  assert(!page.data.undo);
+  page.onRow(row);
+  page.chooseBox(tap({ code: 'A03' }));
+  page.onRow(row);
+  sheet.success({ tapIndex: 0 });
+  page.undoPack();
+  assert.equal(cache().queue[4].patch.existing_box, 'A02');
+  assert(!page.data.undo);
+  page.onRow(tap({ id: '1' }));
+  cache().entries[1].version++;
+  page.undoPack();
+  assert.match(message, /进度已变化/);
+  assert.equal(cache().queue.length, 6);
+  page.onUnload();
+  assert.equal(createMoving().snapshot().scene.completed, 2);
+}
+async function filters() {
+  for (const count of [60, 300]) {
+    seed(count, 'unpacking');
+    for (const r of Object.values(cache().entries)) {
+      Object.assign(r, { room: Number(r.id) % 2 ? '书房' : '主卧', pack_status: 'packed', box_id: '1' });
+    }
+    cache().entries[1].unpack_status = 'damaged';
+    const page = open(createMoving());
+    page.chooseRoom(input(page.data.list.options.indexOf('主卧')));
+    assert.equal(page.data.list.count, count / 2);
+    page.search(input(' 物品' + count));
+    page.showPending(input(true));
+    assert.equal(page.data.list.count, 1);
+    assert.equal(page.data.scene.total, count);
+    assert.equal(page.data.scene.completed, 1);
+    page.checkAll(tap({ code: 'A01' }));
+    assert.match(modal.content, /包含|包括筛选隐藏/);
+    assert(modal.content.includes('剩余 ' + (count - 1) + ' 件'));
+    modal.success({ confirm: true });
+    assert.equal(cache().queue[0].guard.rows.length, count);
+    assert.equal(page.data.list.count, 0);
+    assert.equal(page.data.scene.completed, count);
+    page.clearFilters();
+    assert.equal(page.data.list.count, count);
+    assert.equal(page.data.scene.groups[0].rows[0].unpack_status, 'damaged');
+    page.onUnload();
+  }
+  seed(1);
+  const client = createMoving(async (_, path) => {
+    if (path === '/me') return { sub: 'alice' };
+    assert(path.endsWith('since=0'));
+    return { cursor: '2', changes: [{ entity: 'scene_items', row: { ...cache().entries[1], snapshot: { location: '书房' } } }] };
+  });
+  await client.connect('test');
+  await client.sync();
+  assert.equal(cache().entries[1].room, '书房');
+}
+async function phases() {
+  seed(60, 'sorting');
+  let online = false, previews = 0, commits = 0;
+  const send = async (_, path, data) => {
+    if (path === '/me') return { sub: 'alice' };
+    if (!online) throw new Error('暂时离线');
+    if (path.startsWith('/sync/changes')) return { changes: [], cursor: '2' };
+    const scene = { ...cache().scenes.s, phase: data.to_phase, type: 'move', version: 2 };
+    if (data.dry_run) {
+      previews++;
+      return { scene, preview_token: 'preview' };
+    }
+    assert.equal(data.preview_token, 'preview');
+    commits++;
+    return { scene };
+  };
+  const client = createMoving(send);
+  await client.connect('test');
+  const page = open(client);
+  page.advance();
+  modal.success({ confirm: true });
+  await turn();
+  assert.equal(page.data.scene.phase, 'packing');
+  assert.equal(page.data.awaitingPhase.next, '打包');
+  page.onUnload();
+  const reboot = createMoving(send);
+  const next = open(reboot);
+  assert.equal(next.data.awaitingPhase.next, '打包');
+  wx.pageScrollTo = ({ scrollTop }) => assert.equal(scrollTop, 0);
+  next.continueAdvance();
+  assert(next.data.settings);
+  online = true;
+  await reboot.connect('test');
+  next.toggleSettings();
+  await next.refresh();
+  assert.equal(modal.title, '确认服务器预览');
+  modal.success({ confirm: false });
+  modal = null;
+  await next.refresh();
+  assert.equal(modal, null);
+  next.continueAdvance();
+  modal.success({ confirm: true });
+  await turn();
+  assert.equal(next.data.awaitingPhase, null);
+  assert.equal(next.data.queued, 0);
+  assert.equal(previews, 1);
+  assert.equal(commits, 1);
+  next.onUnload();
+}
+async function offlineUnpacking() {
+  seed(1, 'sorting');
+  const page = open(createMoving());
+  page.advance();
+  modal.success({ confirm: true });
+  page.chooseBox(tap({ code: 'A01' }));
+  page.onRow(tap({ id: '1' }));
+  page.advance();
+  modal.success({ confirm: true });
+  assert.equal(page.data.awaitingPhase.next, '拆箱核对');
+  page.onUnload();
+  const next = open(createMoving());
+  assert.equal(next.data.scene.phase, 'unpacking');
+  next.onRow(tap({ id: '1' }));
+  sheet.success({ tapIndex: 1 });
+  assert.equal(next.data.scene.groups[0].rows[0].unpack_status, 'damaged');
+  assert.equal(next.data.awaitingPhase.next, '拆箱核对');
+  assert.deepEqual(cache().queue.map(op => op.to_phase || op.patch.pack_status || op.patch.unpack_status),
+    ['packing', 'packed', 'unpacking', 'damaged']);
+  next.onUnload();
+}
+async function distinctions() {
+  seed(4);
+  const snapshots = [{ brand: '安', model: '65W', tags: ['白色'], location: '客厅' }, { model: '20W' }, {}, {}];
+  const rows = Object.values(cache().entries).map((row, i) => ({ ...row, title: '充电器', snapshot: snapshots[i] }));
+  const send = async (_, path, data) => {
+    if (path === '/me') return { sub: 'alice' };
+    if (path === '/sync/push') {
+      const [op] = data.operations;
+      assert.deepEqual(op.patch, { distinction: '手机用' });
+      assert.equal(op.guard.target, '3');
+      assert.equal(op.base_version, 1);
+      assert(!op.context);
+      rows[2].snapshot = op.patch;
+      rows[2].version++;
+      return { results: [{ client_op_id: op.client_op_id, row: rows[2], conflicts: [] }] };
+    }
+    return { cursor: '3', changes: rows.map(row => ({ entity: 'scene_items', row })) };
+  };
+  const client = createMoving(send);
+  await client.connect('test');
+  await client.sync();
+  const page = open(createMoving());
+  assert.deepEqual(page.data.list.ambiguous, { 3: true, 4: true });
+  page.search(input('65w 白色'));
+  assert.deepEqual(page.data.list.visible, { 1: true });
+  page.search(input('客厅'));
+  assert.equal(page.data.list.count, 0);
+  page.clearFilters();
+  page.editDistinction(tap({ id: '3' }));
+  modal.success({ confirm: true, content: ' 手机用 ' });
+  assert.equal(cache().queue.length, 1);
+  assert.equal(page.data.scene.completed, 0);
+  page.onUnload();
+  const reboot = createMoving(send);
+  const next = open(reboot);
+  next.search(input('手机用'));
+  assert.deepEqual(next.data.list.visible, { 3: true });
+  await reboot.connect('test');
+  await next.refresh();
+  assert.equal(cache().queue.length, 0);
+  assert.equal(cache().entries[3].distinction, '手机用');
+  assert.deepEqual(next.data.list.visible, { 3: true });
+  next.onUnload();
+}
+async function reliableIdentity() {
+  seed(4);
+  const known = { name: '同名', brand: null, model: null, size_hint: null, tags: [], unit: null, fragile: false, valuable: false };
+  const rows = Object.values(cache().entries);
+  rows.forEach(row => { row.title = '同名'; });
+  // The previous projection kept specs but omitted the inventory name.
+  cache().hasIdentityProjection = true;
+  const legacy = [null, null, null, [], null, false, false];
+  rows.forEach(row => { row.identity = legacy; });
+  const old = createMoving();
+  old.enqueue([{ id: '4', patch: { pack_status: 'packed', box: 'A01' } }]);
+  const firstID = cache().queue[0].client_op_id;
+  const offline = open(createMoving());
+  assert.deepEqual(offline.data.list.merges, {});
+  offline.toggleMerge(tap({ id: '1' }));
+  assert.equal(modal, null);
+  offline.chooseBox(tap({ code: 'A01' }));
+  offline.onRow(tap({ id: '3' }));
+  assert.equal(cache().queue.length, 2);
+  assert.equal(cache().queue[0].client_op_id, firstID);
+  offline.onUnload();
+  let interrupt = true;
+  let specs = [{ model: '65W' }, { model: '18W' }];
+  const client = createMoving(async (_, path, data) => {
+    if (path === '/me') return { sub: 'alice' };
+    if (path === '/sync/push') {
+      const [op] = data.operations;
+      return { results: [{ client_op_id: op.client_op_id, conflicts: [], row: { ...rows[op.id - 1], version: 2, pack_status: 'packed', box_id: '1' } }] };
+    }
+    if (path.endsWith('since=half')) throw new Error('断开');
+    if (!cache().hasNamedIdentityProjection) assert(path.endsWith('since=0'));
+    return { cursor: interrupt ? 'half' : 'full', has_more: interrupt, changes: specs.map((fields, i) => ({
+      entity: 'scene_items', row: { ...rows[i], snapshot: { ...known, ...fields } }
+    })) };
+  });
+  await client.connect('test');
+  await assert.rejects(client.sync(), /断开/);
+  assert.deepEqual(cache().entries[1].identity, legacy);
+  // Even individually refreshed rows cannot offer a merge before a full replay.
+  cache().entries[1].originalName = cache().entries[2].originalName = '同名';
+  assert.deepEqual(open(client).data.list.merges, {});
+  assert.equal(cache().cursor, '1');
+  assert.equal(client.snapshot().scene.completed, 2);
+  interrupt = false;
+  const page = open(client);
+  await page.refresh();
+  assert.equal(cache().entries[1].spec, '65W');
+  assert.deepEqual(page.data.list.merges, {});
+  for (specs of [[{ model: 'M' }, { size_hint: 'm' }], [{ model: 'Pro Max' }, { model: 'Pro', tags: ['Max'] }],
+    [{ brand: 'M' }, { model: 'M' }], [{ unit: '盒' }, { unit: '个' }], [{ unit: undefined }, { unit: undefined }]]) {
+    await page.refresh();
+    assert.equal(cache().entries[1].spec, cache().entries[2].spec);
+    assert.deepEqual(page.data.list.merges, {});
+  }
+  specs = [{ name: 'adapter 65W' }, { name: 'adapter 18W' }];
+  await page.refresh();
+  assert.deepEqual(page.data.list.merges, {});
+  assert.equal(cache().entries[1].spec, 'adapter 65W');
+  assert.equal(cache().entries[2].spec, 'adapter 18W');
+  specs = [{ name: 'adapter' }, { name: 'adapter' }];
+  await page.refresh();
+  page.toggleMerge(tap({ id: '1' }));
+  specs = [{}, {}];
+  await page.refresh();
+  modal.success({ confirm: true });
+  assert.match(message, /重新预览/);
+  specs = [{}, {}];
+  await page.refresh();
+  page.toggleMerge(tap({ id: '1' }));
+  specs = [{ unit: '盒' }, { unit: '盒' }];
+  await page.refresh();
+  modal.success({ confirm: true });
+  assert.match(message, /重新预览/);
+  page.toggleMerge(tap({ id: '1' }));
+  assert.match(modal.content, /×2盒/);
+  page.onUnload();
+
+  seed(2, 'sorting');
+  cache().entries[1].title = cache().entries[2].title;
+  const waiting = createMoving(async (_, path) => {
+    if (path === '/me') return { sub: 'alice' };
+    assert(path.endsWith('/advance'));
+    return { preview_token: 'proof', scene: { id: 's', phase: 'packing' } };
+  });
+  waiting.advance('s', 'sorting');
+  await waiting.connect('test');
+  await waiting.sync();
+  assert(waiting.snapshot().pendingAdvance);
+  assert.equal(cache().queue.length, 1);
+  assert.deepEqual(open(waiting).data.list.merges, {});
+}
+async function mergeRows() {
+  seed(3);
+  cache().hasNamedIdentityProjection = true;
+  for (const row of Object.values(cache().entries)) {
+    row.originalName = '杯子';
+    row.identity = [null, null, null, [], null, false, false];
+  }
+  cache().entries[3].identity[3] = ['蓝色'];
+  Object.assign(cache().entries[1], { title: '杯子', room: '书房', quantity: 2 });
+  Object.assign(cache().entries[2], { title: '杯子', room: '客厅' });
+  Object.assign(cache().entries[3], { title: '杯子', spec: '蓝色' });
+  const page = open(createMoving());
+  const first = tap({ id: '1' });
+  page.toggleMerge(first);
+  assert.match(modal.content, /2 条 → 杯子 ×3/);
+  modal.success({ confirm: false });
+  assert.equal(page.data.list.merges[1].merged, false);
+  page.toggleMerge(first);
+  cache().entries[2].quantity++;
+  modal.success({ confirm: true });
+  assert.match(message, /重新预览/);
+  assert.equal(page.data.list.merges[1].merged, false);
+  page.toggleMerge(first);
+  modal.success({ confirm: true });
+  assert.deepEqual(page.data.list.visible, { 1: true, 3: true });
+  assert.equal(cache().queue.length, 0);
+  page.onUnload();
+  const reboot = open(createMoving());
+  assert.equal(reboot.data.list.merges[1].quantity, 4);
+  assert.equal(reboot.data.list.merges[1].merged, true);
+  reboot.chooseRoom(input(reboot.data.list.options.indexOf('客厅')));
+  assert.deepEqual(reboot.data.list.visible, { 2: true });
+  assert.deepEqual(reboot.data.list.merges, {});
+  reboot.clearFilters();
+  reboot.chooseBox(tap({ code: 'A01' }));
+  reboot.onRow(first);
+  const ops = cache().queue;
+  assert.equal(ops.length, 2);
+  assert(ops[0].context.batch && ops[1].context.batch === ops[0].context.batch);
+  for (const op of ops) {
+    assert.equal(op.guard.target, op.id);
+    assert.equal(op.guard.rows.length, 1);
+    assert.equal(op.guard.rows[0].id, op.id);
+    assert.deepEqual(op.patch, { pack_status: 'packed', existing_box: 'A01' });
+  }
+  assert.equal(reboot.data.scene.completed, 2);
+  assert.equal(reboot.data.scene.boxList[0].count, 4);
+  reboot.undoPack();
+  assert.equal(cache().queue.length, 4);
+  assert.equal(reboot.data.scene.completed, 0);
+  reboot.toggleMerge(first);
+  assert.equal(reboot.data.list.merges[1].merged, false);
+  assert.equal(reboot.data.scene.total, 3);
+  reboot.onUnload();
+  let pushes = 0;
+  const client = createMoving(async (_, path, data) => {
+    if (path === '/me') return { sub: 'alice' };
+    if (path !== '/sync/push') return { cursor: '5', changes: [] };
+    pushes++;
+    assert.equal(data.operations.length, 2);
+    return { results: data.operations.map(op => {
+      assert.equal(op.guard.rows[0].version, pushes);
+      assert.equal(op.base_version, pushes);
+      return { client_op_id: op.client_op_id, conflicts: [], row: { ...cache().entries[op.id],
+        pack_status: op.patch.pack_status, box_id: pushes === 1 ? '1' : null, version: pushes + 1 } };
+    }) };
+  });
+  await client.connect('test');
+  await client.sync();
+  assert.equal(pushes, 2);
+  assert.equal(client.snapshot().queued, 0);
+  assert.equal(client.snapshot().scene.completed, 0);
+  assert.equal(cache().entries[1].quantity + cache().entries[2].quantity, 4);
+  const resumed = open(client);
+  resumed.toggleMerge(first);
+  client.disconnect();
+  modal.success({ confirm: true });
+  assert.equal(cache().merges.s.length, 0);
+  resumed.onUnload();
+}
+async function networkStatus() {
+  seed(60);
+  let app, change;
+  global.App = config => { app = config; };
+  wx.onNetworkStatusChange = fn => { change = fn; };
+  require('../app');
+  app.onLaunch();
+  const page = open(app.moving, app);
+  page.onShow();
+  change({ isConnected: false });
+  assert.equal(page.data.offline, true);
+  page.onHide();
+  assert.equal(app.movingNetwork, null);
+  page.onShow();
+  assert.equal(page.data.offline, true);
+  change({ isConnected: true });
+  assert.equal(page.data.offline, false);
+  await turn();
+  page.onUnload();
+}
+async function account() {
+  seed(1);
+  storage.set('checklists', [{ id: 'old', title: '旧清单' }]);
+  let calls = 0;
+  const client = createMoving(async (_, path) => {
+    calls++;
+    if (calls === 1) throw new Error('令牌已失效，请重新连接');
+    if (path === '/me') return { sub: 'alice' };
+    return { cursor: '2', changes: [] };
+  });
+  const page = open(client);
+  page.inputToken(input('bad'));
+  await page.connect();
+  assert.equal(calls, 0);
+  assert.match(message, /格式不对/);
+  const id = require('node:crypto').randomUUID();
+  page.inputToken(input(['qd', id, id, '0'.repeat(64)].join('.')));
+  await page.connect();
+  assert.match(message, /已失效/);
+  await page.connect();
+  assert(page.data.scene && !page.data.settings);
+  assert.equal(modal, null);
+  assert(!JSON.stringify([...storage]).includes(id));
+  page.toggleSettings();
+  page.migrate();
+  assert.equal(modal.title, '迁移本机清单');
+  page.clearTrial();
+  assert.match(modal.content, /无法离线查看/);
+  modal.success({ confirm: true });
+  assert(!cache());
+  assert(storage.has('checklists'));
+  page.onUnload();
+}
+(async () => {
+  await boxes();
+  await undoPack();
+  await filters();
+  await phases();
+  await offlineUnpacking();
+  await distinctions();
+  await reliableIdentity();
+  await mergeRows();
+  await networkStatus();
+  await account();
+  console.log('PASS moving flow');
+})().catch(err => { console.error(err); process.exitCode = 1; });

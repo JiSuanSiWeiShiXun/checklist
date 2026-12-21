@@ -1,8 +1,15 @@
 const { phases, phaseNames, labels } = require('../../utils/moving');
+const { filterList } = require('../../utils/moving-list');
 const store = require('../../utils/store');
 const app = getApp();
 const decisions = ['keep', 'sell', 'discard', 'donate', 'give_away', 'undecided'];
 const outcomes = ['ok', 'damaged', 'missing', 'found_later', 'pending'];
+
+function tokenFormat(value) {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const parts = value.trim().split('.');
+  return parts.length === 4 && parts[0] === 'qd' && uuid.test(parts[1]) && uuid.test(parts[2]) && /^[0-9a-f]{64}$/i.test(parts[3]);
+}
 
 function toast(title) {
   wx.showToast({ title, icon: 'none' });
@@ -10,13 +17,15 @@ function toast(title) {
 
 // Capture what the user saw, not whatever version happens to be cached when
 // a modal callback runs. Keep account and the input field off the wire.
-function intent({ owner, scene, box, existingBox, blocked }, scope, target = '') {
+function intent({ owner, scene, box, existingBox, blocked, list }, scope, target = '', undoIds) {
   if (!scene || blocked) return null;
+  const merge = scope === 'row' && list && list.merges[target];
+  const selection = new Set(undoIds || (merge && merge.merged ? merge.ids : [target]));
   const rows = [];
   for (const group of scene.groups) {
     if (scope === 'box' && target !== group.code) continue;
     for (const row of group.rows) {
-      if (scope === 'row' && target !== row.id) continue;
+      if (scope === 'row' && !selection.has(row.id)) continue;
       const status = scene.phase === 'sorting' ? row.decision :
         scene.phase === 'packing' ? row.pack_status : row.unpack_status;
       rows.push({ id: row.id, version: row.version, status, disposed: !!row.disposed_at,
@@ -25,6 +34,12 @@ function intent({ owner, scene, box, existingBox, blocked }, scope, target = '')
   }
   const guard = { scene: scene.id, version: scene.version, phase: scene.phase, scope, target, rows };
   return { owner, box: existingBox ? box : (box || '').trim(), existingBox: !!existingBox, guard };
+}
+
+function packedRow(scene, id, code) {
+  if (!scene || scene.phase !== 'packing') return null;
+  const group = scene.groups.find(g => g.code === code);
+  return group && group.rows.find(r => r.id === id && r.pack_status === 'packed');
 }
 
 Page({
@@ -38,15 +53,19 @@ Page({
   onShow() {
     this.visible = true;
     app.movingRefresh = () => this.refresh();
+    app.movingNetwork = offline => this.setData({ offline });
+    app.movingNetwork(!!app.networkOffline);
     this.render();
     this.refresh();
   },
   onHide() { this.leave(); },
   onUnload() { this.unloaded = true; this.leave(); },
   leave() {
+    this.clearUndo();
     this.visible = false;
     this.pat = '';
     app.movingRefresh = null;
+    app.movingNetwork = null;
   },
   onPullDownRefresh() {
     this.refresh().finally(() => wx.stopPullDownRefresh());
@@ -57,7 +76,12 @@ Page({
     const scene = view.scene;
     const changed = this.data.owner !== view.owner || (this.data.scene && this.data.scene.id) !== (scene && scene.id);
     this.selected = scene && scene.id;
-    this.setData({ ...view, ...(changed || view.blocked ? { box: '', existingBox: false } : {}), shortID: view.owner.slice(0, 8),
+    if (changed || view.blocked || !scene || scene.phase !== 'packing') {
+      this.clearUndo();
+      this.setData({ switchingBox: false });
+    } else if (this.data.undo && !this.canUndo(view)) this.clearUndo();
+    const reset = changed || !scene || this.data.scene.phase !== scene.phase;
+    this.setData({ ...view, list: scene ? filterList(scene, reset ? {} : this.data.list) : null, ...(changed || view.blocked ? { box: '', existingBox: false } : {}), shortID: view.owner.slice(0, 8),
       phaseIndex: scene ? phases.indexOf(scene.phase) : 0,
       progress: scene && scene.total ? Math.round(100 * scene.completed / scene.total) : 0 });
   },
@@ -69,7 +93,17 @@ Page({
     finally {
       if (!this.unloaded) this.setData({ syncing: false });
       this.render();
+      const preview = this.data.pendingAdvance;
+      if (this.visible && !this.data.settings && preview && preview.id !== this.shownPreview) this.confirmAdvance();
     }
+  },
+  continueAdvance() {
+    if (this.data.syncing || this.data.connecting) return;
+    if (!this.data.connected) {
+      this.setData({ settings: true });
+      wx.pageScrollTo({ scrollTop: 0 });
+    } else if (this.data.pendingAdvance) this.confirmAdvance();
+    else this.refresh();
   },
   toggleSettings() {
     this.pat = '';
@@ -78,6 +112,7 @@ Page({
   inputToken(e) { this.pat = e.detail.value; },
   async connect() {
     if (this.data.connecting || this.data.syncing) return;
+    if (!tokenFormat(this.pat || '')) return toast('令牌格式不对，请完整粘贴');
     this.setData({ connecting: true });
     try {
       await app.moving.connect(this.pat || '');
@@ -87,10 +122,6 @@ Page({
       this.setData({ settings: false, box: '', existingBox: false });
       this.render();
       await this.refresh();
-      if (this.visible && !this.data.obsolete && !this.data.migrated && this.data.hasLegacy && !store.get('moving_prompt:' + this.data.owner)) {
-        store.set('moving_prompt:' + this.data.owner, true);
-        this.migrate();
-      }
     } catch (err) { toast(err.message); }
     finally { if (!this.unloaded) this.setData({ connecting: false }); }
   },
@@ -127,7 +158,8 @@ Page({
   },
   confirmAdvance() {
     const preview = this.data.pendingAdvance;
-    if (!preview) return;
+    if (!preview || this.data.syncing || !this.visible) return;
+    this.shownPreview = preview.id;
     const report = preview.report;
     const summary = report ? ' 丢失 ' + report.missing.length + '，损坏 ' + report.damaged.length + '，未处理 ' + report.undisposed.length + '。' : '';
     wx.showModal({ title: '确认服务器预览', content: '「' + preview.title + '」将进入「' + preview.next + '」。' + summary + '确认同步？',
@@ -147,7 +179,7 @@ Page({
   },
   clearTrial() {
     const { owner } = this.data;
-    wx.showModal({ title: '清理试用缓存', content: '断开并删除账号 ' + owner + ' 在本机的搬家缓存。保留服务器数据、通用清单、分类和迁移备份。确认清理？',
+    wx.showModal({ title: '清理当前账号的搬家缓存', content: '断开并删除账号 ' + owner + ' 在本机的搬家缓存。重新联网并同步前，无法离线查看。保留服务器数据、通用清单、分类和迁移备份。确认清理？',
       confirmText: '清理', success: ({ confirm }) => {
         if (!confirm || !this.visible) return;
         try { app.moving.clearTrial(owner); this.pat = ''; this.render(); } catch (err) { toast(err.message); }
@@ -180,16 +212,71 @@ Page({
     this.setData({ box: '', existingBox: false });
     this.render();
   },
-  inputBox(e) { this.setData({ box: e.detail.value, existingBox: false }); },
-  chooseBox(e) { this.setData({ box: e.currentTarget.dataset.code, existingBox: true }); },
-  submit(action, updates, askAgain) {
+  filter(changes) {
+    if (this.data.scene) this.setData({ list: filterList(this.data.scene, changes) });
+  },
+  search(e) { this.filter({ ...this.data.list, query: e.detail.value }); },
+  chooseRoom(e) { this.filter({ ...this.data.list, room: this.data.list.options[Number(e.detail.value)] }); },
+  showPending(e) { this.filter({ ...this.data.list, pendingOnly: e.detail.value }); },
+  clearFilters() { this.filter({}); },
+  switchBox() { this.setData({ switchingBox: !this.data.switchingBox }); },
+  inputBox(e) { this.setData({ box: e.detail.value.trim(), existingBox: false, switchingBox: false }); },
+  newBox() {
+    const { owner, scene } = this.data;
+    wx.showModal({ title: '新箱', editable: true, placeholderText: '输入箱号，如 A01，首次装入时创建',
+      success: ({ confirm, content }) => {
+        if (!confirm || !this.visible || this.data.owner !== owner || this.data.blocked || !this.data.scene ||
+            this.data.scene.id !== scene.id || this.data.scene.phase !== 'packing') return;
+        const code = (content || '').trim();
+        if (!code || code.length > 24) return toast('请输入 1 至 24 个字符的箱号');
+        if (this.data.scene.boxList.some(b => b.code === code)) return toast('箱号已存在，请直接选箱');
+        this.inputBox({ detail: { value: code } });
+      } });
+  },
+  chooseBox(e) { this.setData({ box: e.currentTarget.dataset.code, existingBox: !!e.currentTarget.dataset.code, switchingBox: false }); },
+  clearUndo() {
+    clearTimeout(this.undoTimer);
+    if (this.data.undo && !this.unloaded) this.setData({ undo: null });
+  },
+  offerUndo(action) {
+    const before = action.guard.rows[0];
+    const row = packedRow(this.data.scene, before.id, action.box);
+    if (!row || (before.status === 'packed' && before.code === action.box)) return;
+    const patch = { pack_status: before.status };
+    if (before.status === 'packed') patch.existing_box = before.code;
+    this.clearUndo();
+    const members = action.guard.rows.map(({ id }) => ({ id, version: packedRow(this.data.scene, id, action.box).projectedVersion }));
+    this.setData({ undo: { owner: action.owner, scene: action.guard.scene, id: row.id, title: row.title,
+      code: action.box, members, patch } });
+    this.undoTimer = setTimeout(() => this.clearUndo(), 4500);
+  },
+  canUndo(view) {
+    const undo = this.data.undo;
+    if (!undo || view.blocked || view.owner !== undo.owner || !view.scene || view.scene.id !== undo.scene) return false;
+    return undo.members.every(({ id, version }) => {
+      const row = packedRow(view.scene, id, undo.code);
+      return row && (row.projectedVersion || row.version) === version;
+    });
+  },
+  undoPack() {
+    if (!this.canUndo(this.data) || !this.canUndo(app.moving.snapshot(this.selected))) {
+      this.clearUndo();
+      return toast('进度已变化，请重新核对');
+    }
+    const { id, patch, members } = this.data.undo;
+    const ids = members.map(m => m.id);
+    this.submit(intent(this.data, 'row', id, ids), [{ id, patch }], null, ids);
+  },
+  submit(action, updates, askAgain, undoIds) {
     if (!action || !this.visible) return;
     const { scene, phase, scope, target } = action.guard;
     try {
       // Refresh from the durable projection as well: a sync can have published
       // changes before its page callback has had a chance to render them.
-      const current = intent(this.data, scope, target);
-      const latest = intent({ ...app.moving.snapshot(this.selected), box: this.data.box, existingBox: this.data.existingBox }, scope, target);
+      const current = intent(this.data, scope, target, undoIds);
+      const view = app.moving.snapshot(this.selected);
+      const list = view.scene && scope === 'row' && filterList(view.scene, this.data.list);
+      const latest = intent({ ...view, list, box: this.data.box, existingBox: this.data.existingBox }, scope, target, undoIds);
       const expected = JSON.stringify(action);
       if (expected !== JSON.stringify(current) || expected !== JSON.stringify(latest)) {
         this.render();
@@ -198,10 +285,57 @@ Page({
             latest.guard.phase === phase && current && current.owner === action.owner && current.guard.scene === scene) askAgain();
         return;
       }
+      if (updates && scope === 'row' && action.guard.rows.length > 1) {
+        updates = action.guard.rows.map(({ id }) => ({ id, patch: updates[0].patch }));
+      }
       if (updates || scope === 'box') app.moving.enqueue(updates, action);
       else app.moving.advance(scene, phase, action);
-      this.render(); this.refresh();
+      this.render();
+      if (!undoIds && updates && updates[0].patch.pack_status === 'packed') this.offerUndo(action);
+      this.refresh();
     } catch (err) { toast(err.message); }
+  },
+  toggleMerge(e) {
+    const { id } = e.currentTarget.dataset;
+    const { owner, scene, list } = this.data;
+    const merge = list.merges[id];
+    if (!merge) return;
+    const apply = () => {
+      if (!this.visible) return;
+      const latest = app.moving.snapshot(this.selected);
+      const current = latest.scene && filterList(latest.scene, this.data.list).merges[id];
+      if (owner !== latest.owner || !current || latest.scene.id !== scene.id || scene.phase !== latest.scene.phase ||
+          merge.key !== current.key || merge.merged !== current.merged) {
+        this.render();
+        return toast('清单已变化，请重新预览');
+      }
+      try { app.moving.setMerge(owner, scene.id, merge.key, !merge.merged); this.render(); }
+      catch (err) { toast(err.message); }
+    };
+    if (merge.merged) return apply();
+    const group = scene.groups.find(g => g.rows.some(r => r.id === id));
+    const row = group.rows.find(r => r.id === id);
+    const title = [row.title, row.spec, row.distinction].filter(Boolean).join(' ');
+    const usage = merge.ids.length > 200 ? '超过 200 条，操作前需撤销合并。' : '点这一行将一起操作。';
+    wx.showModal({ title: '合并预览', confirmText: '合并显示',
+      content: `${group.title} · ${row.label}\n${merge.ids.length} 条 → ${title} ×${merge.quantity}${row.unit || ''}\n确认是无需区分的相同物品？仅在本机合并显示，不删除原记录，可随时撤销。${usage}`,
+      success: ({ confirm }) => { if (confirm) apply(); } });
+  },
+  editDistinction(e) {
+    const { id } = e.currentTarget.dataset;
+    const action = intent(this.data, 'row', id);
+    if (!action || action.guard.rows.length !== 1 || action.guard.phase === 'done') return;
+    const find = scene => scene && scene.groups.reduce((found, g) => found || g.rows.find(r => r.id === id), null);
+    const row = find(this.data.scene);
+    wx.showModal({ title: '补充区别', editable: true, content: row.distinction || '', placeholderText: '如：65W 白色、手机用（仅本次搬家）',
+      success: ({ confirm, content }) => {
+        if (!confirm || !this.visible) return;
+        const distinction = (content || '').trim();
+        if (!distinction || Array.from(distinction).length > 60) return toast('请输入 1 至 60 个字');
+        const latest = find(app.moving.snapshot(this.selected).scene);
+        if (!latest || latest.distinction !== row.distinction) return toast('区别已变化，请重新核对');
+        if (distinction !== row.distinction) this.submit(action, [{ id, patch: { distinction } }]);
+      } });
   },
   onRow(e, ask = false) {
     const { id } = e.currentTarget.dataset;
@@ -249,10 +383,12 @@ Page({
   askBox(code) {
     const action = intent(this.data, 'box', code);
     if (!action) return;
-    const count = action.guard.rows.filter(r => r.status === 'pending').length;
+    const group = this.data.scene.groups.find(g => g.code === code);
+    const count = group && group.rows.reduce((n, r) => n + (r.pending ? r.quantity || 1 : 0), 0);
     if (!count) return;
     if (action.guard.rows.length > 2000) return toast('整箱超过 2000 件，请逐件核对');
-    wx.showModal({ title: '整箱核对', content: '将 ' + code + ' 剩余 ' + count + ' 件标为完好？已记录的异常会保留。',
+    const scope = this.data.list.active ? '核对整箱，包括筛选隐藏的物品。' : '';
+    wx.showModal({ title: '整箱核对', content: scope + '将 ' + code + ' 剩余 ' + count + ' 件标为完好？已记录的异常会保留。',
       success: ({ confirm }) => { if (confirm) this.submit(action, null, () => this.askBox(code)); } });
   },
   advance() {

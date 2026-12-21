@@ -172,3 +172,30 @@ test('moving page asks before saving a deleted copy', async () => {
   modal.success({confirm:true}); await new Promise(setImmediate);
   assert(copied); assert(moving.snapshot().migrated);
 });
+
+test('tree checkbox and label bubble once; disclosure stops before the row', () => {
+  const markup = require('node:fs').readFileSync(require.resolve('../components/tree-item/tree-item.wxml'), 'utf8');
+  let methods;
+  global.Component = definition => { methods = definition.methods; };
+  require('../components/tree-item/tree-item');
+  const emitted = [];
+  const context = { data: { node: { id: 'leaf' } }, triggerEvent: name => emitted.push(name) };
+  function tap(classes) {
+    for (const name of classes) {
+      const tag = markup.match(new RegExp('<[^>]+class="' + name + '(?: |\")[^>]*>'))[0];
+      const handlers = [...tag.matchAll(/(bind|catch):?tap="(\w+)"/g)];
+      assert(handlers.length <= 1);
+      for (const [, type, fn] of handlers) {
+        methods[fn].call(context);
+        if (type === 'catch') return;
+      }
+    }
+  }
+  tap(['checkbox-box', 'checkbox-wrapper', 'tree-row']);
+  assert.deepEqual(emitted, ['toggle']);
+  tap(['tree-label', 'checkbox-wrapper', 'tree-row']);
+  assert.deepEqual(emitted, ['toggle', 'toggle']);
+  context.data.node.children = [{ id: 'child' }];
+  tap(['tree-icon', 'tree-row']);
+  assert.deepEqual(emitted, ['toggle', 'toggle', 'collapse']);
+});

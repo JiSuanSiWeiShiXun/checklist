@@ -144,7 +144,12 @@ func TestMoveMCP(t *testing.T) {
 	c := newClient(t)
 	equal(t, len(array(c.rpc("tools/list", obj{})["tools"])), 21)
 	equal(t, c.call("whoami", obj{})["sub"], c.owner)
-	c.call("create_items", obj{"items": []obj{{"name": "电视", "location": "旧家/客厅", "price": 99.5}, {"name": "书"}, {"name": "书"}}})
+	proposal := obj{"items": []obj{{"name": "电视", "location": "旧家/客厅", "price": 99.5}, {"name": "书"}, {"name": "书"}}}
+	review := c.call("create_items", proposal)
+	equal(t, object(array(review["possible_duplicates"])[0])["input_numbers"], []int{2, 3})
+	equal(t, len(array(c.get("items")["items"])), 0)
+	proposal["duplicate_review"] = review["duplicate_review"]
+	c.call("create_items", proposal)
 	equal(t, c.call("get_item", obj{"item": "书"}, true)["code"], "ambiguous")
 	sc := c.call("create_scene", obj{"type": "move", "title": "搬家", "to_location": "新家"})
 	id := str(sc, "id")

@@ -51,6 +51,16 @@ func (a *service) box(sc obj, ref string, create bool) obj {
 func (a *service) patchEntry(sc, e, m obj, action string) obj {
 	expect(e, m)
 	require(len(m) > 0)
+	if _, ok := m["distinction"]; ok {
+		// A scene-local annotation, not an unrestricted snapshot replacement.
+		check(m, "distinction")
+		require(sc["type"] == "move" && sc["archived"] != true && slices.Contains([]string{"sorting", "packing", "unpacking"}, str(sc, "phase")))
+		text := strings.TrimSpace(str(m, "distinction"))
+		require(text != "" && len([]rune(text)) <= 60)
+		snap := maps.Clone(object(e["snapshot"]))
+		snap["distinction"] = text
+		return a.save("scene_items", e, obj{"snapshot": snap}, action)
+	}
 	switch sc["phase"] {
 	case "active":
 		check(m, "checked collapsed indeterminate title quantity sort")

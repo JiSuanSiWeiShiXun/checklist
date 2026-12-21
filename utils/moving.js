@@ -68,6 +68,19 @@ function apply(state, entity, row) {
     if (row.deleted_at) delete state.entries[id];
     else {
       const entry = pick(row, 'id scene_id title quantity version decision disposed_at pack_status box_id unpack_status');
+      const snap = row.snapshot || {};
+      entry.room = snap.location || '';
+      entry.originalName = snap.name || '';
+      const fields = [snap.name !== row.title && snap.name, snap.brand, snap.model, ...(snap.tags || []), snap.size_hint && snap.size_hint.toUpperCase()];
+      entry.spec = Array.from(new Set(fields.filter(Boolean))).join(' ');
+      entry.distinction = snap.distinction || '';
+      // Null is a known empty field. Missing keys in historical snapshots
+      // cannot be inferred from today's inventory or from display text.
+      const identity = ['brand', 'model', 'size_hint', 'tags', 'unit', 'fragile', 'valuable'];
+      if (identity.every(k => snap[k] !== undefined) && Array.isArray(snap.tags)) {
+        entry.identity = identity.map(k => snap[k]);
+      }
+      entry.unit = snap.unit || '';
       entry.fragile = !!(row.snapshot && row.snapshot.fragile);
       entry.valuable = !!(row.snapshot && row.snapshot.valuable);
       state.entries[id] = entry;
@@ -98,7 +111,11 @@ function project(state) {
       for (const row of pendingRows(op)) {
         if (state.entries[row.id]) state.entries[row.id].unpack_status = 'ok';
       }
-    } else if (state.entries[op.id]) applyPatch(state.entries[op.id], op);
+    } else if (state.entries[op.id]) {
+      const row = applyPatch(state.entries[op.id], op);
+      // Stable across acknowledgements of our own edits, never sent as a guard.
+      row.projectedVersion = (row.projectedVersion || row.version) + 1;
+    }
   });
   return state;
 }
@@ -109,7 +126,14 @@ function project(state) {
 function dependents(queue) {
   const head = queue[0];
   const entries = new Set([head.id]);
-  const batches = new Set();
+  // If a later atomic batch depends on this entry, retain/drop the whole
+  // batch even when the affected member isn't first in its request.
+  const members = new Map();
+  for (const op of queue) {
+    if (!op.context.batch) continue;
+    if (!members.has(op.context.batch)) members.set(op.context.batch, []);
+    members.get(op.context.batch).push(op.id);
+  }
   let crossed = false;
   return queue.filter(op => {
     if (op.context.scene !== head.context.scene) return false;
@@ -118,17 +142,17 @@ function dependents(queue) {
       for (const row of pendingRows(op)) entries.add(row.id);
       return true;
     }
-    // Older caches stored one operation per pending member.
-    if (op.context.batch && (entries.has(op.id) || (op.guard && op.guard.rows.some(r => entries.has(r.id))))) {
-      batches.add(op.context.batch);
+    const batch = members.get(op.context.batch);
+    if (batch && (batch.some(id => entries.has(id)) || (op.guard && op.guard.rows.some(r => entries.has(r.id))))) {
+      for (const id of batch) entries.add(id);
+      members.delete(op.context.batch);
     }
-    if (batches.has(op.context.batch)) entries.add(op.id);
     return crossed || entries.has(op.id);
   });
 }
 function describe(row, boxes) {
   const box = row.box || (boxes[row.box_id] || {}).code || row.box_id;
-  return [row.title, labels[row.decision], row.disposed_at ? '已处理' : '未处理',
+  return [row.title, row.spec, row.distinction || (row.snapshot && row.snapshot.distinction), labels[row.decision], row.disposed_at ? '已处理' : '未处理',
     labels[row.pack_status] || '待打包', box && '箱号 ' + box,
     labels[row.unpack_status] || '待核对'].filter(Boolean).join(' · ');
 }
@@ -172,11 +196,26 @@ function group(state, id) {
     if (pending) section.pending++;
     else completed++;
     const label = labels[status] || (phase === 'packing' ? '待打包' : '待核对');
-    section.rows.push({ ...row, label: label + (row.disposed_at ? ' · 已处理' : ''), pending,
+    // Push acknowledgements can refresh individual rows before a full replay.
+    section.rows.push({ ...row, identity: state.hasNamedIdentityProjection ? row.identity : undefined, label: label + (row.disposed_at ? ' · 已处理' : ''), pending,
       warning: status === 'damaged' || status === 'missing' });
   });
   const list = Array.from(groups.values()).sort((a, b) => a.code.localeCompare(b.code));
-  return { ...scene, phaseName: phaseNames[phases.indexOf(phase)], total, completed, groups: list };
+  // A local new box may not have a server id until the first pack is acknowledged.
+  const boxes = new Map();
+  if (phase === 'packing') {
+    for (const box of Object.values(state.boxes)) {
+      if (box.scene_id === id) boxes.set(box.code, { code: box.code, room: box.target_room || '', count: 0 });
+    }
+    for (const section of list) {
+      if (!section.code) continue;
+      const box = boxes.get(section.code) || { code: section.code, room: '' };
+      box.count = section.rows.reduce((n, row) => n + (row.quantity || 1), 0);
+      boxes.set(box.code, box);
+    }
+  }
+  const boxList = Array.from(boxes.values()).sort((a, b) => a.code.localeCompare(b.code));
+  return { ...scene, merges: (state.merges || {})[id] || [], boxList, phaseName: phaseNames[phases.indexOf(phase)], total, completed, groups: list };
 }
 
 function createMoving(send = request) {
@@ -190,7 +229,7 @@ function createMoving(send = request) {
   function snapshot(id) {
     const state = cacheFor(owner);
     if (!state) return { owner, connected: !!token, obsolete: true, scenes: [], scene: null, queued: 0,
-      conflict: null, blocked: false, pendingAdvance: null, discardList: [], rejected: null, serverSummary: '' };
+      conflict: null, blocked: false, awaitingPhase: null, pendingAdvance: null, discardList: [], rejected: null, serverSummary: '' };
     const rejected = state.rejected && state.rejected[0];
     const discarded = state.blocked ? dependents(state.queue) : [];
     const conflict = state.conflict;
@@ -202,7 +241,11 @@ function createMoving(send = request) {
     const scenes = Object.values(state.scenes).filter(s => !s.archived);
     const selected = scenes.find(s => s.id === id) || scenes[0];
     const scene = selected ? group(state, selected.id) : null;
-    return { owner, connected: !!token, scenes, scene, queued: state.queue.length, obsolete: false,
+    // Projected phase can be several confirmations ahead of the server.
+    const advances = state.blocked ? [] : state.queue.filter(op => op.to_phase);
+    const local = advances.reverse().find(op => scene && op.scene === scene.id) || advances[advances.length - 1];
+    const awaitingPhase = local ? { title: local.context.sceneTitle, next: phaseNames[phases.indexOf(local.to_phase)] } : null;
+    return { owner, connected: !!token, scenes, scene, awaitingPhase, queued: state.queue.length, obsolete: false,
       discardList: describeList(discarded, state),
       rejected: rejected ? { id: rejected[0].client_op_id, title: rejected[0].context.sceneTitle,
         list: describeList(rejected, state) } : null,
@@ -231,6 +274,16 @@ function createMoving(send = request) {
     owner = '';
     token = '';
   }
+  function setMerge(account, scene, key, merged) {
+    if (!owner || account !== owner) throw new Error('请重新核对账号');
+    const state = load(owner);
+    if (!state.merges) state.merges = {};
+    const keys = new Set(state.merges[scene] || []);
+    if (merged) keys.add(key);
+    else keys.delete(key);
+    state.merges[scene] = Array.from(keys);
+    save(owner, state);
+  }
   function enqueue(updates, action) {
     if (action && action.owner !== owner) throw new Error('账号已变化，请重新核对');
     const guard = action && action.guard;
@@ -246,6 +299,8 @@ function createMoving(send = request) {
       save(owner, state);
       return;
     }
+    const batch = guard && guard.scope === 'row' && guard.rows.length > 1 ? generateUUID() : null;
+    if (batch && (guard.rows.length > 200 || guard.rows.length !== updates.length)) throw new Error('超过批量上限，请撤销合并后逐条操作');
     const versions = guard && new Map(guard.rows.map(row => [row.id, row.version]));
     const entries = {};
     updates.forEach(({ id }) => { entries[id] = { ...state.entries[id] }; });
@@ -255,13 +310,17 @@ function createMoving(send = request) {
       if (!row || (guard && (row.scene_id !== guard.scene || versions.get(id) !== row.version))) {
         throw new Error('物品已变更，请刷新');
       }
-      const context = pick(projected.entries[id], 'title decision disposed_at pack_status box_id box unpack_status');
+      const context = pick(projected.entries[id], 'title spec distinction decision disposed_at pack_status box_id box unpack_status');
       context.account = owner;
       context.scene = row.scene_id;
       context.sceneTitle = state.scenes[row.scene_id].title || row.scene_id;
       const op = { context, entity: 'scene_items', id, patch, base_version: row.version,
         updated_at: new Date().toISOString(), client_op_id: generateUUID() };
-      if (guard && index === 0) op.guard = guard;
+      if (batch) {
+        if (guard.rows[index].id !== id) throw new Error('物品已变更，请刷新');
+        context.batch = batch;
+        op.guard = { ...guard, target: id, rows: [guard.rows[index]] };
+      } else if (guard && index === 0) op.guard = guard;
       applyPatch(projected.entries[id], op);
       state.queue.push(op);
     });
@@ -281,6 +340,9 @@ function createMoving(send = request) {
     save(owner, state);
   }
   async function pull(cache, account, pat) {
+    // Older projections dropped names or specs. Replay only into this private
+    // pull copy, after pending writes; a failed replay never publishes a cursor.
+    if (!cache.hasNamedIdentityProjection) cache.cursor = '0';
     let page;
     do {
       page = await send(pat, '/sync/changes?limit=100&since=' + encodeURIComponent(cache.cursor));
@@ -408,7 +470,7 @@ function createMoving(send = request) {
       await pull(cache, account, pat);
       const state = load(account);
       const { scenes, boxes, entries, cursor } = cache;
-      save(account, { ...state, scenes, boxes, entries, cursor });
+      save(account, { ...state, scenes, boxes, entries, cursor, hasNamedIdentityProjection: true });
       if (!state.queue.length) break;
     }
   }
@@ -444,7 +506,7 @@ function createMoving(send = request) {
       const latest = load(account);
       if (!latest.blocked || latest.queue[0].client_op_id !== id) throw new Error('请重新核对');
       save(account, { ...latest, scenes: state.scenes, boxes: state.boxes, entries: state.entries,
-        cursor: state.cursor, queue: latest.queue.filter(op => !drop.has(op.client_op_id)), blocked: false, conflict: null, boxMessage: null });
+        cursor: state.cursor, hasNamedIdentityProjection: true, queue: latest.queue.filter(op => !drop.has(op.client_op_id)), blocked: false, conflict: null, boxMessage: null });
     }).finally(() => { running = null; });
     return running;
   }
@@ -502,7 +564,7 @@ function createMoving(send = request) {
     if (migration === batch) migration = null;
     return result.scenes.length;
   }
-  return { connect, disconnect, snapshot, enqueue, advance, sync, previewMigration, migrate, resetTrial, clearTrial, withdrawRejected, resetBlocked, approveAdvance };
+  return { connect, disconnect, snapshot, setMerge, enqueue, advance, sync, previewMigration, migrate, resetTrial, clearTrial, withdrawRejected, resetBlocked, approveAdvance };
 }
 
 module.exports = { createMoving, phases, phaseNames, labels };

@@ -20,7 +20,7 @@ var tools = []toolSpec{
 	{"upsert_location", "逐层建立位置路径（如 新家/主卧）；地址只写根节点", "path", "address", false, false},
 	{"search_items", "搜索物品，location 是路径或 ID", "", "query location category status tags limit cursor", true, false},
 	{"get_item", "查看单件物品详情", "item", "", true, false},
-	{"create_items", "批量录入物品；name 必填，location 用路径，price 单位元", "items", "", false, false},
+	{"create_items", "批量录入物品；name 必填，location 用路径，price 单位元。遇到 possible_duplicates 时整批未写入，须先问用户，确认另建后才传 duplicate_review 并补充区别", "items", "duplicate_review", false, false},
 	{"update_item", "修改指定物品字段", "item patch", "expected_version", false, false},
 	{"delete_item", "软删除物品", "item", "expected_version", false, true},
 	{"list_scenes", "列出场景", "", "type phase include_archived limit cursor", true, false},
@@ -111,6 +111,8 @@ func (s server) mcp() http.Handler {
 			if p != nil {
 				out = p.data
 				summary = "操作未执行：" + str(out, "message")
+			} else if out["possible_duplicates"] != nil {
+				summary = str(out, "message")
 			} else if out["dry_run"] == true {
 				summary = "预览完成，未写入。"
 			}
@@ -153,7 +155,7 @@ func (a *service) tool(name string, m obj) obj {
 		}
 		return a.remove("items", it, m)
 	case "create_items":
-		return a.createItems(array(m["items"]))
+		return a.reviewItems(array(m["items"]), str(m, "duplicate_review"))
 	case "create_scene":
 		return a.edit("scenes", nil, m)
 	case "undo_last":
@@ -196,4 +198,42 @@ func (a *service) tool(name string, m obj) obj {
 	}
 	fail(400, "invalid_tool_action")
 	return nil
+}
+
+// Check the whole proposal before any writes (including location creation).
+// The per-owner transaction lock also covers checking a prior review against
+// the current candidate IDs and versions. Permit the AI to add specifications.
+func (a *service) reviewItems(items []any, reviewed string) obj {
+	names := make([]string, len(items))
+	positions := map[string][]int{}
+	for i, v := range items {
+		name := strings.TrimSpace(str(object(v), "name"))
+		require(name != "")
+		names[i] = name
+		positions[name] = append(positions[name], i+1)
+	}
+	candidates := map[string][]obj{}
+	for _, row := range a.rows("items", "AND name = ANY($2::text[])", names) {
+		name := str(row, "name")
+		candidate := obj{}
+		for _, field := range []string{"id", "version", "brand", "model", "size_hint", "tags", "quantity", "status"} {
+			candidate[field] = row[field]
+		}
+		candidates[name] = append(candidates[name], candidate)
+	}
+	duplicates := []obj{}
+	for i, name := range names {
+		numbers := positions[name]
+		if numbers[0] == i+1 && (len(numbers) > 1 || len(candidates[name]) > 0) {
+			duplicates = append(duplicates, obj{"name": name, "input_numbers": numbers, "existing": candidates[name]})
+		}
+	}
+	if len(duplicates) > 0 || reviewed != "" {
+		review := fmt.Sprintf("%x", digest(string(encode([]any{a.OwnerID, names, duplicates}))))
+		if review != reviewed {
+			return obj{"count": 0, "possible_duplicates": duplicates, "duplicate_review": review,
+				"message": "未写入。请先问用户：是同一件（不新增）、数量加一（用 ID 和 expected_version 更新 quantity），还是另一件（补充品牌、型号或颜色、用途标签，确认后携带 duplicate_review 另建）？候选变化时请重新核对。"}
+		}
+	}
+	return a.createItems(items)
 }
