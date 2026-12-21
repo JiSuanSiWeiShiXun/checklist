@@ -309,8 +309,13 @@ function createMoving(send = request) {
     const scene = selected ? group(state, selected.id) : null;
     // Projected phase can be several confirmations ahead of the server.
     const advances = state.blocked ? [] : state.queue.filter(op => op.to_phase);
-    const local = advances.reverse().find(op => scene && op.scene === scene.id) || advances[advances.length - 1];
+    const first = advances[0];
+    const local = advances.reverse().find(op => scene && op.scene === scene.id) || first;
     const awaitingPhase = local ? { title: local.context.sceneTitle, next: phaseNames[phases.indexOf(local.to_phase)] } : null;
+    const pendingAdvance = pending && pending.account === owner ? pending.view : null;
+    if (awaitingPhase && pendingAdvance) {
+      awaitingPhase.review = `核对服务器预览 · 「${pendingAdvance.title}」${pendingAdvance.next}`;
+    }
     return { owner, connected: !!token, scenes, scene, awaitingPhase, queued: state.queue.length, obsolete: false,
       discardList: describeList(discarded, state),
       rejected: rejected ? { id: rejected[0].client_op_id, title: rejected[0].context.sceneTitle,
@@ -318,7 +323,7 @@ function createMoving(send = request) {
       blockedTitle: discarded.length ? discarded[0].context.sceneTitle : '',
       serverSummary: conflict ? conflict.serverText : state.boxMessage || '请重新获取服务器进度',
       migrated: !!state.migrated, conflict, blocked: !!state.blocked, blockedID: state.blocked && state.queue.length ? state.queue[0].client_op_id : null,
-      pendingAdvance: pending && pending.account === owner ? pending.view : null };
+      pendingAdvance };
   }
   async function connect(value) {
     if (running) throw new Error('请等待同步完成');

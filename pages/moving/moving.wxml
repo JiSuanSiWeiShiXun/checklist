@@ -10,7 +10,7 @@
     <view wx:if="{{awaitingPhase}}" class="notice phase-status" bindtap="continueAdvance">
       <view class="phase-title">{{awaitingPhase.title}}</view>
       <view>已在本机进入{{awaitingPhase.next}}，{{pendingAdvance ? '待确认' : '待联网确认'}}</view>
-      <view wx:if="{{!settings}}" class="link">{{syncing ? '正在同步' : pendingAdvance ? '核对服务器预览 · ' + pendingAdvance.next : connected ? '继续确认' : '重新连接并确认'}}</view>
+      <view wx:if="{{!settings}}" class="link">{{syncing ? '正在同步' : pendingAdvance ? awaitingPhase.review : connected ? '继续确认' : '重新连接并确认'}}</view>
     </view>
     <block wx:if="{{scene && scene.phase === 'packing' && !settings}}">
       <view class="bar">

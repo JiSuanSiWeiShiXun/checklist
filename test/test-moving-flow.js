@@ -197,6 +197,34 @@ async function phases() {
   assert.equal(commits, 1);
   next.onUnload();
 }
+async function twoPreviews() {
+  seed(0);
+  cache().scenes.s.title = '第一张';
+  cache().scenes.b = { id: 'b', title: '第二张', phase: 'packing', version: 1 };
+  const client = createMoving(async (_, path, data) => {
+    if (path === '/me') return { sub: 'alice' };
+    assert(path.endsWith('/advance'));
+    const scene = cache().scenes[path.split('/')[2]];
+    return { scene: { ...scene, type: 'move', phase: data.to_phase, version: scene.version + 1 }, preview_token: 'preview' };
+  });
+  client.advance('s', 'packing');
+  client.advance('b', 'packing');
+  client.advance('b', 'unpacking');
+  const page = open(client);
+  page.chooseScene(input(1));
+  assert.equal(page.data.awaitingPhase.next, '核对结果');
+  await client.connect('test');
+  await page.refresh();
+  modal.success({ confirm: false });
+  assert.equal(page.data.awaitingPhase.title, '第二张');
+  assert.match(page.data.awaitingPhase.review, /第一张.*拆箱核对/);
+  page.continueAdvance();
+  assert.match(modal.content, /第一张.*拆箱核对/);
+  modal.success({ confirm: true });
+  await turn();
+  assert.match(page.data.awaitingPhase.review, /第二张.*拆箱核对/);
+  page.onUnload();
+}
 async function offlineUnpacking() {
   seed(1, 'sorting');
   const page = open(createMoving());
@@ -585,6 +613,7 @@ async function account() {
   await undoPack();
   await filters();
   await phases();
+  await twoPreviews();
   await offlineUnpacking();
   await distinctions();
   await resolvedConflict();
