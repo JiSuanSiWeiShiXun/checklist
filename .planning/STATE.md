@@ -29,6 +29,7 @@ progress:
 |---|-------------|------|--------|--------|-----------|
 | 261221-lgk | 搬家装箱、筛选、离线阶段与同名核对 | 2026-12-21 | 3af9cb5 | 自动验证通过，待模拟器复核 | [261221-lgk-moving-flow](./quick/261221-lgk-moving-flow/) |
 | 261221-msx | 可靠规格与计量单位合并核对 | 2026-12-21 | f2f95d1 | 回归通过 | [261221-msx-merge-identity](./quick/261221-msx-merge-identity/) |
+| 261221-mqy | 搬家核对、写回与同步冲突 | 2026-12-21 | 524de00 | 回归通过 | [261221-mqy-moving-followup](./quick/261221-mqy-moving-followup/) |
 | 261221-2o3 | Sanitize repository history and prepare public GitHub publication | 2026-12-21 | 01afcbe | passed | [261221-2o3-sanitize-repository-history-and-prepare-](./quick/261221-2o3-sanitize-repository-history-and-prepare-/) |
 
 261221-1xm — 方案与约束更新。
