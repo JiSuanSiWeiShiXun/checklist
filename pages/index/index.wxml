@@ -9,7 +9,7 @@
       lastY = event.touches[0].pageY;
       instance.setStyle({
         'z-index': '100',
-        'background': '#f5f5f5',
+        'background': '#fff6cf',
         'transform': 'scale(1.01)',
         'transition': 'none'
       });
@@ -43,10 +43,9 @@
       onTouchEnd: onTouchEnd
     };
   </wxs>
-  <button wx:if="{{loadFailed}}" bindtap="onShow">清单加载或保存失败，点此重试</button>
 
   <!-- Header -->
-  <view class="header" style="padding-top: {{statusBarHeight + 20}}px">
+  <view class="header" style="padding-top: {{statusBarHeight + 44}}px">
     <view class="user-info" wx:if="{{userInfo}}">
       <image class="avatar-circle" src="{{userInfo.avatarUrl || '/static/default-avatar.png'}}" mode="aspectFill" />
       <text class="user-greeting">你好，{{userInfo.nickName}}</text>
@@ -54,9 +53,6 @@
     <view class="header-row">
       <text class="page-title">我的清单</text>
       <view class="header-actions">
-        <navigator class="move-link" url="/pages/moving/moving" wx:if="{{!editMode}}">
-          <image src="/static/icons/package.svg" />搬家
-        </navigator>
         <view class="action-icon" bindtap="onEditToggle" wx:if="{{filteredChecklists.length > 0}}">
           <text>{{editMode ? '完成' : '编辑'}}</text>
         </view>
@@ -163,14 +159,14 @@
     <view class="modal">
       <view class="modal-header">
         <text class="modal-title">创建清单</text>
-        <text class="modal-close" bindtap="onCloseCreateDialog"></text>
+        <text class="modal-close" bindtap="onCloseCreateDialog">×</text>
       </view>
       <view class="modal-body">
-        <input class="modal-input" placeholder="清单名称" value="{{newChecklistTitle}}" bind:input="onNewTitleInput" />
-        <input class="modal-input" placeholder="描述（可选）" value="{{newChecklistDescription}}" bind:input="onNewDescInput" />
+        <input class="modal-input" placeholder="清单名称" value="{{newChecklistTitle}}" bind:input="onNewTitleInput" confirm-type="done" bindconfirm="onConfirmCreate" />
+        <input class="modal-input" placeholder="描述（可选）" value="{{newChecklistDescription}}" bind:input="onNewDescInput" confirm-type="done" bindconfirm="onConfirmCreate" />
         <view class="picker-row" bindtap="onShowCategoryPicker" data-target="create">
           <text class="picker-label">分类</text>
-          <text class="picker-value">{{_getCategoryName(newChecklistCategoryId)}}</text>
+          <text class="picker-value"><block wx:for="{{categories}}" wx:key="id"><text wx:if="{{item.id === newChecklistCategoryId}}">{{item.name}}</text></block></text>
           <text class="picker-arrow">></text>
         </view>
       </view>
@@ -186,14 +182,14 @@
     <view class="modal">
       <view class="modal-header">
         <text class="modal-title">编辑清单</text>
-        <text class="modal-close" bindtap="onCloseEditDialog"></text>
+        <text class="modal-close" bindtap="onCloseEditDialog">×</text>
       </view>
       <view class="modal-body">
-        <input class="modal-input" placeholder="清单名称" value="{{editTitle}}" bind:input="onEditTitleInput" />
-        <input class="modal-input" placeholder="描述（可选）" value="{{editDescription}}" bind:input="onEditDescInput" />
+        <input class="modal-input" placeholder="清单名称" value="{{editTitle}}" bind:input="onEditTitleInput" confirm-type="done" bindconfirm="onConfirmEdit" />
+        <input class="modal-input" placeholder="描述（可选）" value="{{editDescription}}" bind:input="onEditDescInput" confirm-type="done" bindconfirm="onConfirmEdit" />
         <view class="picker-row" bindtap="onShowCategoryPicker" data-target="edit">
           <text class="picker-label">分类</text>
-          <text class="picker-value">{{_getCategoryName(editingChecklistCategoryId)}}</text>
+          <text class="picker-value"><block wx:for="{{categories}}" wx:key="id"><text wx:if="{{item.id === editingChecklistCategoryId}}">{{item.name}}</text></block></text>
           <text class="picker-arrow">></text>
         </view>
       </view>
@@ -209,12 +205,12 @@
     <view class="picker-dialog" catch:tap="stopPropagation">
       <view class="picker-header">
         <text class="picker-title">选择分类</text>
-        <text class="picker-close" bindtap="onCloseCategoryPicker"></text>
+        <text class="picker-close" bindtap="onCloseCategoryPicker">×</text>
       </view>
       <view class="picker-list">
         <view wx:for="{{categories}}" wx:key="id" class="picker-option {{(pickerTarget === 'create' ? newChecklistCategoryId : editingChecklistCategoryId) === item.id ? 'selected' : ''}}" bindtap="onCategorySelect" data-id="{{item.id}}">
           <text class="picker-option-text">{{item.name}}</text>
-          <text wx:if="{{(pickerTarget === 'create' ? newChecklistCategoryId : editingChecklistCategoryId) === item.id}}" class="picker-checkmark"></text>
+          <text wx:if="{{(pickerTarget === 'create' ? newChecklistCategoryId : editingChecklistCategoryId) === item.id}}" class="picker-checkmark">✓</text>
         </view>
       </view>
     </view>
@@ -225,10 +221,10 @@
     <view class="modal">
       <view class="modal-header">
         <text class="modal-title">新建分类</text>
-        <text class="modal-close" bindtap="onCancelCreateCategory"></text>
+        <text class="modal-close" bindtap="onCancelCreateCategory">×</text>
       </view>
       <view class="modal-body">
-        <input class="modal-input" placeholder="分类名称" value="{{newCategoryName}}" bind:input="onCategoryNameInput" maxlength="20" />
+        <input class="modal-input" placeholder="分类名称" value="{{newCategoryName}}" bind:input="onCategoryNameInput" confirm-type="done" bindconfirm="onConfirmCreateCategory" maxlength="20" />
       </view>
       <view class="modal-footer">
         <button class="modal-btn cancel" bindtap="onCancelCreateCategory">取消</button>
@@ -239,10 +235,10 @@
 
   <!-- Search overlay -->
   <view class="search-overlay" wx:if="{{isSearchOpen}}" catch:touchmove="stopPropagation">
-    <view class="search-header" style="padding-top: {{statusBarHeight + 20}}px">
+    <view class="search-header" style="padding-top: {{statusBarHeight + 44}}px">
       <view class="search-input-wrapper">
         <image src="/static/icons/search.svg" class="search-input-icon" />
-        <input class="search-input" placeholder="搜索清单标题或内容" value="{{searchKeyword}}" bindinput="onSearchInput" focus="{{searchInputFocus}}" bindconfirm="onSearchConfirm" />
+        <input class="search-input" placeholder="搜索清单标题或内容" value="{{searchKeyword}}" bindinput="onSearchInput" focus="{{searchInputFocus}}" confirm-type="search" bindconfirm="onSearchConfirm" />
       </view>
       <view class="search-cancel" bindtap="onSearchCancel">
         <text>取消</text>
@@ -261,13 +257,7 @@
           </view>
           <view class="card-right">
             <view class="card-progress-ring" wx:if="{{item._total > 0}}">
-              <circle cx="24" cy="24" r="20" fill="none" stroke="#e8e8e8" stroke-width="4"></circle>
-              <circle cx="24" cy="24" r="20" fill="none" stroke="var(--accent)" stroke-width="4"
-                stroke-dasharray="{{2 * 3.14159 * 20}}"
-                stroke-dashoffset="{{2 * 3.14159 * 20 * (1 - item._percent / 100)}}"
-                stroke-linecap="round" transform="rotate(-90 24 24)">
-              </circle>
-              <text class="ring-text" x="24" y="28">{{item._percent}}%</text>
+              <text class="ring-text">{{item._percent}}%</text>
             </view>
           </view>
         </view>

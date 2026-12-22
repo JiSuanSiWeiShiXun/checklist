@@ -1,6 +1,5 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { createMoving } = require('../utils/moving');
 let home;
 global.Page = page => { home = page; };
 global.getApp = () => ({ globalData: {} });
@@ -39,163 +38,198 @@ for (const failure of ['read', 'quota', 'concurrent']) test('home preserves save
   assert(data.checklists.some(c => c.id === 'old'));
   assert(data.checklists.some(c => c.title === 'new'));
 });
-test('migration copies the approved batch to its account', async () => {
-  const data = { checklists: [{ id:'a', title:'one' }] }; setup(data);
-  const sent = [];
-  const c = createMoving(async (pat,path,m) => {
-    if (path === '/me') return { sub:pat };
-    sent.push([pat, m.checklists[0].title]); return { scenes:[{}] };
-  });
-  await c.connect('A');
-  const first = c.previewMigration();
-  await c.migrate(first); c.disconnect();
-  data.checklists = [{ id:'b', title:'two' }];
-  await c.connect('B'); await c.migrate(c.previewMigration());
-  assert.deepEqual(sent,[['A','one'],['B','two']]);
-  await assert.rejects(c.migrate(first));
-});
-test('conflict retains both choices and dependent actions', async () => {
-  const data = {}; setup(data);
-  const scene = {id:'s',type:'move',phase:'sorting'};
-  const row = {id:'r',scene_id:'s',version:1,decision:'undecided'};
-  let calls=0;
-  const c=createMoving(async (_,path,body) => {
-    if(path === '/me') return {sub:'alice'};
-    if(path.startsWith('/sync/changes')) return {changes:[{entity:'scenes',row:scene},{entity:'scene_items',row}],cursor:'1'};
-    calls++;
-    if (path.endsWith('/advance')) return {scene:{...scene,phase:body.to_phase}};
-    return { results:[{client_op_id:body.operations[0].client_op_id,conflicts:['decision'],row:{...row,version:2,decision:'discard'}}] };
-  });
-  await c.connect('A'); await c.sync();
-  c.enqueue([{id:'r',patch:{decision:'sell'}},{id:'r',patch:{disposed:true}}]);
-  c.advance('s','sorting'); await c.sync(); await c.sync();
-  assert.equal(calls,1); assert.equal(c.snapshot().queued,3);
-  assert.equal(c.snapshot().conflict.current.decision,'discard');
-  assert.equal(c.snapshot().conflict.local.decision,'sell');
+
+const item = (id, children = []) => ({ id, title: id, children });
+const list = (...items) => ({ id: 'old', title: '清单', categoryId: 'default', items });
+const event = id => ({ detail: { id }, currentTarget: { dataset: { id } } });
+const confirm = options => options.success({ confirm: true });
+const create = page => {
+  page.onNewTitleInput({ detail: { value: '新清单' } });
+  page.onConfirmCreate();
+};
+
+test('home locks all writes after a bad load, including a previous good snapshot', () => {
+  const data = { checklists: [list(item('杯子'))] };
+  const page = setup(data);
+  page.onShow();
+  data.checklists.push({ id: 'bad', items: [null] });
+  const before = structuredClone(data.checklists);
+  try { page.onShow(); } catch (_) { /* legacy progress calculation throws */ }
+  page.onCreateChecklist();
+  create(page);
+  page._deleteChecklist('old');
+  assert.deepEqual(data.checklists, before);
+  assert.equal(page.data.showCreateDialog, false);
 });
 
-for (const failure of ['response', 'marker']) test('resume same snapshot after ' + failure, async () => {
-  const data = { checklists:[{id:'old', title:'one'}] }; setup(data);
-  const write = wx.setStorageSync;
-  let fail = true;
-  const backups = () => Object.keys(data).filter(k => k.startsWith('legacy_backup_v2:'));
-  wx.setStorageSync = (k,v) => {
-    if (k.startsWith('legacy_backup_v2:') && backups().length) throw Error('quota');
-    if (k.startsWith('moving_v1:') && failure === 'marker' && fail) throw Error('marker');
-    write(k,v);
-  };
-  const send = async (_,path) => {
-    if (path === '/me') return {sub:'A'};
-    if (fail && failure === 'response') throw Error('response');
-    return { scenes:[{}] };
-  };
-  let c = createMoving(send); await c.connect('A');
-  const first = c.previewMigration();
-  await assert.rejects(c.migrate(first), new RegExp(failure));
-  fail = false;
-  for (let i=0; i<2; i++) {
-    c = createMoving(send); await c.connect('A');
-    const view = c.previewMigration();
-    await c.migrate(view);
-    assert.equal(view.batch,first.batch);
-    assert.equal(backups().length,1);
-  }
-  data.checklists[0].title = 'different';
-  await assert.rejects(c.migrate(c.previewMigration()), /quota/);
-  assert.equal(data[backups()[0]].checklists[0].title,'one');
+test('home aborts a stale dialog, reloads, then writes only raw checklists', () => {
+  const data = { checklists: [list(item('杯子'))] };
+  const page = setup(data);
+  page.onShow();
+  page.onCreateChecklist();
+  data.checklists[0].items[0].note = '保修';
+  const before = structuredClone(data.checklists);
+  create(page);
+  assert.deepEqual(data.checklists, before);
+  assert.equal(page.data.checklists[0].items[0].note, '保修');
+  page.onCreateChecklist();
+  create(page);
+  assert.deepEqual(data.checklists[0], before[0]);
+  assert.equal(data.checklists.length, 2);
 });
 
-test('old trial queue requires explicit account reset', async () => {
-  const data = { checklists:[{id:'old'}], categories:[{id:'default'}], moving_owner_v1:'A',
-    'legacy_backup_v2:A:pending':{checklists:[{id:'pending'}]},
-    'moving_v1:A':{scenes:{},entries:{},boxes:{},cursor:'0',conflict:true,queue:[{scene:'s',to_phase:'packing',client_op_id:'old'}]} };
-  setup(data);
-  const expected = structuredClone(data); delete expected['moving_v1:A'];
-  let sent=0;
-  const c = createMoving(async (_,path)=>{if(path==='/me')return {sub:'A'}; sent++; throw Error('unexpected');});
-  await c.connect('A'); await assert.rejects(c.sync(),/旧版/);
-  assert(c.snapshot().obsolete); assert.equal(sent,0);
-  assert.throws(()=>c.resetTrial('B')); assert(data['moving_v1:A']);
-  c.resetTrial('A'); assert.deepEqual(data,expected);
+test('duplicate checklist ids block migration and deletion', () => {
+  const data = { checklists: [{ id: 'a', title: '账单' }, { id: 'a', title: '搬家' }, list()] };
+  const before = structuredClone(data.checklists);
+  const page = setup(data);
+  let toast;
+  wx.showToast = options => { toast = options.title; };
+  wx.showModal = confirm;
+  page.onShow();
+  page.onDeleteChecklist(event('a'));
+  assert.deepEqual(data.checklists, before);
+  assert.match(toast, /重复/);
 });
 
-test('reconcile only dependent operations after restart', async () => {
-  const data = {}; setup(data);
-  const scene = {id:'s',title:'home',type:'move',phase:'sorting'};
-  const row = {id:'r',title:'book',scene_id:'s',version:1,decision:'sell'};
-  const current = {...row,version:2,decision:'discard',disposed_at:null};
-  const initial = [{entity:'scenes',row:scene},{entity:'scenes',row:{...scene,id:'other'}},
-    ...[row,{...row,id:'b',decision:'undecided'},{...row,id:'c',scene_id:'other',decision:'undecided'}].map(row=>({entity:'scene_items',row}))];
-  const sent=[];
-  let offline=false;
-  const send = async (_,path,m)=>{
-    if(path==='/me') return {sub:'A'};
-    if(offline) throw Error('offline');
-    if(path.startsWith('/sync/changes')) return {changes:path.endsWith('=0')?initial:[{entity:'scene_items',row:current}],cursor:'1'};
-    const op=m.operations[0];
-    if(op.id==='r')throw Object.assign(Error('conflict'),{status:409,details:{code:'sync_conflict',current,client_op_id:op.client_op_id}});
-    sent.push(op.id);
-    return {results:[{client_op_id:op.client_op_id,conflicts:[],row:{...initial.find(e=>e.row.id===op.id).row,...op.patch,version:2}}]};
-  };
-  let c=createMoving(send); await c.connect('A'); await c.sync();
-  c.enqueue([{id:'r',patch:{disposed:true}},{id:'b',patch:{decision:'keep'}}]);
-  c.advance('s','sorting'); c.enqueue([{id:'b',patch:{pack_status:'packed',box:'A01'}},{id:'c',patch:{decision:'keep'}}]);
-  await assert.rejects(c.sync(),/conflict/);
-  c=createMoving(send); await c.connect('A'); await c.sync();
-  const view=c.snapshot(); assert.equal(view.queued,5);
-  assert.equal(view.conflict.local.decision,'sell'); assert(view.conflict.local.disposed_at);
-  assert.match(view.discardList.join(' '), /出售.*已处理.*打包.*A01/);
-  await assert.rejects(c.resetBlocked('local',view.blockedID));
-  offline=true; await assert.rejects(c.resetBlocked('server',view.blockedID),/offline/);
-  assert.equal(c.snapshot().queued,5);
-  offline=false; await c.resetBlocked('server',view.blockedID);
-  assert.equal(c.snapshot().queued,2); await c.sync(); assert.deepEqual(sent,['b','c']);
-  assert.equal(c.snapshot('s').scene.phase,'sorting'); assert.equal(c.snapshot('s').scene.groups[0].rows[0].decision,'discard');
-});
-
-test('moving page asks before saving a deleted copy', async () => {
-  const data = {checklists:[{id:'old',title:'groceries'}]}; setup(data);
-  let copied=false, page, modal;
-  const moving=createMoving(async (_,path,m)=>{
-    if(path==='/me') return {sub:'A'};
-    if(m.dry_run) return {changed:[],deleted:['groceries'],preview_token:'test'};
-    if(m.confirm && m.preview_token==='test') {copied=true; return {scenes:[{}]};}
-    throw Object.assign(Error('missing'),{details:{code:'migration_deleted'}});
-  });
-  await moving.connect('A');
-  global.getApp=()=>({moving}); global.Page=p=>{page=p;};
-  require('../pages/moving/moving');
-  page.setData=fields=>Object.assign(page.data,fields); page.visible=true; page.render();
-  wx.showModal=opts=>{modal=opts;};
-  page.migrate(); modal.success({confirm:true}); await new Promise(setImmediate);
-  assert.match(modal.content,/已删除.*groceries/); assert(!copied); assert(!moving.snapshot().migrated);
-  modal.success({confirm:true}); await new Promise(setImmediate);
-  assert(copied); assert(moving.snapshot().migrated);
-});
-
-test('tree checkbox and label bubble once; disclosure stops before the row', () => {
-  const markup = require('node:fs').readFileSync(require.resolve('../components/tree-item/tree-item.wxml'), 'utf8');
-  let methods;
-  global.Component = definition => { methods = definition.methods; };
-  require('../components/tree-item/tree-item');
-  const emitted = [];
-  const context = { data: { node: { id: 'leaf' } }, triggerEvent: name => emitted.push(name) };
-  function tap(classes) {
-    for (const name of classes) {
-      const tag = markup.match(new RegExp('<[^>]+class="' + name + '(?: |\")[^>]*>'))[0];
-      const handlers = [...tag.matchAll(/(bind|catch):?tap="(\w+)"/g)];
-      assert(handlers.length <= 1);
-      for (const [, type, fn] of handlers) {
-        methods[fn].call(context);
-        if (type === 'catch') return;
-      }
+let detail;
+global.Page = page => { detail = page; };
+require('../pages/detail/detail');
+const { locate } = require('../pages/detail/items');
+function moving(...items) {
+  const data = { checklists: [{ ...list(...items), move: { tab: 'arrive', box: '箱', boxes: ['箱'] } }] };
+  const homePage = setup(data);
+  const page = { ...detail, data: structuredClone(detail.data), setData(patch) {
+    for (const [path, value] of Object.entries(patch)) {
+      const parts = path.split('.');
+      const key = parts.pop();
+      parts.reduce((target, k) => target[k], this.data)[key] = value;
     }
-  }
-  tap(['checkbox-box', 'checkbox-wrapper', 'tree-row']);
-  assert.deepEqual(emitted, ['toggle']);
-  tap(['tree-label', 'checkbox-wrapper', 'tree-row']);
-  assert.deepEqual(emitted, ['toggle', 'toggle']);
-  context.data.node.children = [{ id: 'child' }];
-  tap(['tree-icon', 'tree-row']);
-  assert.deepEqual(emitted, ['toggle', 'toggle', 'collapse']);
+  } };
+  wx.getSystemInfoSync = () => ({ statusBarHeight: 24 });
+  wx.showToast = options => { data.toast = options.title; };
+  wx.showModal = confirm;
+  wx.pageScrollTo = () => {};
+  page.onLoad({ id: 'old' });
+  page.onShow();
+  page.onMove();
+  return { data, page, homePage, find: id => locate(data.checklists[0].items, id) };
+}
+
+for (const duplicate of ['list', 'item']) test(`detail rechecks duplicate ${duplicate} ids before changing a row`, () => {
+  const { data, page } = moving(item('杯子'), item('卧室', [item('台灯')]));
+  if (duplicate === 'list') data.checklists.push(list());
+  else data.checklists[0].items[1].children[0].id = '杯子';
+  const before = structuredClone(data.checklists);
+  page.onToggle(event('杯子'));
+  assert.deepEqual(data.checklists, before);
+  assert.match(data.toast, /重复/);
+});
+
+for (const progress of [
+  { moveState: 'packed', box: '箱' }, { moveState: 'arrived' }, { moveState: 'broken', box: '箱' },
+  { destination: '卖掉' }, { destination: '扔掉', moveState: 'handled' },
+]) test(`paused add keeps ${progress.moveState || progress.destination} and notes`, () => {
+  const { data, page, find } = moving(item('杯子'));
+  page.onPause();
+  page.onAddUnder(event('杯子'));
+  page.onNewItemInput({ detail: { value: '杯盖' } });
+  Object.assign(find('杯子').node, progress, { note: '保修' });
+  const before = structuredClone(data.checklists);
+  page.onAddItem();
+  assert.deepEqual(data.checklists, before);
+  assert.match(data.toast, /带走.*没装/);
+  assert.equal(page.data.newItemTitle, '杯盖');
+});
+
+const rooms = () => moving(...[['厨房', '杯子'], ['卧室', '台灯']].map(([room, id]) =>
+  item(room, [{ ...item(id), moveState: 'arrived', checked: true }])));
+
+test('regroup out and back in one panel keeps 2/2 and highlights only the actual group', () => {
+  const { page, find, homePage } = rooms();
+  page.onEditItem(event('杯子'));
+  page.onRegroup(event('卧室'));
+  assert.equal(find('杯子').parent.id, '卧室');
+  assert.equal(page.data.editing.parentId, '卧室');
+  assert.deepEqual([page.data.received, page.data.total], [2, 2]);
+  homePage.onShow();
+  assert.equal(homePage.data.checklists[0]._total, 2);
+  assert(page.data.groups.some(g => g.id === '厨房'));
+  page.onRegroup(event('厨房'));
+  assert.equal(find('杯子').parent.id, '厨房');
+  assert.equal(page.data.editing.parentId, '厨房');
+  page.onRegroup(event('无效'));
+  assert.equal(page.data.editing.parentId, '厨房');
+  assert.equal(find('杯子').parent.id, '厨房');
+});
+
+test('deleting the last child leaves no missing item or empty group at finish', () => {
+  const { page, find } = rooms();
+  page.onEditItem(event('杯子'));
+  page.onDeleteItem();
+  page.onSummary();
+  assert.deepEqual(page.data.summary.map(s => s.count), [1, 0, 0]);
+  page.onFinish();
+  assert(!find('厨房'));
+  assert(find('台灯'));
+});
+
+test('replaying finish on a stale page does not write twice', () => {
+  const { data, page } = rooms();
+  const stale = page.list;
+  page.onFinish();
+  const before = structuredClone(data.checklists);
+  page.list = stale;
+  let writes = 0;
+  const write = wx.setStorageSync;
+  wx.setStorageSync = (k, v) => { writes++; write(k, v); };
+  page.onFinish();
+  assert.deepEqual(data.checklists, before);
+  assert.equal(writes, 0);
+});
+
+test('a failed view build locks creation even when the raw tree is valid', () => {
+  const data = { checklists: [list(item('杯子'))] };
+  const page = setup(data);
+  page.onShow();
+  const before = structuredClone(data.checklists);
+  page._computeProgress = () => { throw Error('render'); };
+  page.onShow();
+  page.onCreateChecklist();
+  create(page);
+  assert.deepEqual(data.checklists, before);
+  assert.equal(page.data.showCreateDialog, false);
+});
+
+test('home edits fresh raw records and accepts the same item id in separate lists', () => {
+  const data = { checklists: [list(item('杯子')), { ...list(item('杯子')), id: 'other' }] };
+  const page = setup(data);
+  page.onShow();
+  page._reorderChecklists('normal', 0, 1);
+  assert.deepEqual(data.checklists.map(c => c.id), ['other', 'old']);
+  page._togglePin('old');
+  page._moveToCategory('old', 'other-category');
+  page.onEditChecklist(event('old'));
+  page.onEditTitleInput({ detail: { value: '改名' } });
+  page.onConfirmEdit();
+  const changed = data.checklists.find(c => c.id === 'old');
+  assert.equal(changed.pinned, true);
+  assert.equal(changed.categoryId, 'other-category');
+  assert.equal(changed.title, '改名');
+  assert(!Object.keys(changed).some(k => k.startsWith('_')));
+  assert.deepEqual(data.checklists[0], { ...list(item('杯子')), id: 'other' });
+});
+
+test('group identity survives reopening and empty subgroups do not affect parent checks', () => {
+  const { page, find } = moving(item('家', [item('厨房', [item('杯子')]), { ...item('台灯'), checked: true }]));
+  page.onEditItem(event('杯子'));
+  page.onRegroup(event(''));
+  page.onCloseSheet();
+  page.onPause();
+  page.onShow();
+  assert.equal(find('家').node.checked, true);
+  assert.equal(page.data.rows.find(row => row.id === '家').count, '1/1');
+  page.onEditItem(event('杯子'));
+  assert(page.data.groups.some(g => g.id === '厨房'));
+  page.onRegroup(event('厨房'));
+  assert.equal(find('杯子').parent.id, '厨房');
 });

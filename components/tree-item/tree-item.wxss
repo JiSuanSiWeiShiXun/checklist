@@ -1,89 +1,46 @@
-.tree-item {
-  width: 100%;
-}
-
 .tree-row {
   display: flex;
   align-items: center;
-  padding: 16rpx 0;
-  min-height: 64rpx;
-  background: transparent;
+  min-height: 52px;
+  padding-right: 8px;
+  border-bottom: 1px solid #dcdcd6;
+  color: #111;
+  font-size: 15px;
 }
-
-.tree-icon {
-  width: 36rpx;
+.group { background: #f3f3ee; font-weight: 800; }
+.adding { background: #fff6cf; }
+.tree-icon, .check-target, .add, .option {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-right: 4rpx;
+  min-width: 44px;
+  min-height: 44px;
 }
-
-.chevron-svg {
-  width: 18px;
-  height: 18px;
-  transition: transform 200ms;
-  tintColor: var(--ink-3);
-}
-
-.chevron-svg.collapsed {
-  transform: rotate(90deg);
-}
-
-.tree-spacer {
-  width: 36rpx;
-  margin-right: 4rpx;
-}
-
-.checkbox-wrapper {
-  display: flex;
-  align-items: center;
-  flex: 1;
-}
-
-/* Qingdan checkbox: 22px, 6px radius, terracotta checked */
+.chevron-svg { width: 22px; height: 22px; }
+.open { transform: rotate(90deg); }
 .checkbox-box {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  border: 1.5px solid var(--ink-3);
-  background: transparent;
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  border: 2px solid #111;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-right: 12rpx;
-  flex-shrink: 0;
-  transition: background 140ms, border-color 140ms;
 }
-
-.checkbox-box.checked {
-  background: var(--accent);
-  border: none;
-  box-shadow: var(--shadow-inset);
+.checked { background: #111; }
+.check-svg { width: 22px; height: 22px; filter: invert(1); }
+.indeterminate-mark { width: 14px; height: 3px; background: #111; }
+.tree-label { flex: 1; min-width: 0; padding: 9px 4px; word-break: break-all; }
+.done { color: #8a8a84; text-decoration: line-through; }
+.small { color: #666; font-size: 13px; font-weight: 400; }
+.add { background: #111; color: #fff; margin: 4px 0 4px 8px; font-size: 24px; font-weight: 700; }
+.pill {
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 2px solid #111;
+  line-height: 40px;
+  font-weight: 700;
 }
-
-.checkbox-box.indeterminate {
-  background: var(--accent-soft);
-  border: 1.5px solid var(--accent);
-}
-
-.check-svg {
-  width: 14px;
-  height: 14px;
-}
-
-.indeterminate-mark {
-  width: 10px;
-  height: 2px;
-  background: var(--accent);
-  border-radius: 1px;
-}
-
-.tree-label {
-  font-size: 30rpx;
-  color: var(--ink);
-  flex: 1;
-}
-
-.tree-children {
-  width: 100%;
-}
+.highlight { background: #ffd21f; }
+.broken { color: #fff; background: #b3201a; border-color: #b3201a; }

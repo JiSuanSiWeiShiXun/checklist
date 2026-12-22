@@ -1,225 +1,84 @@
-/* ============================================================
-   清单 Qīngdān — Design Tokens
-   Colors, type, spacing, radii, shadows, motion.
-   Import once at the root. Use vars; don't hard-code values.
-   ============================================================ */
-
-/* Global page styles */
 page {
-  background-color: var(--paper); /* #F8F4EC */
-  font-family: var(--font-sans); /* PingFang SC */
-}
-
-page {
-  /* ---------- COLOR ---------- */
-
-  /* Surfaces — warm paper, not cold white */
-  --paper:        #F8F4EC;  /* app background. cream, ~5% warm */
-  --paper-deep:   #F0EADC;  /* nested / pressed background */
-  --surface:      #FFFFFF;  /* cards, sheets, modals */
-  --surface-alt:  #FAF7F1;  /* striped row, secondary card */
-
-  /* Ink — single warm-neutral family. No pure black. */
-  --ink:          #1A1714;  /* body text, primary content */
-  --ink-2:        #5C544C;  /* secondary text, metadata */
-  --ink-3:        #9A9088;  /* tertiary, hints, placeholder */
-  --ink-4:        #C7BFB3;  /* disabled text */
-
-  /* Hairlines & dividers */
-  --hairline:     #E8E2D5;  /* row separator, card border */
-  --hairline-2:   #D9D2C2;  /* stronger divider, group header */
-
-  /* Accent — terracotta. ONE accent, used with intent. */
-  --accent:       #D6492A;  /* primary CTA, checked check, pin */
-  --accent-press: #B83E22;  /* pressed state */
-  --accent-soft:  #FBE8E0;  /* tinted background, badge */
-  --accent-ink:   #FFFFFF;  /* text on accent */
-
-  /* Done state — muted sage, "I'm finished, move on" */
-  --done:         #7A8B6E;
-  --done-soft:    #EBEEDE;
-
-  /* Semantic */
-  --warn:         #C2862C;  /* warm amber — caution */
-  --warn-soft:    #FBF1DC;
-  --danger:       #C0392B;  /* delete confirm, destructive */
-  --danger-soft:  #FBE3DF;
-  --info:         #3A6EA5;  /* link, informational */
-  --info-soft:    #E1ECF7;
-
-  /* WeChat platform — used only for OAuth button */
-  --wechat:       #07C160;
-  --wechat-press: #06AE56;
-
-  /* ---------- TYPE ---------- */
-
-  /* Family stacks. PingFang first for native iOS/macOS users
-     (renders without webfont download); Noto Sans SC for web. */
-  --font-cn:    "PingFang SC", "Noto Sans SC", "Hiragino Sans GB",
-                "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-latin: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-sans:  var(--font-cn);  /* default — CJK-first product */
-  --font-mono:  "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
-
-  /* Size scale. Values in px to match WeChat MP rpx (1rpx ≈ 0.5px @375w). */
-  --fs-micro:   11px;  /* timestamps, helper */
-  --fs-small:   13px;  /* metadata, tags */
-  --fs-body:    15px;  /* default body — MP standard */
-  --fs-body-em: 17px;  /* emphasized body, list item title */
-  --fs-title:   20px;  /* card title, section header */
-  --fs-h2:      24px;  /* page title */
-  --fs-h1:      30px;  /* big page title, modal title */
-  --fs-display: 40px;  /* hero, marketing */
-
-  /* Weight */
-  --fw-regular:  400;
-  --fw-medium:   500;
-  --fw-semi:     600;
-  --fw-bold:     700;
-
-  /* Line-height — generous for CJK */
-  --lh-tight:   1.25;
-  --lh-snug:    1.4;
-  --lh-body:    1.55;  /* default */
-  --lh-loose:   1.7;
-
-  /* Letter-spacing — CJK doesn't benefit from tracking; keep at 0 */
-  --tracking-tight: -0.01em;
-  --tracking-normal: 0;
-  --tracking-loose: 0.04em;
-
-  /* ---------- SPACING ---------- */
-  /* 4px base. Names match common usage. */
-  --s-0:   0;
-  --s-1:   4px;
-  --s-2:   8px;
-  --s-3:   12px;
-  --s-4:   16px;  /* mini-program standard gutter */
-  --s-5:   20px;
-  --s-6:   24px;
-  --s-7:   32px;
-  --s-8:   40px;
-  --s-9:   56px;
-  --s-10:  72px;
-
-  /* Tap target — never below 44px (WeUI / Apple HIG floor) */
-  --tap-min: 44px;
-
-  /* ---------- RADII ---------- */
-  --radius-1:   4px;   /* tags, chips */
-  --radius-2:   8px;   /* inputs, small buttons */
-  --radius-3:   12px;  /* cards, list rows, primary buttons */
-  --radius-4:   16px;  /* sheets, modals */
-  --radius-5:   24px;  /* large containers */
-  --radius-pill: 999px;
-
-  /* ---------- ELEVATION ---------- */
-  /* Soft shadows — paper resting on paper, never floating chips */
-  --shadow-1: 0 1px 2px rgba(26, 23, 20, 0.04),
-              0 0 0 1px rgba(26, 23, 20, 0.04);
-  --shadow-2: 0 2px 6px rgba(26, 23, 20, 0.06),
-              0 0 0 1px rgba(26, 23, 20, 0.04);
-  --shadow-3: 0 8px 24px rgba(26, 23, 20, 0.10),
-              0 2px 4px rgba(26, 23, 20, 0.04);
-  --shadow-pop: 0 12px 40px rgba(26, 23, 20, 0.16),
-                0 0 0 1px rgba(26, 23, 20, 0.06);
-
-  /* Inset — used on pressed buttons and checked checkboxes */
-  --shadow-inset: inset 0 1px 2px rgba(26, 23, 20, 0.10);
-
-  /* ---------- MOTION ---------- */
-  --ease-standard: cubic-bezier(0.2, 0, 0, 1);    /* Material standard */
-  --ease-emphasized: cubic-bezier(0.2, 0, 0, 1.2); /* tiny overshoot for "check" */
-  --ease-out: cubic-bezier(0, 0, 0, 1);
-  --dur-fast:    140ms;
-  --dur-base:    220ms;
-  --dur-slow:    320ms;
-}
-
-/* ============================================================
-   SEMANTIC TYPE — class-based selectors so CSS-vars stay clean
-   ============================================================ */
-
-.qd-display,
-.qd-h1,
-.qd-h2,
-.qd-title,
-.qd-body,
-.qd-body-em,
-.qd-small,
-.qd-micro,
-.qd-mono {
-  font-family: var(--font-sans);
+  --ink: #111;
+  --yellow: #ffd21f;
+  --tint: #fff6cf;
+  --group: #f3f3ee;
+  --line: 1px solid #dcdcd6;
+  --outline: 2px solid #111;
+  background: #fff;
   color: var(--ink);
-  letter-spacing: var(--tracking-normal);
+  font: 15px/1.5 'PingFang SC', 'Microsoft YaHei', sans-serif;
 }
+view, input, button { box-sizing: border-box; }
+button { margin: 0; padding: 0; color: inherit; border-radius: 0; line-height: inherit; }
+button::after { border: none; }
+input { min-width: 44px; height: 44px; font-size: 15px; }
+.input-field, .modal-input, .nickname-input {
+  background: #fff;
+  padding: 0 10px;
+  border: var(--outline);
+}
+.empty-state, .search-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 15vh 16px 0;
+  gap: 12px;
+  color: #666;
+}
+.empty-icon-svg, .search-empty-icon { width: 44px; height: 44px; opacity: .45; }
 
-.qd-display {
-  font-size: var(--fs-display);
-  font-weight: var(--fw-bold);
-  line-height: var(--lh-tight);
-  letter-spacing: var(--tracking-tight);
+/* Shared dialogs and action sheets */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0,0,0,.4);
 }
-
-.qd-h1 {
-  font-size: var(--fs-h1);
-  font-weight: var(--fw-semi);
-  line-height: var(--lh-tight);
-  letter-spacing: var(--tracking-tight);
+.modal, .picker-dialog, .sheet {
+  width: calc(100% - 32px);
+  max-width: 460px;
+  max-height: 80vh;
+  overflow-y: auto;
+  background: #fff;
+  border: var(--outline);
 }
-
-.qd-h2 {
-  font-size: var(--fs-h2);
-  font-weight: var(--fw-semi);
-  line-height: var(--lh-snug);
+.modal-header, .picker-header, .sheet > .modal-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+  padding: 6px 6px 6px 16px;
+  background: var(--yellow);
 }
-
-.qd-title {
-  font-size: var(--fs-title);
-  font-weight: var(--fw-semi);
-  line-height: var(--lh-snug);
+.modal-title, .picker-title { font-size: 20px; font-weight: 800; word-break: break-all; }
+.modal-close, .picker-close {
+  display: block;
+  flex: none;
+  width: 44px;
+  line-height: 44px;
+  font-size: 28px;
+  text-align: center;
 }
-
-.qd-body {
-  font-size: var(--fs-body);
-  font-weight: var(--fw-regular);
-  line-height: var(--lh-body);
+.modal-body { padding: 16px; }
+.modal-input + .modal-input { margin-top: 12px; }
+.modal-footer { display: flex; gap: 10px; padding: 0 16px 16px; }
+.modal-btn, .primary, .login-btn, .import-btn, .add-btn, .header-action, .choice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 6px 14px;
+  background: var(--ink);
+  border: var(--outline);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  word-break: break-all;
 }
-
-.qd-body-em {
-  font-size: var(--fs-body-em);
-  font-weight: var(--fw-medium);
-  line-height: var(--lh-snug);
-}
-
-.qd-small {
-  font-size: var(--fs-small);
-  font-weight: var(--fw-regular);
-  line-height: var(--lh-snug);
-  color: var(--ink-2);
-}
-
-.qd-micro {
-  font-size: var(--fs-micro);
-  font-weight: var(--fw-medium);
-  line-height: var(--lh-snug);
-  color: var(--ink-3);
-  letter-spacing: var(--tracking-loose);
-  text-transform: none; /* CJK has no case — never UPPERCASE */
-}
-
-.qd-mono {
-  font-family: var(--font-mono);
-  font-size: var(--fs-small);
-  font-weight: var(--fw-regular);
-  line-height: var(--lh-snug);
-  color: var(--ink-2);
-}
-
-/* Done / completed item — strikethrough + muted */
-.qd-done {
-  color: var(--ink-3);
-  text-decoration: line-through;
-  text-decoration-color: var(--ink-4);
-  text-decoration-thickness: 1px;
-}
+.modal-btn { flex: 1; }
+.cancel, .secondary, .header-action, .choice { color: var(--ink); background: transparent; }

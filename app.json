@@ -4,19 +4,18 @@
     "pages/detail/detail",
     "pages/login/login",
     "pages/mine/mine",
-    "pages/category-manage/category-manage",
-    "pages/moving/moving"
+    "pages/category-manage/category-manage"
   ],
   "window": {
     "navigationBarTitleText": "清单",
-    "navigationBarBackgroundColor": "#ffffff",
+    "navigationBarBackgroundColor": "#ffd21f",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#F8F4EC",
+    "backgroundColor": "#ffffff",
     "backgroundTextStyle": "light"
   },
   "tabBar": {
-    "color": "#9A9088",
-    "selectedColor": "#D6492A",
+    "color": "#666666",
+    "selectedColor": "#111111",
     "backgroundColor": "#ffffff",
     "borderStyle": "white",
     "list": [

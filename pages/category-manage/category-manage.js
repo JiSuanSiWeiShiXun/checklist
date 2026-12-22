@@ -1,4 +1,4 @@
-const store = require('../../utils/store');
+const { readChecklists, writeChecklists, showError } = require('../../utils/checklists');
 const { generateUUID } = require('../../utils/uuid');
 
 Page({
@@ -11,7 +11,7 @@ Page({
   },
 
   _loadCategories() {
-    const categories = store.get('categories') || [];
+    const categories = wx.getStorageSync('categories') || [];
     this.setData({ categories });
   },
 
@@ -22,6 +22,7 @@ Page({
 
     const self = this;
     wx.showModal({
+      confirmColor: '#111111',
       title: '重命名',
       editable: true,
       placeholderText: category.name,
@@ -49,7 +50,7 @@ Page({
       }
       return c;
     });
-    store.set('categories', categories);
+    wx.setStorageSync('categories', categories);
     this.setData({ categories });
     wx.showToast({ title: '已重命名', icon: 'success' });
   },
@@ -68,6 +69,7 @@ Page({
 
     const self = this;
     wx.showModal({
+      confirmColor: '#111111',
       title: '删除分类',
       content: `删除「${category.name}」？其下清单将移至默认分类。`,
       success(res) {
@@ -79,19 +81,20 @@ Page({
   },
 
   _deleteCategory(id) {
-    // Cascade all checklists to default category
-    const checklists = store.get('checklists') || [];
-    const updatedChecklists = checklists.map(c => {
-      if (c.categoryId === id) {
-        return { ...c, categoryId: 'default' };
+    try {
+      const lists = readChecklists();
+      for (const list of lists) {
+        if (list.categoryId === id) list.categoryId = 'default';
       }
-      return c;
-    });
-    store.set('checklists', updatedChecklists);
+      writeChecklists(lists);
+    } catch (error) {
+      showError(error);
+      return;
+    }
 
     // Remove category
     const categories = this.data.categories.filter(c => c.id !== id);
-    store.set('categories', categories);
+    wx.setStorageSync('categories', categories);
     this.setData({ categories });
 
     wx.showToast({ title: '已删除', icon: 'success' });

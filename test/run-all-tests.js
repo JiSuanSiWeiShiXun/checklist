@@ -7,15 +7,13 @@ const { execSync } = require('child_process');
 const path = require('path');
 
 const testFiles = [
+  'test-detail.js',
+  'test-safety.js',
   'test-csv.js',
   'test-search.js',
   'test-uuid.js',
   'test-progress.js',
   'test-storage.js',
-  'test-store.js',
-  'test-safety.js',
-  'test-moving.js',
-  'test-moving-flow.js',
 ];
 
 console.log('╔════════════════════════════════════════════════════════════╗');

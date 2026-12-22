@@ -8,26 +8,20 @@
         class="profile-avatar"
       />
     </view>
-    <view wx:else class="profile-avatar letter-avatar" style="background: {{avatarLetterColor}}">
-      <text class="avatar-letter">{{userInfo.nickName.charAt(0)}}</text>
+    <view wx:else class="profile-avatar letter-avatar">
+      <text class="avatar-letter">{{userInfo.nickName[0]}}</text>
     </view>
     <text class="profile-name">{{userInfo.nickName}}</text>
   </view>
 
   <!-- Settings section -->
   <view class="settings-section">
-    <navigator class="settings-row" url="/pages/moving/moving?settings=1">
-      <image src="/static/icons/package.svg" class="settings-icon" />
-      <text class="settings-title">搬家与同步</text>
-      <text class="settings-desc">连接账号 · 迁移清单</text>
-      <image src="/static/icons/chevron-right.svg" class="settings-arrow" />
-    </navigator>
     <view class="import-btn" bindtap="onImportCSV">导入 CSV</view>
 
     <view class="settings-row">
       <image src="/static/icons/info.svg" class="settings-icon" />
       <text class="settings-title">关于</text>
-      <text class="settings-desc">清单工具 v1.0.0</text>
+      <text class="settings-desc">清单工具 v0.8.1</text>
       <image src="/static/icons/chevron-right.svg" class="settings-arrow" />
     </view>
 
