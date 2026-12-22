@@ -1,8 +1,0 @@
-.branding, .form-section { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 24px; }
-.branding { background: var(--yellow); }
-.brand-mark-img { width: 68px; height: 68px; display: block; }
-.app-title { font-size: 26px; font-weight: 800; }
-.avatar, button.avatar-btn:not([size]) { display: block; width: 72px; height: 72px; }
-.nickname-input, button.login-btn:not([size]) { width: 100%; max-width: 380px; }
-.login-btn[disabled] { background: var(--group); color: #666; border-color: #dcdcd6; }
-.login-hint { font-size: 13px; color: #666; }

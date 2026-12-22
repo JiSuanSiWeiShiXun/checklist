@@ -1,20 +1,4 @@
 <view class="page-container">
-  <!-- User profile header -->
-  <view class="profile-header" wx:if="{{userInfo}}">
-    <view wx:if="{{userInfo.avatarUrl}}" class="profile-avatar">
-      <image
-        src="{{userInfo.avatarUrl}}"
-        mode="aspectFill"
-        class="profile-avatar"
-      />
-    </view>
-    <view wx:else class="profile-avatar letter-avatar">
-      <text class="avatar-letter">{{userInfo.nickName[0]}}</text>
-    </view>
-    <text class="profile-name">{{userInfo.nickName}}</text>
-  </view>
-
-  <!-- Settings section -->
   <view class="settings-section">
     <view class="import-btn" bindtap="onImportCSV">导入 CSV</view>
 
@@ -22,13 +6,6 @@
       <image src="/static/icons/info.svg" class="settings-icon" />
       <text class="settings-title">关于</text>
       <text class="settings-desc">清单工具 v0.8.1</text>
-      <image src="/static/icons/chevron-right.svg" class="settings-arrow" />
-    </view>
-
-    <view class="settings-row danger-btn" bindtap="onClearLogin">
-      <image src="/static/icons/trash-2.svg" class="settings-icon" />
-      <text class="settings-title">清除登录</text>
-      <image src="/static/icons/chevron-right.svg" class="settings-arrow" />
     </view>
   </view>
 </view>

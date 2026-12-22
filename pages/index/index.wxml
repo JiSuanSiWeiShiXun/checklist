@@ -1,55 +1,6 @@
 <view class="page-container">
-  <!-- WXS module for drag visual feedback -->
-  <wxs module="dragModule">
-    var lastY = 0;
-
-    function onTouchStart(event) {
-      var instance = event.instance;
-      var dataset = instance.getDataset();
-      lastY = event.touches[0].pageY;
-      instance.setStyle({
-        'z-index': '100',
-        'background': '#fff6cf',
-        'transform': 'scale(1.01)',
-        'transition': 'none'
-      });
-      event.instance.callMethod('onDragStart', {
-        index: parseInt(dataset.index),
-        section: dataset.section,
-        id: dataset.id
-      });
-    }
-
-    function onTouchMove(event) {
-      if (event.touches && event.touches[0]) {
-        lastY = event.touches[0].pageY;
-      }
-    }
-
-    function onTouchEnd(event) {
-      var instance = event.instance;
-      instance.setStyle({
-        'z-index': '1',
-        'background': '',
-        'transform': '',
-        'transition': 'transform 0.2s ease'
-      });
-      event.instance.callMethod('onDragEnd', { dropY: lastY });
-    }
-
-    module.exports = {
-      onTouchStart: onTouchStart,
-      onTouchMove: onTouchMove,
-      onTouchEnd: onTouchEnd
-    };
-  </wxs>
-
   <!-- Header -->
   <view class="header" style="padding-top: {{statusBarHeight + 44}}px">
-    <view class="user-info" wx:if="{{userInfo}}">
-      <image class="avatar-circle" src="{{userInfo.avatarUrl || '/static/default-avatar.png'}}" mode="aspectFill" />
-      <text class="user-greeting">你好，{{userInfo.nickName}}</text>
-    </view>
     <view class="header-row">
       <text class="page-title">我的清单</text>
       <view class="header-actions">
@@ -95,7 +46,7 @@
       </view>
       <view wx:for="{{pinnedChecklists}}" wx:key="id" class="checklist-card pinned {{item._percent === 100 && item._total > 0 ? 'completed' : ''}}" bindlongpress="onCardLongPress" bindtap="onChecklistTap" data-id="{{item.id}}" data-pinned="{{true}}">
         <view class="card-row">
-          <view class="drag-handle" wx:if="{{editMode}}" bindtouchstart="{{dragModule.onTouchStart}}" bindtouchmove="{{dragModule.onTouchMove}}" bindtouchend="{{dragModule.onTouchEnd}}" data-index="{{index}}" data-section="pinned" data-id="{{item.id}}">
+          <view class="drag-handle" wx:if="{{editMode}}" hover-class="drag-active" catchtap="stopPropagation" catchlongpress="stopPropagation" catchtouchmove="stopPropagation" catchtouchend="onDragEnd" data-index="{{index}}" data-section="pinned" data-id="{{item.id}}">
             <image src="/static/icons/grip-vertical.svg" class="drag-icon-svg" />
           </view>
           <view class="card-left">
@@ -127,7 +78,7 @@
       </view>
       <view wx:for="{{normalChecklists}}" wx:key="id" class="checklist-card {{item._percent === 100 && item._total > 0 ? 'completed' : ''}}" bindlongpress="onCardLongPress" bindtap="onChecklistTap" data-id="{{item.id}}" data-pinned="{{false}}">
         <view class="card-row">
-          <view class="drag-handle" wx:if="{{editMode}}" bindtouchstart="{{dragModule.onTouchStart}}" bindtouchmove="{{dragModule.onTouchMove}}" bindtouchend="{{dragModule.onTouchEnd}}" data-index="{{index}}" data-section="normal" data-id="{{item.id}}">
+          <view class="drag-handle" wx:if="{{editMode}}" hover-class="drag-active" catchtap="stopPropagation" catchlongpress="stopPropagation" catchtouchmove="stopPropagation" catchtouchend="onDragEnd" data-index="{{index}}" data-section="normal" data-id="{{item.id}}">
             <image src="/static/icons/grip-vertical.svg" class="drag-icon-svg" />
           </view>
           <view class="card-left">

@@ -1,64 +1,8 @@
 const { readChecklists, writeChecklists, showError } = require('../../utils/checklists');
-const app = getApp();
 const { importCSVToChecklist } = require('../../utils/csv');
-const { generateUUID } = require('../../utils/uuid');
 
 Page({
-  data: {
-    userInfo: null,
-  },
-
-  async onLoad() {
-    // Check login status from storage directly (not just the startup promise)
-    const userInfo = wx.getStorageSync('userInfo');
-    const isLoggedIn = userInfo && userInfo.nickName && userInfo.nickName.trim() !== '';
-
-    if (!isLoggedIn) {
-      wx.redirectTo({ url: '/pages/login/login' });
-      return;
-    }
-
-    // Update app global data to stay in sync
-    app.globalData.userInfo = userInfo;
-    this.setData({ userInfo });
-  },
-
-  onShow() {
-    // Re-check login status from storage on every show
-    const userInfo = wx.getStorageSync('userInfo');
-    const isLoggedIn = userInfo && userInfo.nickName && userInfo.nickName.trim() !== '';
-
-    if (!isLoggedIn) {
-      wx.redirectTo({ url: '/pages/login/login' });
-      return;
-    }
-
-    // Update app global data and page data
-    app.globalData.userInfo = userInfo;
-    this.setData({ userInfo });
-  },
-
-  onClearLogin() {
-    wx.showModal({
-      confirmColor: '#111111',
-      title: '清除登录',
-      content: '清除登录信息？之后需要重新登录。',
-      success: (res) => {
-        if (res.confirm) {
-          wx.removeStorageSync('userInfo');
-          app.globalData.userInfo = null;
-          wx.showToast({ title: '已清除', icon: 'success' });
-          // Redirect to login page after clearing
-          setTimeout(() => {
-            wx.redirectTo({ url: '/pages/login/login' });
-          }, 500);
-        }
-      },
-    });
-  },
-
   onImportCSV() {
-    var that = this;
     wx.chooseMessageFile({
       count: 1,
       type: 'file',
@@ -100,8 +44,9 @@ Page({
 
         wx.showToast({ title: '已导入', icon: 'success' });
       },
-      fail: function() {
-        wx.showToast({ title: '已取消', icon: 'none' });
+      fail: function(err) {
+        const cancelled = /cancel/i.test(err.errMsg);
+        wx.showToast({ title: cancelled ? '已取消' : '未能选择文件，请检查授权', icon: 'none' });
       }
     });
   },

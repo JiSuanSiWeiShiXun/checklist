@@ -2,7 +2,6 @@
   "pages": [
     "pages/index/index",
     "pages/detail/detail",
-    "pages/login/login",
     "pages/mine/mine",
     "pages/category-manage/category-manage"
   ],

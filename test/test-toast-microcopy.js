@@ -15,7 +15,7 @@ const projectRoot = path.resolve(__dirname, '..');
 const pageFiles = [
   'pages/index/index.js',
   'pages/detail/detail.js',
-  'pages/login/login.js',
+  'utils/export-file.js',
   'pages/mine/mine.js',
   'pages/category-manage/category-manage.js',
 ];

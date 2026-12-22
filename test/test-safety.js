@@ -233,3 +233,47 @@ test('group identity survives reopening and empty subgroups do not affect parent
   page.onRegroup(event('厨房'));
   assert.equal(find('杯子').parent.id, '厨房');
 });
+
+test('an older empty checklist opens without a storage rewrite', () => {
+  const data = { checklists: [{ id: 'old', title: '清单' }] };
+  setup(data);
+  const page = { ...detail, listId: 'old', folded: [], data: {}, setData(patch) { Object.assign(this.data, patch); } };
+  page.onShow();
+  assert.deepEqual(page.data.rows, []);
+  assert(!('items' in data.checklists[0]));
+});
+
+test('drag uses measured card positions and survives reopening without changing dates', () => {
+  const data = { checklists: [{ ...list(), updatedAt: 10 }, { ...list(), id: 'new', updatedAt: 20 }] };
+  const page = setup(data);
+  page.onShow();
+  page.createSelectorQuery = () => ({
+    selectAll() { return this; }, boundingClientRect() {},
+    exec(done) { done([[{ bottom: 220 }, { bottom: 340 }]]); },
+  });
+  page.onDragEnd({ currentTarget: { dataset: { id: 'new', section: 'normal', index: 0 } }, changedTouches: [{ clientY: 280 }] });
+  page.onShow();
+  assert.deepEqual(page.data.normalChecklists.map(c => [c.id, c.updatedAt]), [['old', 10], ['new', 20]]);
+});
+
+test('mobile CSV export never copies on cancel or without confirmation', () => {
+  const exportFile = require('../utils/export-file');
+  let share, ask, copied, removed;
+  global.wx = {
+    env: { USER_DATA_PATH: '/mock' }, getSystemInfoSync: () => ({ platform: 'android' }),
+    getFileSystemManager: () => ({ writeFileSync() {}, unlinkSync(path) { removed = path; } }),
+    shareFileMessage(opts) { share = opts; }, showModal(opts) { ask = opts; },
+    setClipboardData(opts) { copied = opts.data; },
+  };
+  exportFile(list());
+  share.fail({ errMsg: 'fail cancel' });
+  share.complete();
+  assert.equal(removed, share.filePath);
+  assert(!ask && !copied);
+  exportFile(list());
+  share.fail({ errMsg: 'fail' });
+  ask.success({ confirm: false });
+  assert(!copied);
+  ask.success({ confirm: true });
+  assert.match(copied, /checklist_title/);
+});

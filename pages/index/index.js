@@ -1,13 +1,15 @@
-const app = getApp();
 const { readChecklists, writeChecklists, showError } = require('../../utils/checklists');
 const { leaves } = require('../detail/items');
 const { generateUUID } = require('../../utils/uuid');
 const { searchChecklists } = require('../../utils/search');
-const { exportChecklistToCSV } = require('../../utils/csv');
+const exportFile = require('../../utils/export-file');
+
+// Dragging swaps display positions, not the actual modification timestamps.
+const orderTime = c => typeof c.sortAt === 'number' ? c.sortAt : (c.updatedAt || 0);
+const byOrder = (a, b) => orderTime(b) - orderTime(a);
 
 Page({
   data: {
-    userInfo: null,
     checklists: [],
     filteredChecklists: [],
     searchKeyword: '',
@@ -36,10 +38,6 @@ Page({
     normalChecklists: [],
     // safe area
     statusBarHeight: 0,
-    // drag state
-    draggingIndex: -1,
-    dragSection: '',
-    dragSourceId: '',
     // visibility toggle
     showCompletedChecklists: true,
     completedCount: 0,
@@ -47,23 +45,9 @@ Page({
     normalCompletedCount: 0,
   },
 
-  async onLoad() {
+  onLoad() {
     const systemInfo = wx.getSystemInfoSync();
     this.setData({ statusBarHeight: systemInfo.statusBarHeight });
-
-    // Check login status from storage directly
-    const userInfo = wx.getStorageSync('userInfo');
-    const isLoggedIn = userInfo && userInfo.nickName && userInfo.nickName.trim() !== '';
-
-    if (!isLoggedIn) {
-      // Not logged in: show guest state
-      this.setData({ userInfo: null });
-      return;
-    }
-
-    // Update app global data and page data
-    app.globalData.userInfo = userInfo;
-    this.setData({ userInfo });
   },
 
   onShow() {
@@ -97,17 +81,6 @@ Page({
   },
 
   _loadPreferences() {
-    // Re-check login status from storage on every show
-    const userInfo = wx.getStorageSync('userInfo');
-    const isLoggedIn = userInfo && userInfo.nickName && userInfo.nickName.trim() !== '';
-
-    if (isLoggedIn) {
-      app.globalData.userInfo = userInfo;
-      this.setData({ userInfo });
-    } else {
-      this.setData({ userInfo: null });
-    }
-
     // Load toggle preference from storage
     const showCompleted = wx.getStorageSync('showCompletedChecklists');
     if (typeof showCompleted === 'boolean') {
@@ -289,8 +262,7 @@ Page({
 
   _displayChecklists(lists) {
     const checklists = lists.slice();
-    // Sort by updatedAt descending (newest first)
-    checklists.sort((a, b) => b.updatedAt - a.updatedAt);
+    checklists.sort(byOrder);
     const enriched = checklists.map((c) => {
       const progress = this._computeProgress(c.items);
       const cat = this._getCategoryById(c.categoryId);
@@ -526,87 +498,11 @@ Page({
   },
 
   _exportChecklistCSV(id) {
-    const checklists = wx.getStorageSync('checklists') || [];
-    const checklist = checklists.find(c => c.id === id);
-    if (!checklist) return;
-    const csvContent = exportChecklistToCSV(checklist);
-    const fileName = checklist.title.replace(/[/\\:*?"<>|]/g, '_').replace(/\.\./g, '_') + '.csv';
-    const fs = wx.getFileSystemManager();
-    const tempPath = wx.env.USER_DATA_PATH + '/' + fileName;
-
     try {
-      fs.writeFileSync(tempPath, csvContent, 'utf8');
-    } catch (e) {
-      console.error('Write temp file failed:', e);
-      wx.showToast({ title: '写入失败: ' + (e.errMsg || e.message || '未知'), icon: 'none', duration: 3000 });
-      return;
-    }
-
-    const systemInfo = wx.getSystemInfoSync();
-    const platform = systemInfo.platform;
-
-    if (platform === 'ios') {
-      // iOS: use shareFileMessage as fallback (openDocument doesn't support CSV)
-      wx.shareFileMessage({
-        filePath: tempPath,
-        fileName: fileName,
-        success: () => {
-          wx.showToast({ title: '请选择「存储到文件」', icon: 'success' });
-        },
-        fail: (err) => {
-          console.error('shareFileMessage failed:', err);
-          // Fallback to clipboard
-          wx.showModal({
-            confirmColor: '#111111',
-            title: '导出 CSV',
-            content: '分享失败，是否复制到剪贴板？',
-            confirmText: '复制内容',
-            cancelText: '取消',
-            success: (res) => {
-              if (res.confirm) {
-                wx.setClipboardData({
-                  data: csvContent,
-                  success: () => wx.showToast({ title: '已复制到剪贴板', icon: 'success' })
-                });
-              }
-            }
-          });
-          try { fs.unlinkSync(tempPath); } catch(e) { console.warn('Failed to cleanup temp file:', tempPath, e); }
-        }
-      });
-    } else {
-      // Android and others: use saveFileToDisk
-      wx.saveFileToDisk({
-        filePath: tempPath,
-        success: () => {
-          wx.showToast({ title: '已保存到手机。', icon: 'success' });
-          try { fs.unlinkSync(tempPath); } catch(e) { console.warn('Failed to cleanup temp file:', tempPath, e); }
-        },
-        fail: (err) => {
-          console.error('saveFileToDisk failed:', err);
-          // Developer tools doesn't support saveFileToDisk, provide fallback
-          if (err.errMsg && err.errMsg.includes('开发者工具')) {
-            wx.showModal({
-              confirmColor: '#111111',
-              title: '导出 CSV',
-              content: '开发者工具不支持直接保存文件。请在真机上测试此功能，或使用「复制到剪贴板」功能。',
-              confirmText: '复制内容',
-              cancelText: '取消',
-              success: (res) => {
-                if (res.confirm) {
-                  wx.setClipboardData({
-                    data: csvContent,
-                    success: () => wx.showToast({ title: '已复制到剪贴板', icon: 'success' })
-                  });
-                }
-              }
-            });
-          } else {
-            wx.showToast({ title: '保存失败: ' + (err.errMsg || err.message || '未知'), icon: 'none', duration: 3000 });
-          }
-          try { fs.unlinkSync(tempPath); } catch(e) { console.warn('Failed to cleanup temp file:', tempPath, e); }
-        }
-      });
+      const checklist = readChecklists().find(c => c.id === id);
+      if (checklist) exportFile(checklist);
+    } catch (error) {
+      showError(error, '导出失败');
     }
   },
 
@@ -635,66 +531,29 @@ Page({
       const byId = new Map(lists.map(c => [c.id, c]));
       const sectionIds = new Set(reordered.map(c => c.id));
       let next = 0;
-      lists.sort((a, b) => b.updatedAt - a.updatedAt);
+      lists.sort(byOrder);
       lists.forEach((c, index) => {
-        if (sectionIds.has(c.id)) lists[index] = byId.get(reordered[next++].id);
+        if (!sectionIds.has(c.id)) return;
+        const target = byId.get(reordered[next].id);
+        const slot = orderTime(list[next++]);
+        if (orderTime(target) !== slot) target.sortAt = slot;
+        lists[index] = target;
       });
       lists.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
     });
   },
 
-  onDragStart(e) {
-    const { index, section, id } = e.currentTarget.dataset;
-    this.setData({
-      draggingIndex: index,
-      dragSection: section,
-      dragSourceId: id,
-    });
-    // Store source data for use in onDragEnd
-    this._dragSource = { index, section, id };
-    this._dragLastY = null;
-  },
-
-  onDragMove(e) {
-    // Track last touch Y for onDragEnd calculation
-    if (e.touches && e.touches[0]) {
-      this._dragLastY = e.touches[0].pageY;
-    }
-  },
-
   onDragEnd(e) {
-    const { index, section } = this._dragSource || {};
-    if (index === undefined || !section) return;
-
-    // Prefer WXS-passed dropY (more reliable), fall back to tracked value
-    const dropY = e.dropY || this._dragLastY || null;
-    if (!dropY) {
-      this.setData({ draggingIndex: -1, dragSection: '', dragSourceId: '' });
-      return;
-    }
-
-    // Calculate target index based on drop position
-    const listKey = section === 'pinned' ? 'pinnedChecklists' : 'normalChecklists';
-    const list = this.data[listKey];
-
-    // Get bounding rect of the section to calculate relative position
+    const { index, section, id } = e.currentTarget.dataset;
+    const touch = e.changedTouches[0];
+    if (!touch) return;
     const query = this.createSelectorQuery();
-    query.select(`.${listKey === 'pinnedChecklists' ? 'pinned' : 'normal'}-section`).boundingClientRect();
-    query.exec((res) => {
-      if (!res[0]) {
-        this.setData({ draggingIndex: -1, dragSection: '', dragSourceId: '' });
-        return;
-      }
-
-      const rect = res[0];
-      const relativeY = dropY - rect.top;
-      // Estimate card height: ~100rpx = ~50px at 2x DPR
-      const cardHeightPx = 50;
-      let targetIndex = Math.floor(relativeY / cardHeightPx);
-      targetIndex = Math.max(0, Math.min(targetIndex, list.length - 1));
-
-      this._reorderChecklists(section, index, targetIndex);
-      this.setData({ draggingIndex: -1, dragSection: '', dragSourceId: '' });
+    query.selectAll(`.${section}-section .checklist-card`).boundingClientRect();
+    query.exec(([cards]) => {
+      const list = section === 'pinned' ? this.data.pinnedChecklists : this.data.normalChecklists;
+      if (!cards || cards.length !== list.length || !list[index] || list[index].id !== id) return;
+      const target = cards.findIndex(card => touch.clientY <= card.bottom);
+      this._reorderChecklists(section, index, target < 0 ? cards.length - 1 : target);
     });
   },
 

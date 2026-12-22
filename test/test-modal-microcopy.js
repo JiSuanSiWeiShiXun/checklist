@@ -3,7 +3,6 @@
  * Validates that all wx.showModal title/content strings:
  * - Contain no exclamation marks
  * - Delete confirm uses "删除后无法恢复" or "删除" + "?" phrasing
- * - Clear login uses "清除登录信息？" phrasing
  */
 
 const fs = require('fs');
@@ -14,7 +13,7 @@ const projectRoot = path.resolve(__dirname, '..');
 const pageFiles = [
   'pages/index/index.js',
   'pages/detail/detail.js',
-  'pages/login/login.js',
+  'utils/export-file.js',
   'pages/mine/mine.js',
   'pages/category-manage/category-manage.js',
   'components/tree-item/tree-item.js',
