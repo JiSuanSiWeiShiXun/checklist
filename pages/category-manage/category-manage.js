@@ -22,6 +22,7 @@ Page({
 
     const self = this;
     wx.showModal({
+      confirmColor: '#111111',
       title: '重命名',
       editable: true,
       placeholderText: category.name,
@@ -68,6 +69,7 @@ Page({
 
     const self = this;
     wx.showModal({
+      confirmColor: '#111111',
       title: '删除分类',
       content: `删除「${category.name}」？其下清单将移至默认分类。`,
       success(res) {

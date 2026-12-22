@@ -1,6 +1,17 @@
-<view class="page-container">
+<template name="addItem">
+  <view class="input-row">
+    <input class="input-field" maxlength="-1" focus="{{focusInput}}" value="{{newItemTitle}}"
+      confirm-type="done" confirm-hold="{{true}}" adjust-position="{{false}}"
+      placeholder="{{addUnder ? '加到「' + addUnder.title + '」下面' : tab === 'pack' ? '漏了什么？加进' + move.box : tab === 'arrive' ? '没录过的，加进来' : '加东西，多件用顿号隔开'}}"
+      bind:input="onNewItemInput" bind:confirm="onAddItem" bind:blur="onBlur"
+      bind:focus="onKeyboard" bind:keyboardheightchange="onKeyboard" />
+    <view class="add-btn" bindtap="onAddItem"><image src="/static/icons/plus.svg" class="add-icon-svg" /></view>
+    <view wx:if="{{addUnder}}" class="cancel-under" bindtap="onCancelUnder">取消</view>
+  </view>
+</template>
+<view class="page-container" style="--keyboard: {{keyboardHeight}}px">
   <view class="top">
-    <view class="detail-header" style="padding-top: {{statusBarHeight + 4}}px">
+    <view class="detail-header" style="padding-top: {{statusBarHeight + 44}}px">
       <view class="header-back" bindtap="onBack">
         <image src="/static/icons/chevron-left.svg" class="back-icon-svg" />
       </view>
@@ -33,22 +44,17 @@
       <view wx:elif="{{item.boxTitle}}" class="box-row" data-name="{{item.name}}" bindtap="onFoldBox">
         <text>{{item.closed ? '›' : '⌄'}} {{item.boxTitle}}</text><text class="small">{{item.count}}</text>
       </view>
-      <tree-item wx:else node="{{item}}" tab="{{tab}}" bind:toggle="onToggle" bind:collapse="onCollapse"
+      <tree-item wx:else node="{{item}}" tab="{{tab}}" adding="{{!!addUnder && addUnder.id === item.id}}" bind:toggle="onToggle" bind:collapse="onCollapse"
         bind:add="onAddUnder" bind:edit="onEditItem" bind:condition="onCondition" />
+      <view wx:if="{{addUnder && addUnder.id === item.id}}" class="inline-input">
+        <template is="addItem" data="{{newItemTitle, focusInput, addUnder}}" />
+      </view>
     </block>
     <view wx:if="{{tab === 'arrive'}}" class="primary finish" bindtap="onSummary">搬完了</view>
   </view>
 
-  <view class="bottom-input">
-    <view wx:if="{{addUnder}}" class="target">
-      <text>加到「{{addUnder.title}}」下面</text><text bindtap="onCancelUnder">取消</text>
-    </view>
-    <view class="input-row">
-      <textarea class="input-field" maxlength="-1" focus="{{focusInput}}" value="{{newItemTitle}}" fixed
-        placeholder="{{tab === 'pack' ? '漏了什么？加进' + move.box : tab === 'arrive' ? '没录过的，加进来' : '加东西，多件用顿号隔开'}}"
-        bind:input="onNewItemInput" bind:blur="onBlur" />
-      <view class="add-btn" bindtap="onAddItem"><image src="/static/icons/plus.svg" class="add-icon-svg" /></view>
-    </view>
+  <view wx:if="{{!addUnder}}" class="bottom-input {{keyboardHeight ? 'typing' : ''}}">
+    <template is="addItem" data="{{newItemTitle, focusInput, tab, move}}" />
   </view>
 
   <view wx:if="{{sheet}}" class="overlay sheet-mask" bindtap="onCloseSheet">
@@ -67,8 +73,8 @@
       <block wx:elif="{{sheet === 'item' || sheet === 'destination'}}">
         <view class="modal-title">{{editing.title}}</view>
         <block wx:if="{{sheet === 'item'}}">
-          <input class="modal-input" value="{{editing.title}}" data-field="title" bindinput="onItemInput" placeholder="名字" maxlength="-1" />
-          <input class="modal-input" value="{{editing.note}}" data-field="note" bindinput="onItemInput" placeholder="备注：型号、价格、买的时间" maxlength="-1" />
+          <input confirm-type="done" class="modal-input" value="{{editing.title}}" data-field="title" bindinput="onItemInput" placeholder="名字" maxlength="-1" />
+          <input confirm-type="done" class="modal-input" value="{{editing.note}}" data-field="note" bindinput="onItemInput" placeholder="备注：型号、价格、买的时间" maxlength="-1" />
         </block>
         <view wx:if="{{tab && !editing.group}}" class="options">
           <view wx:for="{{destinations}}" wx:key="*this" class="choice destination {{editing.destination === item ? 'selected' : ''}}"
@@ -96,7 +102,7 @@
             data-name="{{item}}" bindtap="onChooseBox">{{item}}</view>
         </view>
         <view class="input-row">
-          <input class="input-field" value="{{newBox}}" placeholder="新箱子，例如：书房箱" bindinput="onBoxInput" bindconfirm="onChooseBox" />
+          <input class="input-field" value="{{newBox}}" placeholder="新箱子，例如：书房箱" confirm-type="done" bindinput="onBoxInput" bindconfirm="onChooseBox" />
           <view class="add-btn" bindtap="onChooseBox"><image src="/static/icons/plus.svg" class="add-icon-svg" /></view>
         </view>
       </block>
@@ -118,11 +124,11 @@
     <view class="modal">
       <view class="modal-header">
         <text class="modal-title">编辑清单</text>
-        <image src="/static/icons/x.svg" class="modal-close-svg" bindtap="onCloseEditDialog" />
+        <text class="modal-close" bindtap="onCloseEditDialog">×</text>
       </view>
       <view class="modal-body">
-        <input class="modal-input" placeholder="清单名称" value="{{editTitle}}" bind:input="onEditTitleInput" />
-        <input class="modal-input" placeholder="描述（可选）" value="{{editDescription}}" bind:input="onEditDescInput" />
+        <input confirm-type="done" class="modal-input" placeholder="清单名称" value="{{editTitle}}" bind:input="onEditTitleInput" bindconfirm="onConfirmEdit" />
+        <input confirm-type="done" class="modal-input" placeholder="描述（可选）" value="{{editDescription}}" bind:input="onEditDescInput" bindconfirm="onConfirmEdit" />
       </view>
       <view class="modal-footer">
         <button class="modal-btn cancel" bindtap="onCloseEditDialog">取消</button>

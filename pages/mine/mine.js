@@ -6,7 +6,6 @@ const { generateUUID } = require('../../utils/uuid');
 Page({
   data: {
     userInfo: null,
-    avatarLetterColor: '#D6492A',
   },
 
   async onLoad() {
@@ -22,7 +21,6 @@ Page({
     // Update app global data to stay in sync
     app.globalData.userInfo = userInfo;
     this.setData({ userInfo });
-    this.updateAvatarLetterColor();
   },
 
   onShow() {
@@ -38,26 +36,11 @@ Page({
     // Update app global data and page data
     app.globalData.userInfo = userInfo;
     this.setData({ userInfo });
-    this.updateAvatarLetterColor();
-  },
-
-  updateAvatarLetterColor() {
-    if (this.data.userInfo && this.data.userInfo.nickName) {
-      const color = this.getAvatarLetterColor(this.data.userInfo.nickName);
-      this.setData({ avatarLetterColor: color });
-    }
-  },
-
-  // Letter fallback color cycling (based on first char of nickName)
-  getAvatarLetterColor(nickName) {
-    const colors = ['#D6492A', '#7A8B6E', '#3A6EA5', '#C2862C'];
-    const firstChar = nickName ? nickName.charAt(0).toUpperCase() : 'A';
-    const index = firstChar.charCodeAt(0) % colors.length;
-    return colors[index];
   },
 
   onClearLogin() {
     wx.showModal({
+      confirmColor: '#111111',
       title: '清除登录',
       content: '清除登录信息？之后需要重新登录。',
       success: (res) => {

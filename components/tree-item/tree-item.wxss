@@ -1,70 +1,46 @@
-/* Qingdan checkbox: 22px, 6px radius, terracotta checked */
-.checkbox-box {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  border: 1.5px solid var(--ink-3);
-  background: transparent;
+.tree-row {
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  padding-right: 8px;
+  border-bottom: 1px solid #dcdcd6;
+  color: #111;
+  font-size: 15px;
+}
+.group { background: #f3f3ee; font-weight: 800; }
+.adding { background: #fff6cf; }
+.tree-icon, .check-target, .add, .option {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+.chevron-svg { width: 22px; height: 22px; }
+.open { transform: rotate(90deg); }
+.checkbox-box {
   box-sizing: border-box;
-  flex-shrink: 0;
-  transition: background 140ms, border-color 140ms;
-}
-
-.checkbox-box.checked {
-  background: var(--accent);
-  border: none;
-  box-shadow: var(--shadow-inset);
-}
-
-.checkbox-box.indeterminate {
-  background: var(--accent-soft);
-  border: 1.5px solid var(--accent);
-}
-
-.check-svg {
-  width: 14px;
-  height: 14px;
-}
-
-.indeterminate-mark {
-  width: 10px;
-  height: 2px;
-  background: var(--accent);
-  border-radius: 1px;
-}
-
-.tree-row, .tree-icon, .check-target, .add, .option {
+  width: 26px;
+  height: 26px;
+  border: 2px solid #111;
   display: flex;
   align-items: center;
-  min-height: 45px;
+  justify-content: center;
 }
-.tree-row { border-bottom: 1rpx solid var(--hairline); }
-.tree-row.group { border-bottom: none; }
-.tree-icon, .check-target, .add, .option { justify-content: center; flex-shrink: 0; }
-.check-target, .add { width: 45px; }
-.tree-icon { width: 36rpx; }
-.chevron-svg { width: 18px; height: 18px; }
-.chevron-svg.open { transform: rotate(90deg); }
-.add { font-size: 40rpx; color: var(--ink-3); }
-.tree-label {
-  flex: 1;
-  min-width: 0;
-  padding: 12rpx 8rpx;
-  font-size: 30rpx;
-  color: var(--ink);
-  word-break: break-all;
-}
-.group .tree-label { font-weight: 600; }
-.done { color: var(--ink-3); text-decoration: line-through; }
-.small { font-weight: 400; font-size: 24rpx; color: var(--ink-3); }
+.checked { background: #111; }
+.check-svg { width: 22px; height: 22px; filter: invert(1); }
+.indeterminate-mark { width: 14px; height: 3px; background: #111; }
+.tree-label { flex: 1; min-width: 0; padding: 9px 4px; word-break: break-all; }
+.done { color: #8a8a84; text-decoration: line-through; }
+.small { color: #666; font-size: 13px; font-weight: 400; }
+.add { background: #111; color: #fff; margin: 4px 0 4px 8px; font-size: 24px; font-weight: 700; }
 .pill {
-  font-size: 24rpx;
-  background: var(--paper-deep);
-  color: var(--ink-2);
-  padding: 6rpx 20rpx;
-  border-radius: var(--radius-pill);
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 2px solid #111;
+  line-height: 40px;
+  font-weight: 700;
 }
-.highlight { color: var(--accent); background: var(--accent-soft); }
+.highlight { background: #ffd21f; }
+.broken { color: #fff; background: #b3201a; border-color: #b3201a; }

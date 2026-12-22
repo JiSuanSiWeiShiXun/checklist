@@ -264,6 +264,7 @@ Page({
   onDeleteChecklist(e) {
     const { id } = e.currentTarget.dataset;
     wx.showModal({
+      confirmColor: '#111111',
       title: '删除清单',
       content: '删除这份清单？删除后无法恢复。',
       success: (res) => {
@@ -343,11 +344,6 @@ Page({
       if (cats[i].id === id) return cats[i];
     }
     return null;
-  },
-
-  _getCategoryName(id) {
-    const cat = this._getCategoryById(id);
-    return cat ? cat.name : '默认分类';
   },
 
   _saveChecklists(edit) {
@@ -561,6 +557,7 @@ Page({
           console.error('shareFileMessage failed:', err);
           // Fallback to clipboard
           wx.showModal({
+            confirmColor: '#111111',
             title: '导出 CSV',
             content: '分享失败，是否复制到剪贴板？',
             confirmText: '复制内容',
@@ -590,6 +587,7 @@ Page({
           // Developer tools doesn't support saveFileToDisk, provide fallback
           if (err.errMsg && err.errMsg.includes('开发者工具')) {
             wx.showModal({
+              confirmColor: '#111111',
               title: '导出 CSV',
               content: '开发者工具不支持直接保存文件。请在真机上测试此功能，或使用「复制到剪贴板」功能。',
               confirmText: '复制内容',

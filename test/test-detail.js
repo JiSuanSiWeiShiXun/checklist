@@ -209,3 +209,19 @@ assert.deepEqual(page.data.summary.map(s => s.count), [0, 0, 0]);
 page.onFinish();
 assert.deepEqual(stored[0].items, []);
 console.log('PASS 深层分组防止循环，处理完不留空分组');
+
+// Confirm uses the final IME value and keeps the target/focus for repeated entry.
+stored[0] = copy(old);
+open();
+page.onAddUnder(tap('客厅'));
+for (const title of ['桌子', '柜子', '椅子', '凳子', '茶几']) {
+  page.onNewItemInput(event({}, '拼音中间值'));
+  page.onAddItem({ type: 'confirm', detail: { value: title } });
+  assert.equal(node('客厅').children.at(-1).title, title);
+  assert.equal(page.data.newItemTitle, '');
+  assert.equal(page.data.focusInput, true);
+  assert.equal(page.data.addUnder.id, '客厅');
+}
+page.onBlur();
+assert.equal(page.data.focusInput, false);
+console.log('PASS 连续确认五次，保存最终输入并留在原组');

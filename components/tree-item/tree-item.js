@@ -1,5 +1,5 @@
 Component({
-  properties: { node: Object, tab: String },
+  properties: { node: Object, tab: String, adding: Boolean },
   methods: {
     onTap(e) {
       const { node, tab } = this.data;

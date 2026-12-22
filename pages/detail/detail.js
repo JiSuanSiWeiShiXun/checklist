@@ -6,7 +6,7 @@ Page({
   data: {
     title: '', description: '', rows: [], statusBarHeight: 0,
     tab: '', move: null, sheet: '', destinations: items.destinations,
-    newItemTitle: '', addUnder: null, focusInput: false, newBox: '',
+    newItemTitle: '', addUnder: null, focusInput: false, keyboardHeight: 0, newBox: '',
     showEditDialog: false, editTitle: '', editDescription: '',
   },
 
@@ -34,11 +34,12 @@ Page({
 
   _render(list, tab) {
     this.list = list;
-    const target = this.data.addUnder && items.locate(list.items, this.data.addUnder.id);
+    const view = items.view(list, tab, this.folded);
+    const target = this.data.addUnder && view.rows.find(row => row.id === this.data.addUnder.id);
     this.setData({
       title: list.title, description: list.description || '', move: list.move || null, tab,
-      addUnder: target && (tab === '' || tab === 'sort') ? { id: target.node.id, title: target.node.title } : null,
-      ...items.view(list, tab, this.folded),
+      addUnder: target && (tab === '' || tab === 'sort') ? { id: target.id, title: target.title } : null,
+      ...view,
     });
   },
 
@@ -110,8 +111,23 @@ Page({
   },
 
   onNewItemInput(e) { this.setData({ newItemTitle: e.detail.value }); },
-  onBlur() { this.setData({ focusInput: false }); },
-  onCancelUnder() { this.setData({ addUnder: null }); },
+  onKeyboard(e) {
+    const height = e.detail.height || 0;
+    this.setData({ keyboardHeight: height }, () => {
+      if (!this.data.addUnder) return;
+      // Only reveal the inline field if it would actually be covered.
+      const query = wx.createSelectorQuery();
+      query.select('.inline-input').boundingClientRect();
+      query.selectViewport().scrollOffset();
+      query.exec(([field, viewport]) => {
+        if (!field || this.data.keyboardHeight !== height) return;
+        const covered = field.bottom + height - wx.getWindowInfo().windowHeight;
+        if (covered > 0) wx.pageScrollTo({ scrollTop: viewport.scrollTop + covered, duration: 0 });
+      });
+    });
+  },
+  onBlur() { this.setData({ focusInput: false, keyboardHeight: 0 }); },
+  onCancelUnder() { this.setData({ addUnder: null, focusInput: false, keyboardHeight: 0 }); },
   onAddUnder(e) {
     const id = e.detail.id || this.data.editing.id;
     const { node } = items.locate(this.list.items, id);
@@ -120,9 +136,10 @@ Page({
     this.setData({ addUnder: { id, title: node.title }, sheet: '', focusInput: true });
   },
 
-  onAddItem() {
+  onAddItem(e) {
     const { newItemTitle, addUnder, tab } = this.data;
-    const titles = newItemTitle.split(/[、，,\r\n]/).map(s => s.trim()).filter(Boolean);
+    const value = e && e.type === 'confirm' && typeof e.detail.value === 'string' ? e.detail.value : newItemTitle;
+    const titles = value.split(/[、，,\r\n]/).map(s => s.trim()).filter(Boolean);
     if (!titles.length) return wx.showToast({ title: '请输入内容', icon: 'none' });
     if (!this._change(list => items.add(list, titles, addUnder && addUnder.id, tab))) return;
     this.setData({ newItemTitle: '', focusInput: true });
@@ -189,6 +206,7 @@ Page({
     const { id } = this.data.editing;
     const { node } = items.locate(this.list.items, id);
     wx.showModal({
+      confirmColor: '#111111',
       title: '删除项目',
       content: `删除「${node.title}」${items.group(node) ? '和下面的所有项目' : ''}？`,
       confirmText: '删除',
@@ -256,6 +274,7 @@ Page({
           console.error('shareFileMessage failed:', err);
           // Fallback to clipboard
           wx.showModal({
+            confirmColor: '#111111',
             title: '导出 CSV',
             content: '分享失败，是否复制到剪贴板？',
             confirmText: '复制内容',
@@ -285,6 +304,7 @@ Page({
           // Developer tools doesn't support saveFileToDisk, provide fallback
           if (err.errMsg && err.errMsg.includes('开发者工具')) {
             wx.showModal({
+              confirmColor: '#111111',
               title: '导出 CSV',
               content: '开发者工具不支持直接保存文件。请在真机上测试此功能，或使用「复制到剪贴板」功能。',
               confirmText: '复制内容',

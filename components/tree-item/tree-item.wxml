@@ -1,4 +1,4 @@
-<view class="tree-row {{node.group ? 'group' : ''}}" style="padding-left: {{node.depth * 40}}rpx" bind:longpress="onEdit" bind:tap="onTap">
+<view class="tree-row {{node.group ? 'group' : ''}} {{adding ? 'adding' : ''}}" style="padding-left: {{(tab === 'sort' ? 24 : 12) + node.depth * 32}}rpx" bind:longpress="onEdit" bind:tap="onTap">
   <view wx:if="{{!tab && node.group}}" class="tree-icon" data-action="collapse" catch:tap="onTap">
     <image src="/static/icons/chevron-right.svg" class="chevron-svg {{node.collapsed ? '' : 'open'}}" />
   </view>
@@ -19,6 +19,6 @@
     <text class="pill {{node.destination !== '带走' ? 'highlight' : ''}}">{{node.destination}}</text>
   </view>
   <view wx:if="{{node.condition}}" class="option" data-action="condition" catch:tap="onTap">
-    <text class="pill {{node.condition === '坏了' ? 'highlight' : ''}}">{{node.condition}}</text>
+    <text class="pill {{node.condition === '坏了' ? 'broken' : ''}}">{{node.condition}}</text>
   </view>
 </view>
