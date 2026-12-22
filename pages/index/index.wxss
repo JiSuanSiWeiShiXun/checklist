@@ -1,13 +1,12 @@
 .header { background: var(--yellow); padding: 0 16px 12px; }
-.header-row, .header-actions, .user-info, .section-header, .card-row, .card-title-row,
+.header-row, .header-actions, .section-header, .card-row, .card-title-row,
 .card-meta-row, .picker-row, .picker-option, .search-header, .search-input-wrapper {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 .header-row, .section-header, .card-meta-row, .picker-option { justify-content: space-between; }
-.user-info { margin: 0 90px 8px 0; font-size: 14px; }
-.avatar-circle { width: 28px; height: 28px; flex: none; }
+.drag-active { background: var(--tint); transform: scale(1.01); }
 .page-title { font-size: 26px; font-weight: 800; }
 .action-icon, .toggle-completed, .search-cancel, .drag-handle, .fab {
   display: flex;

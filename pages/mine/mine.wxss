@@ -1,11 +1,6 @@
-.profile-header, .settings-row { display: flex; align-items: center; padding: 0 16px; gap: 12px; }
-.profile-header { padding: 20px 16px; background: var(--yellow); }
-.profile-avatar { width: 60px; height: 60px; flex: none; }
-.letter-avatar { background: var(--ink); color: #fff; font-size: 24px; line-height: 60px; text-align: center; }
-.profile-name { font-size: 20px; font-weight: 800; word-break: break-all; }
+.settings-row { display: flex; align-items: center; padding: 0 16px; gap: 12px; }
 .import-btn { margin: 16px; }
 .settings-row { min-height: 56px; border-bottom: var(--line); }
-.settings-icon, .settings-arrow { width: 20px; height: 20px; }
+.settings-icon { width: 20px; height: 20px; }
 .settings-title { flex: 1; font-weight: 700; }
 .settings-desc { color: #666; font-size: 13px; }
-.danger-btn { color: #b3201a; }

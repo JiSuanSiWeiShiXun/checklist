@@ -2,7 +2,7 @@
   "miniprogramRoot": "./",
   "compileType": "miniprogram",
   "setting": {
-    "urlCheck": false,
+    "urlCheck": true,
     "es6": true,
     "enhance": true,
     "postcss": true,
@@ -46,6 +46,8 @@
       {"type": "folder", "value": ".local"},
       {"type": "folder", "value": "docs"},
       {"type": "folder", "value": ".planning"},
+      {"type": "folder", "value": "specs"},
+      {"type": "folder", "value": "qingdan-design-system"},
       {"type": "folder", "value": "test"}
     ],
     "include": []
