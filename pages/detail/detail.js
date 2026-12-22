@@ -1,6 +1,7 @@
 const { readChecklists, writeChecklists, showError } = require('../../utils/checklists');
 const items = require('./items');
 const exportFile = require('../../utils/export-file');
+const { vibrateOnCheck } = require('../../utils/haptics');
 
 Page({
   data: {
@@ -150,10 +151,12 @@ Page({
   },
 
   onToggle(e) {
-    this._change(list => {
+    let checked;
+    const saved = this._change(list => {
       const { node } = items.locate(list.items, e.detail.id);
-      items.toggle(node, this.data.tab, list.move && list.move.box);
+      checked = items.toggle(node, this.data.tab, list.move && list.move.box);
     });
+    if (saved && checked) vibrateOnCheck();
   },
 
   onCollapse(e) {
@@ -239,9 +242,15 @@ Page({
     this.onCloseSheet();
     if (!this.list.items.length) return wx.showToast({ title: '没有可操作的项目', icon: 'none' });
     const checked = e.currentTarget.dataset.checked;
-    if (this._change(list => {
-      items.leaves(list.items).forEach(node => { node.checked = checked; });
-    })) wx.showToast({ title: checked ? '已全部勾选' : '已全部重置', icon: 'success' });
+    let newlyChecked = false;
+    if (!this._change(list => {
+      items.leaves(list.items).forEach(node => {
+        if (checked && !node.checked) newlyChecked = true;
+        node.checked = checked;
+      });
+    })) return;
+    if (newlyChecked) vibrateOnCheck();
+    wx.showToast({ title: checked ? '已全部勾选' : '已全部重置', icon: 'success' });
   },
 
   onExportCSV() {

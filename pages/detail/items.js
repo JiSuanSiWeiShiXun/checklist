@@ -66,26 +66,36 @@ function pack(node, box) {
   node.box = box;
 }
 
+// True only if this action newly checked at least one item.
 function toggle(node, tab, box) {
   if (!tab) {
     const children = leaves([node]);
     const checked = !children.every(item => item.checked);
     children.forEach(item => { item.checked = checked; });
+    return checked;
   } else if (tab === 'sort' && node.destination) {
     if (node.moveState === 'handled') delete node.moveState;
     else node.moveState = 'handled';
+    return node.moveState === 'handled';
   } else if (node.destination) {
-    return;
+    return false;
   } else if (tab === 'pack') {
+    let packed = false;
     if (!group(node) && node.moveState) resetMove(node);
     else leaves([node]).forEach(item => {
-      if (!item.destination && !item.moveState) pack(item, box);
+      if (!item.destination && !item.moveState) {
+        pack(item, box);
+        packed = true;
+      }
     });
+    return packed;
   } else if (tab === 'arrive' && !group(node)) {
     if (!arrived(node)) node.moveState = 'arrived';
     else if (node.box) node.moveState = 'packed';
     else delete node.moveState;
+    return arrived(node);
   }
+  return false;
 }
 
 function toggleCondition(node) {

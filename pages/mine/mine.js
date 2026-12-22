@@ -1,7 +1,24 @@
 const { readChecklists, writeChecklists, showError } = require('../../utils/checklists');
 const { importCSVToChecklist } = require('../../utils/csv');
+const haptics = require('../../utils/haptics');
 
 Page({
+  data: { vibrateOnCheck: true },
+
+  onShow() {
+    this.setData({ vibrateOnCheck: haptics.isEnabled() });
+  },
+
+  onVibrationChange(e) {
+    try {
+      wx.setStorageSync(haptics.key, e.detail.value);
+      this.setData({ vibrateOnCheck: e.detail.value });
+    } catch (error) {
+      this.setData({ vibrateOnCheck: haptics.isEnabled() });
+      showError(error);
+    }
+  },
+
   onImportCSV() {
     wx.chooseMessageFile({
       count: 1,
