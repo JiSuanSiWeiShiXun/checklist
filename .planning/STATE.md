@@ -5,7 +5,7 @@ milestone_name: 物品资产清单
 status: complete
 last_updated: 2026-12-22
 last_activity: 2026-12-22
-last_activity_desc: "261222-10q：原清单内搬家，本机验证通过"
+last_activity_desc: "261222-dbm：黄色界面与原位连续输入，模拟器流程通过"
 state_head: 84ca41322e3c30e2c6bb1dc0c50d08042539eb9a
 progress:
   total_phases: 2
@@ -33,6 +33,7 @@ progress:
 | 261221-o0i | 搬家写回与冲突复核 | 2026-12-21 | 7c9063d | 自动验证通过，待评审 | [261221-o0i-moving-writeback-review](./quick/261221-o0i-moving-writeback-review/) |
 | 261221-2o3 | Sanitize repository history and prepare public GitHub publication | 2026-12-21 | 01afcbe | passed | [261221-2o3-sanitize-repository-history-and-prepare-](./quick/261221-2o3-sanitize-repository-history-and-prepare-/) |
 | 261222-10q | 原清单内搬家与批量编辑 | 2026-12-22 | 2f00318 | 自动测试及模拟器通过 | [261222-10q-inline-move](./quick/261222-10q-inline-move/) |
+| 261222-dbm | 黄色清单与原位连续输入 | 2026-12-22 | 84d20ca | 自动测试和模拟器流程通过，软键盘待真机验证 | [261222-dbm-yellow-skin](./quick/261222-dbm-yellow-skin/) |
 
 261221-1xm — 方案与约束更新。
 
