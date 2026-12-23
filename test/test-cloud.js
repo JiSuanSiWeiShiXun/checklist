@@ -141,6 +141,88 @@ for (const field of ['title', 'item', 'delete']) test(`stale ${field} editor nev
 });
 
 const event = id => ({currentTarget:{dataset:{id}}});
+for (const action of ['check', 'drag', 'rename']) for (const count of [1, 2, 3]) {
+  test(`open page: ${action} after ${count} upload acknowledgements`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10000 });
+    const store = require('../utils/checklists'), previous = store.onWrite;
+    store.onWrite = () => cloud.schedule();
+    t.after(() => { store.onWrite = previous; });
+    const prompts = [];
+    wx.showToast = wx.showModal = o => prompts.push(o.title);
+    phone.phase3_migrated = true;
+    const ids = ['a', 'b', 'c'];
+    phone.checklists = ids.map((id, i) => ({ id, title: id, updatedAt: 3 - i, categoryId: 'default',
+      items: [1, 2, 3, 4].map(n => ({ id: String(n), title: String(n), checked: false })) }));
+    const rows = remote(), online = handler;
+    await cloud.login();
+    const p = page(action === 'check' ? 'detail' : 'index');
+    if (action === 'check') p.onLoad({ id: 'a' });
+    p.onShow(); global.getCurrentPages = () => [p];
+    const order = [...ids];
+    function edit(n) {
+      if (action === 'check') p.onToggle({ detail: { id: String(n) } });
+      if (action === 'rename') {
+        p.onEditChecklist(event('a')); p.data.editTitle = '标题' + n; p.onConfirmEdit();
+      }
+      if (action === 'drag') {
+        p.onDragStart();
+        p.createSelectorQuery = () => ({ selectAll: () => ({ boundingClientRect() {} }),
+          exec: cb => cb([[{ bottom: 10 }, { bottom: 20 }, { bottom: 30 }]]) });
+        p.onDragEnd({ currentTarget: { dataset: { section: 'normal', index: 0, id: order[0] } },
+          changedTouches: [{ clientY: 25 }] });
+        order.push(order.shift());
+      }
+    }
+    function verify(n) {
+      const local = lists();
+      assert.deepEqual(prompts, []);
+      assert.deepEqual(local.map(c => c.id), order);
+      assert.equal(rows.size, ids.length);
+      assert.deepEqual(local, order.map(id => rows.get(id).data));
+      assert.deepEqual(local.map(c => c.title), order.map(id =>
+        action === 'rename' && id === 'a' ? '标题' + n : id));
+      if (action === 'check') {
+        assert.equal(p.listId, 'a');
+        assert.deepEqual(local[0].items.map(i => i.checked), [1, 2, 3, 4].map(i => i <= n));
+      }
+      if (action === 'drag') assert.deepEqual(p.data.normalChecklists.map(c => c.id), order);
+    }
+    let release;
+    handler = o => online({ ...o, success: reply => { release = () => o.success(reply); } });
+    edit(1);
+    for (let n = 1; n <= count; n++) {
+      t.mock.timers.tick(500); await tick();
+      assert.equal(rows.get('a').version, 1 + n);
+      t.mock.timers.tick(100);
+      if (n < count) edit(n + 1); // Still waiting for the previous upload.
+      t.mock.timers.tick(100); release(); await tick();
+    }
+    verify(count);
+    handler = online;
+    edit(count + 1); t.mock.timers.tick(500); await tick();
+    verify(count + 1);
+  });
+}
+
+test('a local edit and undo still invalidate an earlier delete, but a no-op does not', () => {
+  const [a, b] = lists();
+  change('a', { title: '改名' }); change('a', { title: a.title });
+  change('b', { title: b.title });
+  assert.throws(() => writeChecklists({ seen: [a], remove: true }), /重新选择/);
+  writeChecklists({ seen: [b], remove: true });
+  assert.deepEqual(lists(), [old[0]]);
+});
+
+test('an old editor stays stale when a pull restores the exact original body', async () => {
+  const rows = remote(); await cloud.login(); const p = detail();
+  p.onEditChecklist(); p.data.editTitle = '我的标题';
+  other(rows, { title: '别处的新标题' }); await cloud.sync();
+  other(rows, { title: old[0].title }); await cloud.sync();
+  p.onConfirmEdit(); await cloud.sync();
+  assert.deepEqual(rows.get('a').data, old[0]); assert.equal(rows.size, 3);
+  assert.equal(rows.get(p.listId).data.title, '我的标题（另一台手机改的）');
+});
+
 for (const fork of [false,true]) for (const choice of [0,2,3,4]) {
   test(`home menu keeps the original at long press: action ${choice}, fork ${fork}`, async () => {
     const rows = remote(); await cloud.login();

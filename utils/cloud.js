@@ -48,7 +48,7 @@ async function round(id) {
     local.set(id, { id, version, data });
   }
   const rows = [...local.values()], lists = visible(rows), previous = visible(current);
-  commit(key, rows);
+  commit(key, rows, current);
   const again = rows.some(r => r.dirty);
   status = again ? '正在同步' : lists.length ? '清单已同步，刚刚' : '还没有清单可同步';
   refresh(!same(previous, lists), forks);

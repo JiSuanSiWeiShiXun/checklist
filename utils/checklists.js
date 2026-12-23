@@ -43,6 +43,10 @@ function fingerprint(data) {
   }
   return `${text.length}:${a}:${b}`;
 }
+
+// Local revisions belong to one account and never travel with the data.
+const revisions = new Map();
+let revisionEpoch;
 function state(epoch = wx.getStorageSync('cloudEnabled')) {
   let lists = wx.getStorageSync('checklists');
   if ((lists === '' || lists === undefined) && !wx.getStorageInfoSync().keys.includes('checklists')) lists = [];
@@ -50,6 +54,10 @@ function state(epoch = wx.getStorageSync('cloudEnabled')) {
   const pending = wx.getStorageSync('cloudDeletes') || {};
   const tagged = lists.find(c => c._sync);
   epoch = epoch || (tagged && tagged._sync.epoch) || pending.epoch;
+  if (revisionEpoch !== epoch) {
+    revisions.clear();
+    revisionEpoch = epoch;
+  }
   const rows = lists.map(({ _sync: m, ...data }) => {
     if (!epoch || !m || m.epoch !== epoch || m.id !== data.id || !Number.isSafeInteger(m.version) || m.version < 0) return draft(data);
     return { id: data.id, version: m.version, data, dirty: !m.stamp || m.stamp !== fingerprint(data) };
@@ -62,13 +70,20 @@ function state(epoch = wx.getStorageSync('cloudEnabled')) {
 }
 // Always commit the readable array first. A lost delete journal can restore a
 // list, never erase one. A visible body wins over a leftover journal entry.
-function commit(epoch, rows) {
+function commit(epoch, rows, previous) {
   const lists = visible(rows);
   validate(lists);
   if (lists.some(c => '_sync' in c)) throw Error();
   wx.setStorageSync('checklists', !epoch ? lists : rows.filter(r => r.data).map(({id,version,data,dirty}) => ({
     ...data, _sync: { epoch, id, version, stamp: dirty ? '' : fingerprint(data) },
   })));
+  // Retire the old page's proof only when the body changes, not when a
+  // successful upload advances the server version of the current draft.
+  const before = byId(previous);
+  for (const { id, data } of rows) {
+    const old = before.get(id);
+    if (!old || !data || (old.data !== data && !same(old.data, data))) revisions.delete(id);
+  }
   if (epoch) {
     const deletes = rows.filter(r => !r.data && r.dirty);
     if (deletes.length || wx.getStorageSync('cloudDeletes')) wx.setStorageSync('cloudDeletes', deletes.length ? { epoch, rows: deletes } : '');
@@ -79,7 +94,8 @@ function commit(epoch, rows) {
 // Keep exact originals off the objects sent to views, CSV and sharing.
 const originals = new WeakMap();
 function expose(epoch, row) {
-  originals.set(row.data, { id: row.id, epoch, body: JSON.stringify(row.data), version: row.version, dirty: row.dirty });
+  if (!revisions.has(row.id)) revisions.set(row.id, {});
+  originals.set(row.data, { id: row.id, epoch, body: JSON.stringify(row.data), revision: revisions.get(row.id) });
   return row.data;
 }
 function readChecklists() {
@@ -111,9 +127,8 @@ function writeChecklists({ seen, edit, create, remove, deleting, reorder }) {
       const original = base.get(data), live = current.get(data.id);
       if (!original || original.id !== data.id || used.has(original)) throw stale;
       used.add(original);
-      // An acknowledgement of the very same draft is not another edit.
-      const matches = live && original.epoch === epoch && original.body === JSON.stringify(live.data)
-        && (original.version === live.version || (original.dirty && original.version + 1 === live.version));
+      const matches = live && original.epoch === epoch && original.revision === revisions.get(data.id)
+        && original.body === JSON.stringify(live.data);
       if (!matches && (remove || deleting)) throw stale;
       const row = matches ? { ...live, data: remove ? null : data, dirty: true } : draft(fork(data));
       if (!matches && current.has(row.id)) throw stale;
@@ -124,7 +139,7 @@ function writeChecklists({ seen, edit, create, remove, deleting, reorder }) {
   }
   const next = [...current.values()];
   if (rank) next.sort((a, b) => rank.get(a.id) - rank.get(b.id));
-  commit(epoch, next);
+  commit(epoch, next, rows);
   // A committed editor cannot submit its old form twice.
   if (seen) for (const list of seen) if (used.has(originals.get(list))) originals.delete(list);
   if (module.exports.onWrite) module.exports.onWrite();
