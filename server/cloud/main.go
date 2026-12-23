@@ -39,6 +39,7 @@ func (s service) routes() http.Handler {
 	mux.HandleFunc("POST "+prefix+"share", s.private(s.share))
 	mux.HandleFunc("DELETE "+prefix+"account", s.private(s.erase))
 	limit := rate.NewLimiter(30, 60)
+	slots := make(chan struct{}, 12)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
@@ -46,7 +47,16 @@ func (s service) routes() http.Handler {
 			w.WriteHeader(429)
 			return
 		}
-		mux.ServeHTTP(w, r)
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+		default:
+			w.WriteHeader(429)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 16*time.Second)
+		defer cancel()
+		mux.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
@@ -154,16 +164,16 @@ func merge(records, changes []record) ([]record, int) {
 		if found && (records[i].Version == c.Version || slices.Contains(records[i].Previous, c.Version)) {
 			continue
 		}
+		// The fork may still exist after the original list was deleted.
+		if _, forked := pos[c.Version]; forked && c.ID != c.Version {
+			continue
+		}
 		if found && records[i].Version != c.Base {
 			// A stale deletion never beats an edit. A stale edit revives a deletion.
 			if c.deleted() {
 				continue
 			}
 			if !records[i].deleted() {
-				// Retries address the same fork, even if its first response was lost.
-				if _, exists := pos[c.Version]; exists {
-					continue
-				}
 				c.ID, found = c.Version, false
 				list["id"], _ = json.Marshal(c.ID)
 				list["title"], _ = json.Marshal(title + "（另一台手机改的）")
@@ -235,8 +245,19 @@ func (s service) sync(w http.ResponseWriter, r *http.Request, user string) {
 		w.WriteHeader(503)
 		return
 	}
+	// A retry may have been superseded by another device before its reply.
+	prior := map[string]bool{}
 	for i := range rows {
+		for _, version := range rows[i].Previous {
+			prior[version] = true
+		}
 		rows[i].Previous = nil
 	}
-	json.NewEncoder(w).Encode(map[string]any{"epoch": epoch, "records": rows})
+	var superseded []string
+	for _, c := range in.Changes {
+		if prior[c.Version] {
+			superseded = append(superseded, c.Version)
+		}
+	}
+	json.NewEncoder(w).Encode(map[string]any{"epoch": epoch, "records": rows, "superseded": superseded})
 }

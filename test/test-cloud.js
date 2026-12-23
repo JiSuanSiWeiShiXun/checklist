@@ -128,3 +128,11 @@ test('a missing cache is never mistaken for a user deleting every list',async()=
   assert.equal(rows.size,2);assert.deepEqual(phone.checklists,old);
   phone.checklists=[];await cloud.sync();assert.equal(rows.get('a').data,null);assert.equal(rows.get('b').data,null);
 });
+test('a 200 response without acknowledgment cannot delete an upload; erase ignores a late pull',async()=>{
+  handler=o=>exchange(o)?token(o):ok(o,{epoch:'first',records:o.data.changes.map(r=>({...r,data:null}))});
+  await cloud.login();assert.deepEqual(phone.checklists,old);assert(phone.cloudPending);
+  remote();await cloud.sync();let answer;
+  handler=o=>o.method==='DELETE'?ok(o,{}):answer=()=>ok(o,{epoch:'first',records:phone.cloudBase.records.map(r=>({...r,data:null}))});
+  cloud.sync();await new Promise(setImmediate);const erased=cloud.erase();answer();await erased;
+  assert.deepEqual(phone.checklists,old);assert(!cloud.enabled());
+});

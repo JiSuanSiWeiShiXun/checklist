@@ -124,6 +124,7 @@ func checkText(ctx context.Context, code, text string) bool {
 		AccessToken string `json:"access_token"`
 		Result      struct{ Suggest string }
 	}
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	call := func(path string, body any) reply {
 		b, _ := json.Marshal(body)
 		method := "POST"
@@ -136,7 +137,7 @@ func checkText(ctx context.Context, code, text string) bool {
 			return reply{}
 		}
 		req.Header.Set("Content-Type", "application/json")
-		res, err := http.DefaultClient.Do(req)
+		res, err := client.Do(req)
 		if err != nil {
 			return reply{}
 		}

@@ -10,7 +10,8 @@
       </block>
       <block wx:else>
         <view class="modal-title">{{account === 'saved' ? '已存好，要登录吗？' : '登录，清单不怕丢'}}</view>
-        <view>登录后，清单会自动存到云端，换手机也能找回。</view>
+        <view wx:if="{{emptyHome}}">以前登录过？用同一个微信登录，清单就回来。</view>
+        <view wx:else>登录后，清单会自动存到云端，换手机也能找回。</view>
         <view class="hint" wx:if="{{account !== 'saved'}}">不要手机号、头像和昵称。</view>
         <button class="primary" loading="{{accountBusy}}" bindtap="confirmLogin">微信登录</button>
         <button class="primary secondary" bindtap="closeAccount">先不登录</button>

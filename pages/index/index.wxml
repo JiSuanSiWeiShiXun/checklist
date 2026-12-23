@@ -234,4 +234,4 @@
     </view>
   </view>
 </view>
-<template is="accountPanel" data="{{account, accountBusy}}" />
+<template is="accountPanel" data="{{account, accountBusy, emptyHome: !checklists.length}}" />

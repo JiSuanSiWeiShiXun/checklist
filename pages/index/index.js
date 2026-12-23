@@ -66,6 +66,7 @@ Page({
 
   onShow() {
     if (this.data.singlePage) return;
+    if (this.data.account && account.logged()) this.setData({ account: '' });
     this._loadChecklists();
   },
 

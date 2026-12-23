@@ -1,5 +1,8 @@
 const cloud = require('./cloud');
 const toast = title => wx.showToast({ title, icon: 'none' });
+function logged() {
+  try { return cloud.enabled(); } catch (_) { return false; }
+}
 function firstPrompt() {
   try {
     if (cloud.enabled() || wx.getStorageSync('loginAsked')) return false;
@@ -25,4 +28,4 @@ const methods = {
     finally { this.setData({ accountBusy: false }); }
   },
 };
-module.exports = { firstPrompt, methods, toast };
+module.exports = { firstPrompt, logged, methods, toast };

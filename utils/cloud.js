@@ -24,6 +24,12 @@ function reconcile(before, sent, reply, current) {
   for (const row of reply.records) {
     if (!row.version || (row.data !== null && row.data.id !== row.id)) throw Error();
   }
+  const superseded = new Set(reply.superseded || []);
+  for (const change of sent) {
+    if (!change.data || superseded.has(change.version)) continue;
+    const row = received.get(change.version) || received.get(change.id);
+    if (!row.data || row.version !== change.version) throw Error();
+  }
   validate(reply.records.filter(r => r.data).map(r => r.data));
   const next = [], baseline = [];
   // Preserve edits made while a request was in flight, including edits made before a restart.
@@ -55,7 +61,7 @@ async function round(id) {
   // Persist operation IDs before sending; a lost response can be retried verbatim.
   if (!pending && sent.length) wx.setStorageSync('cloudPending', sent);
   const reply = await auth.api('sync', { epoch: before.epoch, changes: sent });
-  if (id !== generation) return;
+  if (id !== generation || deleting) return;
   const current = readChecklists();
   const restoring = missing && !current.length && !wx.getStorageInfoSync().keys.includes('checklists');
   const expected = restoring ? { epoch: before.epoch, records: [] } : before;
@@ -80,7 +86,7 @@ function sync() {
   const id = generation;
   status = '正在同步';
   flight = round(id).catch(e => {
-    if (id !== generation) return;
+    if (id !== generation || deleting) return;
     status = '已存手机，等待同步';
     if (e.statusCode === 410) return logout(true);
     if (e.statusCode === 413 || e.statusCode === 400) {

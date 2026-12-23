@@ -49,6 +49,10 @@ func TestDevices(t *testing.T) {
 			}
 		})
 	}
+	rows, _ := merge([]record{initial}, []record{a, b, edit(a.Version, ""), b})
+	if len(rows) != 2 || !rows[0].deleted() {
+		t.Fatal("retry resurrected original")
+	}
 	if _, status := merge(nil, []record{edit("", strings.Repeat("a", maxList))}); status != 413 {
 		t.Fatal(status)
 	}
