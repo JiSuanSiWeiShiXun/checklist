@@ -1,0 +1,16 @@
+<import src="../../components/account.wxml" />
+<view class="modal-body">
+  <view wx:if="{{message}}" class="empty-state">{{message}}</view>
+  <block wx:else>
+    <view class="modal-title">{{title}}</view>
+    <view wx:if="{{description}}">{{description}}</view>
+    <view class="hint">好友发来的，共 {{total}} 件</view>
+    <view class="friend-row" wx:for="{{rows}}" wx:key="id" style="padding-left: {{item.depth * 16}}px">
+      <view>{{item.group ? '' : '□  '}}{{item.title}}</view>
+      <view class="hint" wx:if="{{item.note}}">{{item.note}}</view>
+    </view>
+    <button wx:if="{{!saved}}" class="primary" bindtap="save">存到我的清单</button>
+  </block>
+  <button wx:if="{{message || saved}}" class="primary secondary" bindtap="home">我的清单</button>
+</view>
+<template is="accountPanel" data="{{account, accountBusy}}" />

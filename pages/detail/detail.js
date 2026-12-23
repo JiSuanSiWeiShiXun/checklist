@@ -4,8 +4,38 @@ const exportFile = require('../../utils/export-file');
 const { vibrateOnCheck } = require('../../utils/haptics');
 const { onShareAppMessage } = require('../../utils/recommend');
 
+const cloud = require('../../utils/cloud');
+const share = require('../../utils/share');
+const { methods, toast } = require('../../utils/account');
+
 Page({
-  onShareAppMessage,
+  ...methods,
+  onCloud(changed) { if (changed && !this.data.sheet && !this.data.showEditDialog) this.onShow(); },
+  onSend() {
+    this.onCloseSheet();
+    if (!cloud.enabled()) return this.setData({ account: 'login' });
+    this.afterLogin();
+  },
+  afterLogin() {
+    this.card = null;
+    this.setData({ sheet: 'share', notes: false, shareCount: items.leaves(this.list.items).length });
+  },
+  toggleNotes(e) { this.card = null; this.setData({ notes: e.detail.value }); },
+  onShareAppMessage({ from } = {}) {
+    const fallback = onShareAppMessage();
+    if (from !== 'button' || this.data.sheet !== 'share') return fallback;
+    if (this.card) return this.card;
+    const notes = this.data.notes, list = this.list, count = this.data.shareCount;
+    const promise = share.create(list, notes).then(path => {
+      const card = { ...fallback, title: `${list.title}，共 ${count} 件`, path };
+      if (this.list === list && this.data.notes === notes) this.card = card;
+      return card;
+    }).catch(e => {
+      toast(e.statusCode === 413 ? '内容太长，暂时发不了' : '未生成副本，请稍后重试');
+      return fallback;
+    });
+    return { ...fallback, promise };
+  },
 
   data: {
     title: '', description: '', rows: [], statusBarHeight: 0,

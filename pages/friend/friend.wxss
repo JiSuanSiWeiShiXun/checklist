@@ -1,0 +1,2 @@
+.friend-row { padding: 12px 0; border-bottom: var(--line); word-break: break-all; }
+.primary { margin: 20px 0 calc(20px + env(safe-area-inset-bottom)); }

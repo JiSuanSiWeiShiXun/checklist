@@ -1,3 +1,4 @@
+<import src="../../components/account.wxml" />
 <template name="addItem">
   <view class="input-row">
     <input class="input-field" maxlength="-1" focus="{{focusInput}}" value="{{newItemTitle}}"
@@ -61,6 +62,7 @@
     <view class="sheet" catchtap="stopPropagation">
       <block wx:if="{{sheet === 'more'}}">
         <view class="modal-title">更多</view>
+        <button class="primary" bindtap="onSend">发给好友</button>
         <view class="options">
           <view class="choice pause" wx:if="{{tab}}" bindtap="onPause">先退出搬家</view>
           <view class="choice" bindtap="onEditChecklist">编辑清单</view>
@@ -94,6 +96,16 @@
           </view>
           <view class="primary" bindtap="onCloseSheet">好了</view>
         </block>
+      </block>
+      <block wx:elif="{{sheet === 'share'}}">
+        <view class="modal-title">发给好友</view>
+        <view>好友会得到一份全新的“{{title}}”，共 {{shareCount}} 件，都没打勾。</view>
+        <view class="cloud-row">
+          <view>备注也一起发<view class="hint">可能有价格、型号</view></view>
+          <switch checked="{{notes}}" bindchange="toggleNotes" color="#ffd21f" aria-label="备注也一起发" />
+        </view>
+        <button class="primary" open-type="share">选择好友</button>
+        <view class="hint">拿到卡片的人都能打开，30 天后失效。</view>
       </block>
       <block wx:elif="{{sheet === 'box'}}">
         <view class="modal-title">正在装哪个箱子？</view>
@@ -137,3 +149,4 @@
     </view>
   </view>
 </view>
+<template is="accountPanel" data="{{account, accountBusy}}" />
