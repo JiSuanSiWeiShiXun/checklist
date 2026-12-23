@@ -356,10 +356,71 @@ test('guest can read and save once before login, with no prior account or bearer
   assert.equal(phone.checklists[2].items[0].checked,false);assert.notEqual(phone.checklists[2].id,'a');
 });
 
+// Load the shipped code, including its own storage and CSV modules. Never
+// substitute today's code for missing git history in a shallow checkout.
+const legacy = new Map();
+function oldModule(file) {
+  if (!legacy.has(file)) {
+    const path = require('node:path').posix;
+    const src = require('node:child_process').execFileSync('git', ['show',
+      'b07abe8c08d2dcc64d0b645f2c9546722329b871:' + file + '.js'], {cwd:__dirname,encoding:'utf8'});
+    const load = name => oldModule(path.join(path.dirname(file),name));
+    const mod = {exports:{}};
+    require('node:vm').compileFunction(src,['require','module','Page'],{filename:'1.1.2/'+file+'.js'})(load,mod,p=>{mod.exports=p;});
+    legacy.set(file,mod.exports);
+  }
+  return legacy.get(file);
+}
+function oldHome() {
+  const def = oldModule('pages/index/index');
+  const p = {...def,data:clone(def.data),setData(v){ Object.assign(this.data,v); }};
+  p.onShow(); assert(p._snapshot); return p;
+}
+
+test('real b07abe8 round trip: open, edit, delete, create, re-upgrade; no metadata in CSV, share or upload', async () => {
+  phone.phase3_migrated=true; wx.showToast=()=>{}; wx.showModal=o=>o.success({confirm:true});
+  const rows=remote(); await cloud.login(); assert(Array.isArray(phone.checklists));
+  const original=clone(phone.checklists[0]._sync); assert(original.stamp);
+  const home=oldHome(); assert.equal(home.data.checklists.length,2);
+  home.onEditChecklist(event('a')); home.data.editTitle='在旧版修改'; home.onConfirmEdit();
+  assert.deepEqual(phone.checklists[0]._sync,original);
+  home.onDeleteChecklist(event('b')); home.onCreateChecklist(); home.data.newChecklistTitle='旧版新增'; home.onConfirmCreate();
+  assert.equal(phone.checklists.length,2); assert(!phone.checklists[1]._sync);
+  const csv = oldModule('utils/csv');
+  for(const c of [phone.checklists[0], lists()[0]]) {
+    for(const text of [csv.exportChecklistToCSV(c),require('../utils/csv').exportChecklistToCSV(c),JSON.stringify(project(c,true))]) {
+      assert(!text.includes('_sync')); assert(!text.includes(original.epoch));
+    }
+  }
+  const imported=csv.importCSVToChecklist(csv.exportChecklistToCSV(phone.checklists[0]),[]);
+  assert.notEqual(imported.id,'a'); assert(!imported._sync);
+  const upgraded=lists(); assert(!JSON.stringify(upgraded).includes('_sync'));
+  await cloud.sync(); const sent=calls.at(-1).data.changes;
+  assert(!JSON.stringify(sent).includes('_sync')); assert(sent.every(r=>r.data));
+  assert.equal(sent.find(r=>r.id==='a').version,1);
+  assert.deepEqual(lists(),[...upgraded,old[1]]); assert.equal(rows.get('a').data.title,'在旧版修改');
+  assert.equal(rows.get(upgraded[1].id).data.title,'旧版新增');
+  cloud.logout(); assert.equal(oldHome().data.checklists.length,3);
+  await cloud.login(); await cloud.erase(cloud.epoch()); assert.equal(oldHome().data.checklists.length,3);
+});
+
+test('copied metadata cannot grant a new id the source version, and missing delete journal only restores', async () => {
+  const rows=remote(); await cloud.login();
+  phone.checklists.push({...clone(phone.checklists[0]),id:'copy'});
+  await cloud.sync(); assert.equal(calls.at(-1).data.changes[0].version,0); assert.equal(rows.get('copy').version,1);
+  const store=wx.setStorageSync;
+  wx.setStorageSync=(k,v)=>{ if(k==='cloudDeletes') throw Error('power off'); store(k,v); };
+  assert.throws(()=>remove('b'), /power off/); wx.setStorageSync=store;
+  assert(!lists().find(c=>c.id==='b')); await cloud.sync(); assert(lists().find(c=>c.id==='b'));
+  assert.deepEqual(calls.at(-1).data.changes,[]);
+  remove('b'); cloud.logout(); change('a',{title:'退出后改'}); await cloud.login();
+  assert.equal(rows.get('b').data,null); assert.equal(rows.get('a').data.title,'退出后改');
+});
+
 // An edit retires only the revision actually seen by its author. Forks can
 // change ids/titles, so track the unique body of each still-live user edit.
-test('seed 0x51a7: three phones converge after offline edits, crashes, lost replies and restarts', async t => {
-  let seed = 0x51a7;
+for (const mixed of [false,true]) test(`three phones, seed ${mixed?'0xba5e with pages, accounts and 1.1.2':'0x51a7 with sync failures'}`, async t => {
+  let seed = mixed ? 0xba5e : 0x51a7;
   const rand = n => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % n);
   t.mock.method(Math, 'random', () => rand(0x100000000) / 0x100000000);
   t.mock.timers.enable({ apis:['setTimeout'] });
@@ -371,12 +432,19 @@ test('seed 0x51a7: three phones converge after offline edits, crashes, lost repl
     return require('../utils/cloud');
   };
   const clients = [];
+  let previous;
+  if (mixed) {
+    phone = {}; const early=restart(); await early.login(); previous=early.epoch(); await early.erase(previous);
+    wx.showToast=()=>{};
+  }
   for (phone of phones) {
     const client = restart(); await client.login(); clients.push(client);
   }
   const counts = { add:0, edit:0, remove:0, offline:0, lost:0, interrupted:0, restart:0 };
+  if (mixed) Object.assign(counts,{editor:0,rollback:0,logout:0,lateDelete:0});
   for (let i = 0; i < 450; i++) {
-    const n = rand(3), action = rand(11);
+    handler = online;
+    const n = rand(3), action = rand(mixed ? 15 : 11);
     phone = phones[n]; const values = lists();
     if (!values.length || action === 0) {
       const description = `body-${i}`;
@@ -390,7 +458,32 @@ test('seed 0x51a7: three phones converge after offline edits, crashes, lost repl
         change(seen.id, { description }); live.add(description); counts.edit++;
       }
     } else if (action === 5) { clients[n] = restart(); counts.restart++; }
-    else {
+    else if (action === 11 || action === 12) {
+      phone.phase3_migrated=true;
+      const seen = values[rand(values.length)], description=`body-${i}`;
+      const p = action===11 ? page('index') : oldHome();
+      p.onShow(); p.onEditChecklist(event(seen.id)); p.data.editDescription = description;
+      if (action===11) {
+        global.getCurrentPages=()=>[p]; await clients[n].sync(); p.onShow(); global.getCurrentPages=()=>[];
+        counts.editor++;
+      } else counts.rollback++;
+      p.onConfirmEdit(); assert(lists().some(c=>c.description===description));
+      live.delete(seen.description); live.add(description);
+      if (action===12) clients[n]=restart();
+    } else if (action===13) {
+      const client=clients[n]; client.logout(); let release;
+      handler=o=>exchange(o)?token(o):online({...o,success:r=>{release=()=>o.success(r);}});
+      const late=client.login(); await tick(); client.logout(); release(); await late;
+      assert(!client.enabled()); handler=online; await client.login(); counts.logout++;
+    } else if (action===14) {
+      // Deliver an old phone session's DELETE after the current phone syncs.
+      const earlier={cloudEnabled:previous}, stale=restart(); let release; phone=earlier;
+      handler=o=>exchange(o)?token(o):release=()=>online(o);
+      const late=stale.erase(previous); await tick(); handler=online;
+      phone=phones[n]; await clients[n].sync(); const before=clone(rows);
+      phone=earlier; release(); await assert.rejects(late,e=>e.statusCode===410);
+      assert.deepEqual(rows,before); assert(!stale.enabled()); counts.lateDelete++;
+    } else {
       handler = o => {
         if (exchange(o)) return token(o);
         if (action === 6) { counts.offline++; return o.fail({}); }
