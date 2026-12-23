@@ -1,0 +1,19 @@
+# Disposable local database, no production URL and no persistent volumes.
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+Push-Location $PSScriptRoot
+$name = 'qingdan-' + [guid]::NewGuid().ToString('N')
+$env:POSTGRES_PASSWORD = [guid]::NewGuid().ToString('N')
+try {
+  docker run --rm -d --name $name -p 127.0.0.1::5432 -e POSTGRES_PASSWORD postgres:17.12 | Out-Null
+  $port = (docker port $name 5432).Split(':')[-1]
+  $env:QINGDAN_TEST_DATABASE_URL = "postgres://postgres:$($env:POSTGRES_PASSWORD)@127.0.0.1:$port/postgres?sslmode=disable"
+  docker exec $name sh -c 'for i in $(seq 1 60); do pg_isready -h 127.0.0.1 -q && exit 0; sleep 1; done; exit 1'
+  go test -count=1 -timeout=60s .
+  docker cp data.sh "${name}:/tmp/data.sh"
+  docker exec $name sh -ec 'export PGUSER=postgres; QINGDAN_DATABASE_URL=postgres sh /tmp/data.sh backup /tmp/check.dump; createdb restored; QINGDAN_DATABASE_URL=restored sh /tmp/data.sh restore /tmp/check.dump; test "$(psql -d restored -Atc "select count(*) from cloud_lists")" = 1'
+  Write-Host 'PASS: PostgreSQL backup and restore'
+} finally {
+  docker stop $name | Out-Null
+  Pop-Location
+}
