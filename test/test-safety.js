@@ -115,6 +115,65 @@ function moving(...items) {
   return { data, page, homePage, find: id => locate(data.checklists[0].items, id) };
 }
 
+test('a group vibrates once after saving, never on undo, reset or redundant select-all', () => {
+  const { page, find } = moving(item('组', [item('甲'), item('乙')]));
+  const calls = [];
+  wx.vibrateShort = ({ type }) => calls.push([type, find('乙').node.checked]);
+  page.onPause();
+  page.onToggle(event('组'));
+  page.onToggle(event('组'));
+  assert.deepEqual(calls, [['light', true]]);
+  for (const checked of [true, true, false]) page.onCheckAll({ currentTarget: { dataset: { checked } } });
+  assert.equal(calls.length, 2);
+});
+
+test('packing and arrival each vibrate once, not when unchecked', () => {
+  const { page } = moving(item('组', [item('甲'), item('乙')]));
+  let calls = 0;
+  wx.vibrateShort = () => calls++;
+  page.onTab({ currentTarget: { dataset: { tab: 'pack' } } });
+  page.onToggle(event('组'));
+  page.onToggle(event('乙'));
+  assert.equal(calls, 1);
+  page.onTab({ currentTarget: { dataset: { tab: 'arrive' } } });
+  page.onToggle(event('甲'));
+  page.onToggle(event('甲'));
+  assert.equal(calls, 2);
+});
+
+test('switching off vibration persists across reopening settings', () => {
+  const { page, find } = moving(item('甲'));
+  let mine, calls = 0;
+  global.Page = definition => { mine = { ...definition, setData(fields) { Object.assign(this.data, fields); } }; };
+  require('../pages/mine/mine');
+  wx.vibrateShort = () => calls++;
+  mine.onShow();
+  assert.equal(mine.data.vibrateOnCheck, true);
+  mine.onVibrationChange({ detail: { value: false } });
+  mine.data = {};
+  mine.onShow();
+  assert.equal(mine.data.vibrateOnCheck, false);
+  page.onToggle(event('甲'));
+  assert.equal(find('甲').node.moveState, 'arrived');
+  assert.equal(calls, 0);
+});
+
+test('failed saves stay silent and a vibration error cannot undo a check', () => {
+  const { page, find, data } = moving(item('甲'));
+  const save = wx.setStorageSync;
+  let calls = 0;
+  wx.vibrateShort = () => { calls++; throw Error('unsupported'); };
+  wx.setStorageSync = () => { throw Error('quota'); };
+  page.onToggle(event('甲'));
+  assert.equal(calls, 0);
+  wx.setStorageSync = save;
+  data.toast = undefined;
+  page.onToggle(event('甲'));
+  assert.equal(calls, 1);
+  assert.equal(data.toast, undefined);
+  assert.equal(find('甲').node.moveState, 'arrived');
+});
+
 for (const duplicate of ['list', 'item']) test(`detail rechecks duplicate ${duplicate} ids before changing a row`, () => {
   const { data, page } = moving(item('杯子'), item('卧室', [item('台灯')]));
   if (duplicate === 'list') data.checklists.push(list());

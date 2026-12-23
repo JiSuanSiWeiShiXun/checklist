@@ -3,9 +3,15 @@
     <view class="import-btn" bindtap="onImportCSV">导入 CSV</view>
 
     <view class="settings-row">
+      <image src="/static/icons/check.svg" class="settings-icon" />
+      <text class="settings-title">勾选时震动</text>
+      <switch checked="{{vibrateOnCheck}}" bindchange="onVibrationChange" color="#ffd21f" aria-label="勾选时震动" />
+    </view>
+
+    <view class="settings-row">
       <image src="/static/icons/info.svg" class="settings-icon" />
       <text class="settings-title">关于</text>
-      <text class="settings-desc">清单工具 v1.1.0</text>
+      <text class="settings-desc">清单工具 v1.1.1</text>
     </view>
   </view>
 </view>
