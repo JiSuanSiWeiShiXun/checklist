@@ -111,6 +111,16 @@ func TestAuth(t *testing.T) {
 	do("POST", "share", "", "{}", 401)
 	do("POST", "sync", sign(nil), strings.Repeat("x", 1<<20+1), 413)
 }
+func TestShareDatabaseUnavailable(t *testing.T) {
+	db, err := sql.Open("pgx", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	do, _ := fixture(t, db)
+	do("GET", "share/"+rand.Text(), "", "", 503)
+	do("GET", "share/"+strings.Repeat("0", 26), "", "", 404)
+}
 func TestPostgres(t *testing.T) {
 	url := os.Getenv("QINGDAN_TEST_DATABASE_URL")
 	if url == "" {
@@ -168,6 +178,31 @@ func TestPostgres(t *testing.T) {
 		return "share/" + card.ID
 	}
 	path := create()
+	// A blocked code would fail if the cached projection were checked again.
+	for range 4 {
+		out := do("POST", "share", a, strings.Replace(share, "ok", "blocked", 1), 200)
+		if !strings.Contains(out, card.ID) {
+			t.Fatal("different duplicate card")
+		}
+	}
+	var count int
+	if db.QueryRow("SELECT count(*) FROM cloud_shares").Scan(&count) != nil || count != 1 {
+		t.Fatal("duplicate shares", count)
+	}
+	do("POST", "share", a, strings.Replace(share, "trip", strings.Repeat("x", 2501), 1), 413)
+	if _, err = db.Exec("INSERT INTO cloud_shares(id,owner_id,snapshot) VALUES ('quota','test-a',to_json(repeat('x',786432)))"); err != nil {
+		t.Fatal(err)
+	}
+	do("POST", "share", a, strings.NewReplacer("ok", "blocked", "trip", "other").Replace(share), 507)
+	if _, err = db.Exec("DELETE FROM cloud_shares WHERE id='quota'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("UPDATE cloud_shares SET expires_at=now()+interval '1 minute'"); err != nil {
+		t.Fatal(err)
+	}
+	if path == create() {
+		t.Fatal("reused a nearly expired card")
+	}
 	body := do("GET", path, "", "", 200)
 	if strings.Contains(body, "private") || strings.Contains(body, "checked") || !strings.Contains(body, "book") {
 		t.Fatal(body)

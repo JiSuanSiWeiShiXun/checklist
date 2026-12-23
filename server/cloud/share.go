@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -68,12 +69,8 @@ func (s service) share(w http.ResponseWriter, r *http.Request, user string) {
 		return
 	}
 	ctx := r.Context()
-	if !s.check(ctx, in.Code, content) {
-		w.WriteHeader(422)
-		return
-	}
-	id := rand.Text()
-	// Lock the owner through the quota check and insert.
+	// Serialize preparation per account, including the bounded moderation call:
+	// a second picker can reuse the first result without consuming another check.
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		w.WriteHeader(503)
@@ -81,29 +78,49 @@ func (s service) share(w http.ResponseWriter, r *http.Request, user string) {
 	}
 	defer tx.Rollback()
 	var size int
-	if tx.QueryRowContext(ctx, "SELECT 1 FROM cloud_lists WHERE owner_id=$1 AND epoch=$2 FOR UPDATE", user, in.Epoch).Scan(&size) != nil {
+	var id string
+	err = tx.QueryRowContext(ctx, "SELECT 1 FROM cloud_lists WHERE owner_id=$1 AND epoch=$2 FOR UPDATE", user, in.Epoch).Scan(&size)
+	if err == sql.ErrNoRows {
 		w.WriteHeader(410)
 		return
 	}
-	if tx.QueryRowContext(ctx, "SELECT coalesce(sum(octet_length(snapshot::text)),0) FROM cloud_shares WHERE owner_id=$1", user).Scan(&size) != nil {
+	if err != nil || tx.QueryRowContext(ctx, `SELECT coalesce(sum(octet_length(snapshot::text)),0),
+     coalesce(min(id) FILTER (WHERE snapshot::text=$2 AND expires_at>now()+interval '719 hours 55 minutes'),'')
+     FROM cloud_shares WHERE owner_id=$1 AND expires_at>now()`, user, string(raw)).Scan(&size, &id) != nil {
 		w.WriteHeader(503)
 		return
 	}
-	if size+len(raw) > maxTotal {
-		w.WriteHeader(413)
-		return
-	}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO cloud_shares(id,owner_id,snapshot) VALUES ($1,$2,$3)", id, user, string(raw)); err != nil || tx.Commit() != nil {
-		w.WriteHeader(503)
-		return
+	if id == "" {
+		if size+len(raw) > maxTotal {
+			w.WriteHeader(507)
+			return
+		}
+		if !s.check(ctx, in.Code, content) {
+			w.WriteHeader(422)
+			return
+		}
+		id = rand.Text()
+		if _, err = tx.ExecContext(ctx, "INSERT INTO cloud_shares(id,owner_id,snapshot) VALUES ($1,$2,$3)", id, user, string(raw)); err != nil || tx.Commit() != nil {
+			w.WriteHeader(503)
+			return
+		}
 	}
 	json.NewEncoder(w).Encode(map[string]string{"id": id})
 }
 func (s service) open(w http.ResponseWriter, r *http.Request) {
 	var raw []byte
 	id := r.PathValue("id")
-	if len(id) != 26 || s.db.QueryRowContext(r.Context(), "SELECT snapshot FROM cloud_shares WHERE id=$1 AND expires_at>now()", id).Scan(&raw) != nil {
+	if len(id) != 26 || strings.Trim(id, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != "" {
 		w.WriteHeader(404)
+		return
+	}
+	err := s.db.QueryRowContext(r.Context(), "SELECT snapshot FROM cloud_shares WHERE id=$1 AND expires_at>now()", id).Scan(&raw)
+	if err == sql.ErrNoRows {
+		w.WriteHeader(404)
+		return
+	}
+	if err != nil {
+		w.WriteHeader(503)
 		return
 	}
 	w.Write(raw)
