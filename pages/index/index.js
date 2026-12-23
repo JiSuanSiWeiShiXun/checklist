@@ -251,6 +251,7 @@ Page({
   },
 
   onDeleteChecklist(e) {
+    const seen = this._snapshot;
     const { id } = e.currentTarget.dataset;
     wx.showModal({
       confirmColor: '#111111',
@@ -258,6 +259,7 @@ Page({
       content: '删除这份清单？删除后无法恢复。',
       success: (res) => {
         if (res.confirm) {
+          if (seen !== this._snapshot) return wx.showToast({ title: '清单有变化，请再试一次', icon: 'none' });
           this._deleteChecklist(id);
         }
       },
@@ -268,7 +270,7 @@ Page({
     this._saveChecklists(lists => {
       const index = lists.findIndex(c => c.id === id);
       if (index !== -1) lists.splice(index, 1);
-    });
+    }, id);
   },
 
   onChecklistTap(e) {
@@ -335,7 +337,7 @@ Page({
     return null;
   },
 
-  _saveChecklists(edit) {
+  _saveChecklists(edit, deletedId) {
     if (!this._snapshot) return false;
     try {
       const lists = readChecklists();
@@ -344,7 +346,7 @@ Page({
         return false;
       }
       edit(lists);
-      writeChecklists(lists);
+      writeChecklists(lists, deletedId);
     } catch (error) {
       showError(error);
       return false;

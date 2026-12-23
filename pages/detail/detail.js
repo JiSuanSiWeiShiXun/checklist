@@ -10,7 +10,11 @@ const { methods } = require('../../utils/account');
 
 Page({
   ...methods,
-  onCloud(changed) { if (changed && !this.data.sheet && !this.data.showEditDialog) this.onShow(); },
+  onCloud(changed, forks) {
+    const copy = forks.get(this.listId);
+    if (copy) { this.listId = copy.id; this._render(copy, this.data.tab); }
+    else if (changed) this.onShow();
+  },
   onSend() {
     this.onCloseSheet();
     if (!cloud.enabled()) return this.setData({ account: 'login' });
@@ -49,12 +53,14 @@ Page({
   },
 
   onLoad({ id }) {
+    this.list = null;
     this.listId = id;
     this.folded = [];
     this.setData({ statusBarHeight: wx.getSystemInfoSync().statusBarHeight });
   },
 
   onShow() {
+    if (this.list && (this.data.sheet || this.data.showEditDialog || this.data.newItemTitle)) return;
     try {
       const list = this._findList(readChecklists());
       this._render(list, list.move ? this.data.tab : '');
@@ -87,11 +93,16 @@ Page({
     let list;
     try {
       const lists = readChecklists();
-      list = this._findList(lists);
+      const current = lists.find(c => c.id === this.listId);
+      const stale = this.list && (this.data.sheet || this.data.showEditDialog || cloud.enabled()) &&
+        (!current || JSON.stringify(this.list) !== JSON.stringify(this._findList(lists)));
+      list = stale ? JSON.parse(JSON.stringify(this.list)) : this._findList(lists);
       if (edit(list) === false) return false;
+      if (stale) { list = cloud.fork(list); lists.push(list); }
       items.updateChecks(list.items);
       list.updatedAt = Date.now();
       writeChecklists(lists);
+      this.listId = list.id;
     } catch (e) {
       showError(e);
       return false;

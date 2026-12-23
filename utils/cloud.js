@@ -1,80 +1,63 @@
 const auth = require('./hubu');
-const { readChecklists, writeChecklists, validate } = require('./checklists');
 const { generateUUID } = require('./uuid');
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const byId = rows => new Map(rows.map(r => [r.id, r]));
-const enabled = () => wx.getStorageSync('cloudEnabled') === true;
+const { byId, same, visible, draft, state, validate } = require('./checklists');
+function epoch() {
+  const key = wx.getStorageSync('cloudEnabled');
+  return typeof key === 'string' ? key : '';
+}
+const enabled = () => !!epoch();
 let flight, timer, generation = 0, status = '等待同步', deleting = false;
 
-function changes(base, lists) {
-  const before = byId(base), now = byId(lists), delta = [];
-  for (const id of new Set([...before.keys(), ...now.keys()])) {
-    const old = before.get(id), data = now.get(id) || null;
-    if (!old || !same(old.data, data)) delta.push({ id, data, base: old ? old.version : '', version: generateUUID() });
-  }
-  return delta;
+function fork(data) {
+  return { ...data, id: generateUUID(), title: data.title + '（另一台手机改的）' };
 }
-
-// A missing row isn't a deletion. Accept only explicit tombstones and complete snapshots.
-function reconcile(before, sent, reply, current) {
-  const expected = byId([...before.records, ...sent]);
-  const received = byId(reply.records), live = byId(current);
-  if (!reply.epoch || (before.epoch && before.epoch !== reply.epoch) || received.size !== reply.records.length) throw Error();
-  for (const id of expected.keys()) if (!received.has(id)) throw Error();
-  for (const row of reply.records) {
-    if (!row.version || (row.data !== null && row.data.id !== row.id)) throw Error();
-  }
-  const superseded = new Set(reply.superseded || []);
-  for (const change of sent) {
-    if (!change.data || superseded.has(change.version)) continue;
-    const row = received.get(change.version) || received.get(change.id);
-    if (!row.data || row.version !== change.version) throw Error();
-  }
-  validate(reply.records.filter(r => r.data).map(r => r.data));
-  const next = [], baseline = [];
-  // Preserve edits made while a request was in flight, including edits made before a restart.
-  for (const id of new Set([...live.keys(), ...received.keys()])) {
-    const old = expected.get(id), local = live.get(id), remote = received.get(id);
-    const dirty = !same(local || null, old ? old.data : null);
-    if (dirty && (!remote || !old || remote.version !== old.version)) {
-      if (old) baseline.push(old);
-    } else if (remote) baseline.push(remote);
-    const data = dirty ? local : remote.data;
-    if (data) next.push(data);
-  }
-  return { next, baseline };
-}
-
-function refresh(changed) {
+function refresh(changed, forks = new Map()) {
   const pages = getCurrentPages();
   const page = pages[pages.length - 1];
-  if (page && page.onCloud) page.onCloud(changed);
+  if (page && page.onCloud) page.onCloud(changed, forks);
 }
 async function round(id) {
-  const before = wx.getStorageSync('cloudBase') || { records: [] };
-  const lists = readChecklists();
-  const pending = wx.getStorageSync('cloudPending');
-  // Only an explicit local [] represents deleting the last list. Missing cache
-  // (e.g. a partial restore) must pull, not send a blanket deletion.
-  const missing = !lists.length && !wx.getStorageInfoSync().keys.includes('checklists');
-  const sent = pending || (missing ? [] : changes(before.records, lists));
-  // Persist operation IDs before sending; a lost response can be retried verbatim.
-  if (!pending && sent.length) wx.setStorageSync('cloudPending', sent);
-  const reply = await auth.api('sync', { epoch: before.epoch, changes: sent });
+  const key = epoch(), before = byId(state(key).rows);
+  const changes = [...before.values()].filter(r => r.dirty);
+  const reply = await auth.api('sync', { epoch: key, changes });
   if (id !== generation || deleting) return;
-  const current = readChecklists();
-  const restoring = missing && !current.length && !wx.getStorageInfoSync().keys.includes('checklists');
-  const expected = restoring ? { epoch: before.epoch, records: [] } : before;
-  const { next, baseline } = reconcile(expected, restoring ? [] : sent, reply, current);
-  const changed = !same(current, next);
-  if (changed) writeChecklists(next, true);
-  wx.setStorageSync('cloudBase', { epoch: reply.epoch, records: baseline });
-  if (sent.length) wx.removeStorageSync('cloudPending');
-  const again = changes(baseline, next).length > 0;
-  status = again ? '正在同步' : next.length ? '清单已同步，刚刚' : '还没有清单可同步';
-  refresh(changed);
+  if (reply.epoch !== key || !Array.isArray(reply.conflicts)) throw Error();
+  validate(reply.records);
+  const remote = byId(reply.records), conflicts = new Set(reply.conflicts);
+  const current = state(key).rows, local = byId(current), forks = new Map();
+  for (const r of before.values()) {
+    const ack = remote.get(r.id);
+    if (!local.has(r.id) || !ack || ack.version < r.version) throw Error();
+    if (conflicts.has(r.id)) {
+      if (!r.dirty || ack.version <= r.version) throw Error();
+    } else if ((r.dirty || ack.version === r.version) && !same(ack.data, r.data)) throw Error();
+  }
+  for (const { id, version, data } of reply.records) {
+    if (!Number.isSafeInteger(version) || version < 1 ||
+        (data !== null && (!data || data.id !== id || typeof data.title !== 'string'))) throw Error();
+    const live = local.get(id), sent = before.get(id);
+    if (live && live.dirty && !same(live.data, data)) {
+      // A newer draft inherits the acknowledgement only if our write won or the base stayed put.
+      if (sent && !conflicts.has(id) && (sent.dirty || sent.version === version)) {
+        live.version = version;
+        continue;
+      }
+      if (live.data) {
+        const copy = draft(fork(live.data));
+        forks.set(id, copy.data);
+        local.set(copy.id, copy);
+      }
+    }
+    local.set(id, { id, version, data });
+  }
+  const rows = [...local.values()], lists = visible(rows), previous = visible(current);
+  validate(lists);
+  wx.setStorageSync('checklists', { epoch: key, rows });
+  const again = rows.some(r => r.dirty);
+  status = again ? '正在同步' : lists.length ? '清单已同步，刚刚' : '还没有清单可同步';
+  refresh(!same(previous, lists), forks);
   if (again) schedule();
-  return { count: next.length, added: next.length - current.length, again };
+  return { count: lists.length, added: lists.length - previous.length, again };
 }
 function schedule(ms = 500) {
   clearTimeout(timer);
@@ -88,9 +71,9 @@ function sync() {
   flight = round(id).catch(e => {
     if (id !== generation || deleting) return;
     status = '已存手机，等待同步';
-    if (e.statusCode === 410) return logout(true);
-    if (e.statusCode === 413 || e.statusCode === 400) {
-      wx.removeStorageSync('cloudPending');
+    if (e.login || e.statusCode === 401) { status = '登录失败，已存手机'; schedule(30000); }
+    else if (e.statusCode === 410) return logout();
+    else if (e.statusCode === 413 || e.statusCode === 400) {
       status = '清单过大或格式不对，暂未同步';
     } else schedule(30000);
     refresh(false);
@@ -98,20 +81,17 @@ function sync() {
   return flight;
 }
 async function login() {
-  await auth.authorize();
-  wx.setStorageSync('cloudEnabled', true);
+  const { epoch } = await auth.api('account', {});
+  if (typeof epoch !== 'string' || !epoch) throw Error();
+  wx.setStorageSync('cloudEnabled', epoch);
   return sync();
 }
-function logout(erase = false) {
+function logout() {
   wx.setStorageSync('cloudEnabled', false);
   generation++;
   clearTimeout(timer);
   flight = null;
   auth.forget();
-  if (erase) {
-    wx.removeStorageSync('cloudPending');
-    wx.removeStorageSync('cloudBase');
-  }
   refresh(false);
 }
 async function erase() {
@@ -119,7 +99,7 @@ async function erase() {
   try {
     await flight;
     if (enabled()) await auth.api('account', undefined, 'DELETE');
-    logout(true);
+    logout();
   } finally { deleting = false; }
 }
-module.exports = { enabled, login, logout, erase, sync, schedule, status: () => status };
+module.exports = { epoch, fork, enabled, login, logout, erase, sync, schedule, status: () => status };

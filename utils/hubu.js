@@ -51,7 +51,7 @@ async function authorize() {
 }
 async function api(path, data, method = 'POST', retry = true) {
   const id = session;
-  const token = await authorize();
+  const token = await authorize().catch(() => { throw { login: true }; });
   if (id !== session) throw new Error('已退出');
   try { return await request('qingdan/' + path, method, data, token); }
   catch (e) {

@@ -2,12 +2,13 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const auth = require('../utils/hubu');
 const cloud = require('../utils/cloud');
-const { writeChecklists } = require('../utils/checklists');
+const { readChecklists: lists, writeChecklists } = require('../utils/checklists');
 const clone = structuredClone;
 const old = [{id:'a', title:'搬家', items:[{id:'c',title:'书',checked:true,note:'自用'}]}, {id:'b', title:'旧空单'}];
 let phone, calls, handler, logins;
 global.getCurrentPages = () => [];
 test.beforeEach(() => {
+  global.getCurrentPages = () => [];
   phone = {checklists:clone(old)};
   calls = []; logins = 0;
   global.wx = {
@@ -41,49 +42,183 @@ test('expiry and 401 silently exchange once; no tickets written to storage',asyn
   now+=901000;await auth.api('sync',{});assert.equal(logins,3);
   assert.equal(calls.at(-1).header.Authorization,'Bearer test3');assert.deepEqual(phone,{checklists:old});
 });
-function remote(){
-  const records=new Map();
-  handler=o=>{
-    if(exchange(o))return token(o);
-    if(o.method==='DELETE'){records.clear();return ok(o,{})}
-    for(const r of o.data.changes)records.set(r.id,clone(r));
-    ok(o,{epoch:'first',records:clone([...records.values()])});
+const tick = () => new Promise(setImmediate);
+function remote() {
+  const records = new Map();
+  let epoch, serial = 0;
+  handler = o => {
+    if (exchange(o)) return token(o);
+    if (o.method === 'DELETE') { records.clear(); epoch = null; return ok(o, {}); }
+    if (o.url.endsWith('account')) return ok(o, { epoch: epoch ||= 'account-' + ++serial });
+    if (!epoch || epoch !== o.data.epoch) return o.success({ statusCode: 410 });
+    const conflicts = [];
+    for (const { id, version, data } of o.data.changes) {
+      const prev = records.get(id);
+      if (prev && JSON.stringify(prev.data) === JSON.stringify(data)) continue;
+      if (version !== (prev?.version || 0)) conflicts.push(id);
+      else records.set(id, { id, version: version + 1, data: clone(data) });
+    }
+    ok(o, { epoch, records: clone([...records.values()]), conflicts });
   };
   return records;
 }
-test('upgrade preserves every old list until confirmed; offline edit survives lost response and is retried once online',async()=>{
-  const rows=remote(), online=handler;
-  handler=o=>exchange(o)?token(o):o.fail({});
-  await cloud.login();assert.deepEqual(phone.checklists,old);assert.equal(rows.size,0);
-  const op=phone.cloudPending[0].version;
-  handler=online;await cloud.sync();assert.equal(rows.get('a').version,op);assert.equal(rows.size,2);
-  phone.checklists[0].title='本机改动';
-  handler=o=>o.fail({});await cloud.sync();
-  assert.equal(rows.get('a').data.title,'搬家');handler=online;await cloud.sync();
-  assert.deepEqual([...rows.values()].map(r=>r.data),phone.checklists);
-  phone.checklists.pop();await cloud.sync();assert.equal(rows.get('b').data,null);
-  cloud.logout();const saved=clone(phone.checklists);await cloud.login();await cloud.erase();
-  assert.deepEqual(phone.checklists,saved);assert.equal(rows.size,0);assert.equal(cloud.enabled(),false);
+function change(id, patch) {
+  const values = lists();
+  Object.assign(values.find(r => r.id === id), patch);
+  writeChecklists(values);
+}
+function remove(id) { writeChecklists(lists().filter(r => r.id !== id), id); }
+function other(rows, patch) {
+  const row = rows.get('a');
+  row.version++;
+  row.data = patch ? { ...row.data, ...patch } : null;
+}
+function detail() {
+  const p = page('detail');
+  p.onLoad({ id: 'a' }); p.onShow();
+  global.getCurrentPages = () => [p];
+  return p;
+}
+
+test('upgrade, offline writes and a lost response recover on network notification; logout and erase leave local data', async () => {
+  let network;
+  global.App = app => app.onLaunch({ scene: 1001 });
+  wx.onNetworkStatusChange = fn => { network = fn; };
+  require('../app');
+  const rows = remote(), online = handler;
+  handler = o => o.url.endsWith('sync') ? o.fail({}) : online(o);
+  await cloud.login(); assert.deepEqual(phone.checklists, old); assert.equal(rows.size, 0);
+  change('a', { title: '离线改名' });
+  const saved = lists();
+  handler = o => online({ ...o, success: () => o.fail({}) });
+  await cloud.sync(); assert.deepEqual(lists(), saved); assert.equal(rows.size, 2);
+  handler = online; network({ isConnected: true }); await tick();
+  assert.deepEqual(calls.at(-1).data, calls.at(-2).data);
+  assert.equal(rows.get('a').version, 1); assert.deepEqual(lists(), saved);
+  cloud.logout(); assert.deepEqual(lists(), saved);
+  await cloud.login(); await cloud.erase(); assert.deepEqual(lists(), saved);
+  assert.equal(rows.size, 0); assert(!cloud.enabled());
 });
-test('in-flight edit is not overwritten, missing or corrupt server rows cannot erase local data',async()=>{
-  const rows=remote();await cloud.login();const online=handler;
-  handler=o=>{phone.checklists[0].title='改了';online(o)};
-  await cloud.sync();assert.equal(phone.checklists[0].title,'改了');handler=online;await cloud.sync();
-  assert.equal(rows.get('a').data.title,'改了'); const saved=clone(phone.checklists);
-  rows.delete('b');await cloud.sync();assert.deepEqual(phone.checklists,saved);
-  rows.set('b',{id:'b',version:'v',data:{id:'b',items:[null]}});await cloud.sync();assert.deepEqual(phone.checklists,saved);
+
+test('simulated WeChat storage isolates accounts; same account on another phone pulls every list', async () => {
+  const rows = remote(); await cloud.login(); const first = phone; auth.forget();
+  phone = {}; assert(!cloud.enabled()); writeChecklists([{id:'different',title:'小号'}]);
+  phone = first; assert.deepEqual(lists(), old); assert.equal(rows.size, 2);
+  phone = {}; await cloud.login(); assert.deepEqual(lists(), old);
 });
-test('simulated WeChat user-scoped storage: switching accounts isolates phones; same account restores on new phone',async()=>{
-  const rows=remote();await cloud.login();const first=phone;auth.forget();
-  phone={};assert.equal(cloud.enabled(),false);writeChecklists([{id:'different',title:'小号'}]);
-  assert.deepEqual(first.checklists,old);assert.equal(rows.size,2);
-  phone={};await cloud.login();assert.deepEqual(phone.checklists,old);assert.equal(rows.size,2);
+
+for (const during of [false, true]) test(`missing cache + add ${during ? 'during pull' : 'offline'} never sends deletes`, async () => {
+  const rows = remote(); await cloud.login(); delete phone.checklists;
+  const online = handler, add = () => writeChecklists([{ id: 'c', title: '新建' }]);
+  if (during) handler = o => { add(); online(o); }; else add();
+  await cloud.sync(); handler = online; await cloud.sync();
+  assert.equal(lists().length, 3); assert.deepEqual(rows.get('a').data, old[0]);
+  writeChecklists([]); await cloud.sync(); assert.equal(lists().length, 3);
+  for (const r of lists()) remove(r.id);
+  await cloud.sync(); assert.deepEqual(lists(), []); assert([...rows.values()].every(r => r.data === null));
 });
-test('explicit deletion wins over unchanged data; signout invalidates late replies',async()=>{
-  const rows=remote();await cloud.login();rows.get('a').data=null;await cloud.sync();assert.equal(phone.checklists.length,1);
-  handler=o=>{cloud.logout();ok(o,{epoch:'first',records:[{id:'a',version:'v',data:null},{id:'b',version:'v',data:null}]})};
-  await cloud.sync();assert.deepEqual(phone.checklists,old.slice(1));
+
+for (const field of ['title', 'item', 'delete']) test(`stale ${field} editor saves a copy instead of overwriting a pull`, async () => {
+  const rows = remote(); await cloud.login(); const p = detail();
+  let save;
+  if (field === 'title') {
+    p.onEditChecklist(); p.data.editTitle = '改名'; save = () => p.onConfirmEdit();
+  } else {
+    p.onEditItem({ detail: { id: 'c' } });
+    if (field === 'delete') { wx.showModal = o => { save = () => o.success({confirm:true}); }; p.onDeleteItem(); }
+    else save = () => p.onItemInput({ currentTarget: { dataset: {field:'title'} }, detail: { value:'新书' } });
+  }
+  other(rows, { description: '别处改的' }); await cloud.sync(); p.onShow(); save(); await cloud.sync();
+  assert.equal(rows.size, 3); assert.equal(rows.get('a').data.description, '别处改的');
+  const own = rows.get(p.listId).data;
+  assert.match(own.title, /（另一台手机改的）$/); assert(!own.description);
+  if (field === 'item') assert.equal(own.items[0].title, '新书');
+  if (field === 'delete') assert.deepEqual(own.items, []);
 });
+
+test('a confirmation for a stale home list cannot delete its replacement', async () => {
+  const rows = remote(); await cloud.login(); const p = page('index');
+  phone.phase3_migrated = true; p.onShow(); global.getCurrentPages = () => [p];
+  let confirm; wx.showModal = o => { confirm = o.success; }; wx.showToast = () => {};
+  p.onDeleteChecklist({currentTarget:{dataset:{id:'a'}}}); other(rows,{title:'别处改的'});
+  await cloud.sync(); confirm({confirm:true}); await cloud.sync(); assert.equal(rows.get('a').data.title, '别处改的');
+});
+
+test('lost first sync + erasure stops all automatic sync until explicit login; restored backup never removes the phone version', async () => {
+  const rows = remote(), online = handler;
+  handler = o => o.url.endsWith('sync') ? online({...o,success:()=>o.fail({})}) : online(o);
+  await cloud.login(); assert.equal(rows.size, 2); handler = online;
+  await auth.api('account', undefined, 'DELETE'); await cloud.sync(); await cloud.sync();
+  assert(!cloud.enabled()); assert.equal(rows.size, 0); assert.deepEqual(lists(), old);
+  assert.equal(calls.filter(o => o.method !== 'DELETE' && o.url.endsWith('account') && o.data).length, 1);
+  await cloud.login(); await auth.api('account', undefined, 'DELETE'); await auth.api('account', {});
+  rows.set('a', { id:'a', version:1, data:{id:'a',title:'旧备份'} });
+  await cloud.sync(); assert(!cloud.enabled()); assert.deepEqual(lists(), old);
+  await cloud.login(); await cloud.sync(); assert.equal(rows.size,3);
+  assert(lists().some(r => r.items?.[0].note === '自用'));
+});
+
+test('reject old versions, old tombstones, same-version mutations, damaged trees and incomplete acknowledgements', async () => {
+  const rows = remote(); await cloud.login(); other(rows,{ title:'更新' }); await cloud.sync();
+  const saved = clone(phone), row = clone(rows.get('a'));
+  for (const bad of [{...row,version:1,data:old[0]}, {...row,version:1,data:null}, {...row,data:old[0]},
+    {...row,version:3,data:{...old[0],items:[null]}}, {...row,version:3,data:undefined}]) {
+    rows.set('a',bad); await cloud.sync(); assert.deepEqual(phone,saved);
+  }
+  rows.set('a',row); change('a',{title:'待传'}); const pending = clone(phone);
+  for (const records of [[], [{id:'a',version:3,data:{id:'a',title:'待传'}}, rows.get('b')]]) {
+    handler = o => ok(o,{epoch:cloud.epoch(),records,conflicts:[]}); await cloud.sync();
+    assert.deepEqual(phone,pending); assert.match(cloud.status(),/等待同步/);
+  }
+});
+
+test('conflict redirects continued in-flight edits onto one local fork', async () => {
+  const rows = remote(); await cloud.login(); const p = detail(); other(rows,{title:'甲'});
+  const edit = value => p._change(list => { list.description = value; });
+  edit('B1'); const online = handler;
+  handler = o => { edit('B2'); online(o); }; await cloud.sync();
+  assert.notEqual(p.listId, 'a'); assert.equal(p.list.description, 'B2');
+  handler = o => { edit('B3'); online(o); }; await cloud.sync();
+  handler = online; await cloud.sync(); await cloud.sync();
+  assert.equal(rows.size, 3); assert.equal(rows.get('a').data.title,'甲');
+  assert.equal(rows.get(p.listId).data.description,'B3'); assert.deepEqual(calls.at(-1).data.changes,[]);
+});
+
+test('either order of delete vs edit keeps edited contents', async () => {
+  const rows = remote(); await cloud.login(); remove('a'); other(rows,{title:'保留'}); await cloud.sync();
+  assert.equal(lists().find(r=>r.id==='a').title,'保留');
+  other(rows,null); change('a',{description:'不丢'}); await cloud.sync(); await cloud.sync();
+  assert.equal(rows.get('a').data,null); assert(lists().some(r=>r.description==='不丢'));
+});
+
+for (const after of [false,true]) test(`interrupt ${after?'after':'before'} atomic storage commit, restart never re-uploads a pull`, async () => {
+  const rows = remote(); await cloud.login(); other(rows,{title:'新版'});
+  const set = wx.setStorageSync;
+  wx.setStorageSync = (k,v) => { assert.equal(k,'checklists'); if(after) set(k,v); throw Error('interrupted'); };
+  await cloud.sync(); wx.setStorageSync = set; auth.forget(); await cloud.sync();
+  assert.equal(lists()[0].title,'新版'); assert.deepEqual(calls.at(-1).data.changes,[]); assert.equal(rows.size,2);
+});
+
+test('Hubu failure is not a rejected document and never clears pending writes', async () => {
+  remote(); await cloud.login(); change('a',{title:'待传'}); const online = handler;
+  handler = o => online({...o,success:()=>o.fail({})}); await cloud.sync(); auth.forget();
+  const saved = clone(phone); handler = o => o.success({statusCode:400}); await cloud.sync();
+  assert(calls.slice(-2).every(exchange)); assert.match(cloud.status(),/登录失败/); assert.deepEqual(phone,saved);
+  handler = o => exchange(o) ? token(o) : o.success({statusCode:400}); await cloud.sync();
+  assert.match(cloud.status(),/格式/); assert.deepEqual(phone,saved);
+  handler = online; await cloud.sync(); assert.equal(lists()[0].title,'待传');
+});
+
+test('logout and account deletion ignore a late pull', async () => {
+  for (const erase of [false,true]) {
+    phone = {checklists:clone(old)};
+    const rows = remote(); await cloud.login(); const online = handler; other(rows,null);
+    let answer; handler = o => o.method === 'DELETE' ? online(o) : answer = () => online(o);
+    const running = cloud.sync(); await tick(); const stop = erase ? cloud.erase() : cloud.logout();
+    answer(); await running; await stop; assert.deepEqual(lists(),old); assert(!cloud.enabled());
+  }
+});
+
 const { firstPrompt } = require('../utils/account');
 const { project } = require('../utils/share');
 function page(route){
@@ -123,60 +258,62 @@ test('guest can read and save once before login, with no prior account or bearer
   p.save();p.save();assert.equal(phone.checklists.length,3);assert.equal(p.data.account,'saved');assert.equal(logins,0);
   assert.equal(phone.checklists[2].items[0].checked,false);assert.notEqual(phone.checklists[2].id,'a');
 });
-test('a missing cache is never mistaken for a user deleting every list',async()=>{
-  const rows=remote();await cloud.login();delete phone.checklists;await cloud.sync();
-  assert.equal(rows.size,2);assert.deepEqual(phone.checklists,old);
-  phone.checklists=[];await cloud.sync();assert.equal(rows.get('a').data,null);assert.equal(rows.get('b').data,null);
-});
-test('a 200 response without acknowledgment cannot delete an upload; erase ignores a late pull',async()=>{
-  handler=o=>exchange(o)?token(o):ok(o,{epoch:'first',records:o.data.changes.map(r=>({...r,data:null}))});
-  await cloud.login();assert.deepEqual(phone.checklists,old);assert(phone.cloudPending);
-  remote();await cloud.sync();let answer;
-  handler=o=>o.method==='DELETE'?ok(o,{}):answer=()=>ok(o,{epoch:'first',records:phone.cloudBase.records.map(r=>({...r,data:null}))});
-  cloud.sync();await new Promise(setImmediate);const erased=cloud.erase();answer();await erased;
-  assert.deepEqual(phone.checklists,old);assert(!cloud.enabled());
-});
-test('network recovery replays the durable operation after the server committed but the response was lost', async () => {
-  let app, network;
-  global.App = value => { app = value; };
-  wx.onNetworkStatusChange = fn => { network = fn; };
-  require('../app');
-  app.onLaunch({ scene: 1001 });
-  const rows = remote(), online = handler;
-  await cloud.login();
-  const edited = clone(old);
-  edited[0].title = '离线改名';
-  writeChecklists(edited);
-  handler = o => {
-    online({ ...o, success: () => o.fail({}) });
-  };
-  await cloud.sync();
-  assert.equal(rows.get('a').version, phone.cloudPending[0].version);
-  assert.deepEqual(phone.checklists, edited);
-  handler = online;
-  network({ isConnected: true });
-  await new Promise(setImmediate);
-  assert.deepEqual(calls.at(-1).data, calls.at(-2).data);
-  assert.equal(phone.cloudPending, undefined);
-  assert.equal(rows.size, 2);
-});
 
-test('a fork acknowledges both copies and neither is submitted again', async () => {
-  remote();
-  await cloud.login();
-  phone.checklists[0].title = '第二台';
-  handler = o => {
-    const [sent] = o.data.changes;
-    const [first, other] = phone.cloudBase.records;
-    const fork = { id: sent.version, version: sent.version,
-      data: { ...sent.data, id: sent.version, title: '第二台（另一台手机改的）' } };
-    ok(o, { epoch: 'first', records: [
-      { ...first, version: 'new', data: { ...first.data, title: '第一台' } }, other, fork,
-    ] });
+// An edit retires only the revision actually seen by its author. Forks can
+// change ids/titles, so track the unique body of each still-live user edit.
+test('seed 0x51a7: three phones converge after offline edits, crashes, lost replies and restarts', async t => {
+  let seed = 0x51a7;
+  const rand = n => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % n);
+  t.mock.method(Math, 'random', () => rand(0x100000000) / 0x100000000);
+  t.mock.timers.enable({ apis:['setTimeout'] });
+  const rows = remote(), online = handler, store = wx.setStorageSync;
+  const phones = [{}, {}, {}], live = new Set();
+  const restart = () => {
+    delete require.cache[require.resolve('../utils/cloud')];
+    delete require.cache[require.resolve('../utils/hubu')];
+    return require('../utils/cloud');
   };
-  await cloud.sync();
-  assert.deepEqual(phone.checklists.map(r => r.title), ['第一台', '旧空单', '第二台（另一台手机改的）']);
-  handler = o => ok(o, phone.cloudBase);
-  await cloud.sync();
-  assert.deepEqual(calls.at(-1).data.changes, []);
+  const clients = [];
+  for (phone of phones) {
+    const client = restart(); await client.login(); clients.push(client);
+  }
+  const counts = { add:0, edit:0, remove:0, offline:0, lost:0, interrupted:0, restart:0 };
+  for (let i = 0; i < 450; i++) {
+    const n = rand(3), action = rand(11);
+    phone = phones[n]; const values = lists();
+    if (!values.length || action === 0) {
+      const description = `body-${i}`;
+      values.push({ id:`list-${i}`, title:'清单', description });
+      writeChecklists(values); live.add(description); counts.add++;
+    } else if (action < 5) {
+      const seen = values[rand(values.length)]; live.delete(seen.description);
+      if (action === 1) { remove(seen.id); counts.remove++; }
+      else {
+        const description = `body-${i}`;
+        change(seen.id, { description }); live.add(description); counts.edit++;
+      }
+    } else if (action === 5) { clients[n] = restart(); counts.restart++; }
+    else {
+      handler = o => {
+        if (exchange(o)) return token(o);
+        if (action === 6) { counts.offline++; return o.fail({}); }
+        if (action === 7) { counts.lost++; return online({...o,success:()=>o.fail({})}); }
+        online(o);
+      };
+      if (action === 8) wx.setStorageSync = (k,v) => {
+        if (rand(2)) store(k,v);
+        counts.interrupted++; throw Error('power off');
+      };
+      await clients[n].sync(); wx.setStorageSync = store;
+      if (action === 8) clients[n] = restart();
+    }
+  }
+  handler = online;
+  for (let pass=0; pass<4; pass++) for (const [n,client] of clients.entries()) {
+    phone = phones[n]; await client.sync();
+  }
+  for (const [name,count] of Object.entries(counts)) assert(count > 0,name);
+  const final = [...rows.values()].filter(r => r.data).map(r => r.data.description).sort();
+  for (const revision of live) assert(final.includes(revision), `lost ${revision}`);
+  for (phone of phones) assert.deepEqual(lists().map(r => r.description).sort(), final);
 });
