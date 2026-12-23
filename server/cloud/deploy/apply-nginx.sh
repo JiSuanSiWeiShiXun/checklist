@@ -60,7 +60,8 @@ def server_blocks(lines):
         if depth == 1:
             if re.search(r'\blisten\s+(?:[^;]*:)?443\b', line):
                 active['https'] = True
-            if re.search(r'\bserver_name\b[^;]*youling\.org\.cn', line):
+            names = re.match(r'^\s*server_name\s+([^;#]+);', line)
+            if names and 'youling.org.cn' in names.group(1).split():
                 active['youling'] = True
         depth += line.count('{') - line.count('}')
         if depth <= 0:

@@ -1,18 +1,27 @@
 # 清单云部署
 
-把本目录文件和 `server/cloud/schema.sql` 平铺复制到服务器 `/opt/qingdan/`，不要创建 `deploy/` 子目录。先构建静态程序，并确认 Hubu 的 `/opt/hubu/backup.env` 含 `BACKUP_RECIPIENT`、`GNUPGHOME`、`BACKUP_DIR`，公钥目录可读。
+在开发机或构建机上交叉编译 Linux 静态程序，再把程序、本目录文件和 `server/cloud/schema.sql` 平铺复制到服务器 `/opt/qingdan/`，不要创建 `deploy/` 子目录。确认 Hubu 的 `/opt/hubu/backup.env` 含 `BACKUP_RECIPIENT`、`GNUPGHOME`、`BACKUP_DIR`，公钥目录可读。
 
 ## 安装
 
+在构建机执行。`GOARCH` 按服务器 `uname -m` 选择：`x86_64` 用 `amd64`，`aarch64` 用 `arm64`。
+
 ```sh
 cd /path/to/qingdan/server
-CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o /opt/qingdan/qingdan-cloud ./cloud
-install -m 0644 cloud/schema.sql /opt/qingdan/schema.sql
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags '-s -w' -o qingdan-cloud ./cloud
+ssh root@SERVER 'install -d -m 0755 /opt/qingdan'
+scp qingdan-cloud cloud/schema.sql cloud/deploy/* root@SERVER:/opt/qingdan/
+```
+
+在服务器执行：
+
+```sh
 cd /opt/qingdan
+chmod 0755 qingdan-cloud *.sh
 QINGDAN_HUBU_NETWORK='部署会话核对的 Hubu 内部网络名' QINGDAN_WX_APPID='小程序 AppID' /opt/qingdan/install.sh
 ```
 
-`install.sh` 从 `/opt/hubu/deploy/.env` 读取 `QINGDAN_WX_SECRET`，写入 root 600 的 `/etc/qingdan/env`，不会打印。首次安装生成 `qingdan_app` 密码，重复安装复用现有合法 URL 中的密码。Compose 项目固定为 `qingdan-cloud`，PostgreSQL 不重启，外层网关文件不由安装覆盖。
+`install.sh` 从 `/opt/hubu/deploy/.env` 读取 `QINGDAN_APP_SECRET`，以 `QINGDAN_WX_SECRET` 写入 root 600 的 `/etc/qingdan/env`，不会打印。首次安装生成 `qingdan_app` 密码，重复安装复用现有合法 URL 中的密码。Compose 项目固定为 `qingdan-cloud`，PostgreSQL 不重启，外层网关文件不由安装覆盖。
 
 ## 检查和网关
 
@@ -27,7 +36,7 @@ EXPECTED=$(sha256sum "$LIVE" | awk '{print $1}')
 curl -fsS -o /dev/null -w '%{http_code}\n' -H 'Host: youling.org.cn' https://youling.org.cn/v1/qingdan/share/INVALID
 ```
 
-网关脚本只修改 `server_name` 含 `youling.org.cn` 的 HTTPS server。找不到或找到多个会停止，先在候选文件上 `nginx -t`，写入或 reload 失败会恢复原文件。location 仅放行 `account`、`sync`、`share`、`share/{id}`，透传 Authorization 和 X-Qingdan-Epoch，写 X-Real-IP，按来源限速，1 MiB 请求体，禁缓存和访问日志。
+网关脚本只修改 `server_name` 含完整项 `youling.org.cn` 的 HTTPS server。找不到或找到多个会停止，先在候选文件上 `nginx -t`，写入或 reload 失败会恢复原文件。location 仅放行 `account`、`sync`、`share`、`share/{id}`，透传 Authorization 和 X-Qingdan-Epoch，写 X-Real-IP，按来源限速，1 MiB 请求体，禁缓存和访问日志。
 
 ## 备份和恢复
 
@@ -53,5 +62,3 @@ LIVE=/opt/litellm/nginx/nginx.conf
 EXPECTED=$(sha256sum "$LIVE" | awk '{print $1}')
 QINGDAN_HUBU_NETWORK='已核对的网络名' /opt/qingdan/rollback.sh "$LIVE" "$EXPECTED" /var/backups/qingdan-nginx litellm-nginx
 ```
-
-演练报告位于 `C:\Users\Pygma\AppData\Local\Temp\qingdan-deploy-rehearsal.md`。未连接腾讯云、未上传微信、未生成二维码。

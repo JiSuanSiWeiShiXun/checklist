@@ -21,8 +21,8 @@ get_dotenv() {
   if [[ $value == \'* && $value == *\' ]]; then value=${value:1:${#value}-2}; fi
   printf '%s' "$value"
 }
-app_secret=$(get_dotenv QINGDAN_WX_SECRET)
-[[ -n $app_secret && $app_secret != *$'\n'* && $app_secret != *$'\r'* ]] || { echo 'QINGDAN_WX_SECRET missing from Hubu env' >&2; exit 1; }
+app_secret=$(get_dotenv QINGDAN_APP_SECRET)
+[[ -n $app_secret && $app_secret != *$'\n'* && $app_secret != *$'\r'* ]] || { echo 'QINGDAN_APP_SECRET missing from Hubu env' >&2; exit 1; }
 app_id=${QINGDAN_WX_APPID:-$(get_dotenv QINGDAN_WX_APPID)}
 app_id=${app_id:-$(get_dotenv QINGDAN_APPID)}
 [[ -n $app_id && $app_id != *$'\n'* && $app_id != *$'\r'* ]] || { echo 'set QINGDAN_WX_APPID to the Mini Program AppID' >&2; exit 1; }
