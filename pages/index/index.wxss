@@ -1,3 +1,19 @@
+.intro {
+  min-height: 100vh;
+  padding: 24px 7%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: var(--yellow);
+  font-size: 16px;
+}
+.intro-title { font-size: 32px; font-weight: 800; margin-bottom: 8px; }
+.example { margin-top: 24px; background: #fff; border: var(--outline); }
+.example > view { padding: 10px 16px; }
+.example text { display: inline-block; width: 28px; font-weight: 800; }
+.example-title { font-weight: 800; background: var(--ink); color: #fff; }
+.example-done { color: #666; text-decoration: line-through; border-bottom: var(--line); }
+
 .header { background: var(--yellow); padding: 0 16px 12px; }
 .header-row, .header-actions, .section-header, .card-row, .card-title-row,
 .card-meta-row, .picker-row, .picker-option, .search-header, .search-input-wrapper {

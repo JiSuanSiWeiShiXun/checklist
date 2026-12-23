@@ -1,8 +1,11 @@
 const { readChecklists, writeChecklists, showError } = require('../../utils/checklists');
 const { importCSVToChecklist } = require('../../utils/csv');
 const haptics = require('../../utils/haptics');
+const { onShareAppMessage } = require('../../utils/recommend');
 
 Page({
+  onShareAppMessage,
+
   data: { vibrateOnCheck: true },
 
   onShow() {

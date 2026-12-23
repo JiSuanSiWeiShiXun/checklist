@@ -1,4 +1,14 @@
-<view class="page-container">
+<view wx:if="{{singlePage}}" class="intro">
+  <view class="intro-title">万物皆可清单</view>
+  <view>出门、搬家、采购，把要做的事分组记下，做完一项勾一项。</view>
+  <view class="example">
+    <view class="example-title">出门前 · 示例清单</view>
+    <view class="example-done"><text>✓</text>带上钥匙</view>
+    <view class="example-done"><text>✓</text>关好门窗</view>
+    <view><text>•</text>带上雨伞</view>
+  </view>
+</view>
+<view wx:else class="page-container">
   <!-- Header -->
   <view class="header" style="padding-top: {{statusBarHeight + 44}}px">
     <view class="header-row">

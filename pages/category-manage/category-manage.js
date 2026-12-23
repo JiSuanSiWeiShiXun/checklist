@@ -1,7 +1,10 @@
 const { readChecklists, writeChecklists, showError } = require('../../utils/checklists');
 const { generateUUID } = require('../../utils/uuid');
+const { onShareAppMessage } = require('../../utils/recommend');
 
 Page({
+  onShareAppMessage,
+
   data: {
     categories: [],
   },
