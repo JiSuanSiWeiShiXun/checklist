@@ -3,12 +3,44 @@ const { importCSVToChecklist } = require('../../utils/csv');
 const haptics = require('../../utils/haptics');
 const { onShareAppMessage } = require('../../utils/recommend');
 
+const { methods, toast } = require('../../utils/account');
+const cloud = require('../../utils/cloud');
 Page({
+  ...methods,
+  onCloud() {
+    try { this.setData({ logged: cloud.enabled(), syncStatus: cloud.status() }); } catch (_) { showError(); }
+  },
+  openAccount() { this.setData({ account: this.data.logged ? 'manage' : 'login' }); },
+  logout() {
+    try {
+      cloud.logout();
+      this.closeAccount();
+      toast('已退出，云端清单还在');
+    } catch (_) { showError(); }
+  },
+  erase() {
+    wx.showModal({
+      title: '删除云端清单和账号',
+      content: '清单云端账号、清单和分享副本删除后无法恢复。手机清单不变。Hubu 登录统计仍需联系运营方清除。',
+      confirmText: '删除', confirmColor: '#111111',
+      success: async res => {
+        if (!res.confirm) return;
+        this.setData({ accountBusy: true });
+        try {
+          await cloud.erase();
+          this.setData({ account: '' });
+          toast('云端清单已删除');
+        } catch (_) { toast('删除未确认，请重试'); }
+        finally { this.setData({ accountBusy: false }); }
+      },
+    });
+  },
   onShareAppMessage,
 
   data: { vibrateOnCheck: true },
 
   onShow() {
+    this.onCloud();
     this.setData({ vibrateOnCheck: haptics.isEnabled() });
   },
 

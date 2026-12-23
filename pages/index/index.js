@@ -9,7 +9,12 @@ const { onShareAppMessage, onShareTimeline } = require('../../utils/recommend');
 const orderTime = c => typeof c.sortAt === 'number' ? c.sortAt : (c.updatedAt || 0);
 const byOrder = (a, b) => orderTime(b) - orderTime(a);
 
+const account = require('../../utils/account');
 Page({
+  ...account.methods,
+  onCloud(changed) {
+    if (changed && !this.data.showEditDialog) this._loadChecklists();
+  },
   onShareAppMessage,
   onShareTimeline,
 
@@ -56,7 +61,7 @@ Page({
       return;
     }
     const systemInfo = wx.getSystemInfoSync();
-    this.setData({ statusBarHeight: systemInfo.statusBarHeight });
+    this.setData({ statusBarHeight: systemInfo.statusBarHeight, account: account.firstPrompt() ? 'login' : '' });
   },
 
   onShow() {
@@ -278,6 +283,7 @@ Page({
       const cat = this._getCategoryById(c.categoryId);
       return {
         ...c,
+        _displayCategoryId: cat ? c.categoryId : 'default',
         _percent: progress.percent,
         _checked: progress.checked,
         _total: progress.total,
@@ -290,7 +296,7 @@ Page({
     // Count completed checklists in active category
     const activeId = this.data.activeCategoryId;
     const allFiltered = enriched.filter(function (c) {
-      return c.categoryId === activeId;
+      return c._displayCategoryId === activeId;
     });
     const completedCount = allFiltered.filter(c => c._percent === 100 && c._total > 0).length;
 
@@ -349,7 +355,7 @@ Page({
   _filterChecklists(keyword) {
     const { checklists, activeCategoryId } = this.data;
     let filtered = checklists.filter(function (c) {
-      return c.categoryId === activeCategoryId;
+      return c._displayCategoryId === activeCategoryId;
     });
     if (!keyword) {
       this.setData({ filteredChecklists: filtered });

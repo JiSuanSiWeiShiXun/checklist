@@ -1,0 +1,21 @@
+<template name="accountPanel">
+  <view wx:if="{{account}}" class="overlay account-mask" bindtap="closeAccount" catchtouchmove="keepAccount">
+    <view class="sheet account-panel" catchtap="keepAccount">
+      <block wx:if="{{account === 'manage'}}">
+        <view class="modal-title">云端清单</view>
+        <view>改了清单会自动同步。没网时先存手机，有网再补上。</view>
+        <button class="primary secondary" disabled="{{accountBusy}}" bindtap="logout">退出登录</button>
+        <button class="primary secondary" disabled="{{accountBusy}}" bindtap="erase">删除云端清单和账号</button>
+        <view class="hint">两种都不会动这台手机里的清单。</view>
+      </block>
+      <block wx:else>
+        <view class="modal-title">{{account === 'saved' ? '已存好，要登录吗？' : '登录，清单不怕丢'}}</view>
+        <view>登录后，清单会自动存到云端，换手机也能找回。</view>
+        <view class="hint" wx:if="{{account !== 'saved'}}">不要手机号、头像和昵称。</view>
+        <button class="primary" loading="{{accountBusy}}" bindtap="confirmLogin">微信登录</button>
+        <button class="primary secondary" bindtap="closeAccount">先不登录</button>
+        <view class="hint" wx:if="{{account !== 'saved'}}">先不登录也能正常用，清单只在这台手机里。</view>
+      </block>
+    </view>
+  </view>
+</template>

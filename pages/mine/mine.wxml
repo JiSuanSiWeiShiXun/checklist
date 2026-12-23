@@ -1,6 +1,12 @@
+<import src="../../components/account.wxml" />
 <view class="page-container">
   <view class="settings-section">
-    <view class="import-btn" bindtap="onImportCSV">导入 CSV</view>
+    <view class="settings-row" bindtap="openAccount">
+      <view class="settings-title">{{logged ? '已登录' : '登录'}}
+        <view class="hint">{{logged ? syncStatus : '现在清单只在这台手机里'}}</view>
+      </view>
+      <view>{{logged ? '管理' : '›'}}</view>
+    </view>
 
     <view class="settings-row">
       <image src="/static/icons/check.svg" class="settings-icon" />
@@ -8,6 +14,7 @@
       <switch checked="{{vibrateOnCheck}}" bindchange="onVibrationChange" color="#ffd21f" aria-label="勾选时震动" />
     </view>
 
+    <view class="import-btn" bindtap="onImportCSV">导入 CSV</view>
     <view class="settings-row">
       <image src="/static/icons/info.svg" class="settings-icon" />
       <text class="settings-title">关于</text>
@@ -15,3 +22,4 @@
     </view>
   </view>
 </view>
+<template is="accountPanel" data="{{account, accountBusy}}" />
