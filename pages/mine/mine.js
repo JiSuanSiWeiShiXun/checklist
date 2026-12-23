@@ -41,7 +41,8 @@ Page({
 
   onShow() {
     this.onCloud();
-    this.setData({ vibrateOnCheck: haptics.isEnabled() });
+    const version = wx.getAccountInfoSync && wx.getAccountInfoSync().miniProgram.version;
+    this.setData({ vibrateOnCheck: haptics.isEnabled(), version: version ? 'v' + version : '开发版' });
   },
 
   onVibrationChange(e) {

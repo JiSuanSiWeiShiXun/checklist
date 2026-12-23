@@ -1,13 +1,11 @@
 const { readChecklists, writeChecklists, showError } = require('../../utils/checklists');
 const { onShareAppMessage } = require('../../utils/recommend');
 const { project } = require('../../utils/share');
-const { methods } = require('../../utils/account');
 const { enabled } = require('../../utils/cloud');
 const { open } = require('../../utils/hubu');
 const { view } = require('../detail/items');
 
 Page({
-  ...methods,
   onShareAppMessage,
   data: { message: '正在打开清单' },
   async onLoad({ share }) {
@@ -29,11 +27,12 @@ Page({
       writeChecklists(lists);
       this.setData({ saved: true });
       if (enabled()) return this.home();
-      this.setData({ account: 'saved' });
       wx.setStorageSync('loginAsked', true);
+      wx.switchTab({ url: '/pages/index/index', success() {
+        const home = getCurrentPages().pop();
+        if (home) home.setData({ account: 'saved' });
+      } });
     } catch (e) { showError(e); }
   },
   home() { wx.switchTab({ url: '/pages/index/index' }); },
-  afterLogin() { this.home(); },
-  closeAccount() { if (!this.data.accountBusy) this.home(); },
 });

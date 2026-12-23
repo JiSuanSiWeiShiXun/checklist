@@ -1,4 +1,3 @@
-<import src="../../components/account.wxml" />
 <view class="modal-body">
   <view wx:if="{{message}}" class="empty-state">{{message}}</view>
   <block wx:else>
@@ -13,4 +12,3 @@
   </block>
   <button wx:if="{{message || saved}}" class="primary secondary" bindtap="home">我的清单</button>
 </view>
-<template is="accountPanel" data="{{account, accountBusy}}" />

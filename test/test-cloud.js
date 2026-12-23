@@ -43,9 +43,10 @@ test('expiry and 401 silently exchange once; no tickets written to storage',asyn
   assert.equal(calls.at(-1).header.Authorization,'Bearer test3');assert.deepEqual(phone,{checklists:old});
 });
 const tick = () => new Promise(setImmediate);
+let serial = 0;
 function remote() {
   const records = new Map();
-  let epoch, serial = 0;
+  let epoch;
   handler = o => {
     if (exchange(o)) return token(o);
     if (o.method === 'DELETE') { records.clear(); epoch = null; return ok(o, {}); }
@@ -246,16 +247,21 @@ test('sender must opt in; a late note-inclusive response cannot override the cur
   p.onSend();await new Promise(setImmediate);
   p.toggleNotes({detail:{value:true}});await new Promise(setImmediate);
   p.toggleNotes({detail:{value:false}});await new Promise(setImmediate);
-  assert.equal(queue.length,3);assert.deepEqual(queue.map(o=>o.data.notes),[false,true,false]);
+  assert.equal(queue.length,2);assert.deepEqual(queue.map(o=>o.data.notes),[false,true]);
   assert.equal(queue[0].data.list.items[0].note,undefined);assert.equal(queue[1].data.list.items[0].note,'自用');
-  ok(queue[2],{id:'A'.repeat(26)});ok(queue[1],{id:'B'.repeat(26)});await new Promise(setImmediate);
+  ok(queue[0],{id:'A'.repeat(26)});ok(queue[1],{id:'B'.repeat(26)});await new Promise(setImmediate);
   assert.equal(p.onShareAppMessage({from:'button'}).path,'/pages/friend/friend?share='+'A'.repeat(26));
   assert.equal(p.onShareAppMessage({from:'menu'}).path,'/pages/index/index');
+  for (let i=0; i<5; i++) { p.onCloseSheet(); p.onSend(); await tick(); assert(p.data.ready); }
+  assert.equal(queue.length,2);
 });
 test('guest can read and save once before login, with no prior account or bearer header',async()=>{
   const p=page('friend');handler=o=>ok(o,old[0]);await p.onLoad({share:'A'.repeat(26)});
   assert.equal(logins,0);assert.deepEqual(calls[0].header,{});assert.equal(p.data.account,undefined);
-  p.save();p.save();assert.equal(phone.checklists.length,3);assert.equal(p.data.account,'saved');assert.equal(logins,0);
+  const home = page('index'); let arrive;
+  wx.switchTab = o => { assert.equal(o.url, '/pages/index/index'); arrive = o.success; };
+  p.save(); p.save(); assert.equal(phone.checklists.length,3); assert(!home.data.account); assert(!p.data.account);
+  global.getCurrentPages = () => [home]; arrive(); assert.equal(home.data.account,'saved');assert.equal(logins,0);
   assert.equal(phone.checklists[2].items[0].checked,false);assert.notEqual(phone.checklists[2].id,'a');
 });
 
@@ -316,4 +322,36 @@ test('seed 0x51a7: three phones converge after offline edits, crashes, lost repl
   const final = [...rows.values()].filter(r => r.data).map(r => r.data.description).sort();
   for (const revision of live) assert(final.includes(revision), `lost ${revision}`);
   for (phone of phones) assert.deepEqual(lists().map(r => r.description).sort(), final);
+});
+
+
+test('temporary share failure, expired share, quota and length have different messages; use runtime version', async () => {
+  const guest = page('friend'), card = {share:'A'.repeat(26)};
+  handler = o => o.success({statusCode:503}); await guest.onLoad(card); assert.match(guest.data.message,/暂时/);
+  handler = o => o.success({statusCode:404}); await guest.onLoad(card); assert.match(guest.data.message,/失效/);
+  remote(); await cloud.login(); const p=detail();
+  const mine = page('mine'); mine.onShow(); assert.equal(mine.data.version, 'v1.2.0');
+  for (const [statusCode, message] of [[413,/太长/],[507,/空间已满/]]) {
+    handler = o => o.success({statusCode}); p.onSend(); await tick(); assert.match(p.data.shareError,message);
+  }
+});
+
+test('only the first three reviewed titles are drawn, never later private edits or notes', async () => {
+  remote(); await cloud.login(); const p=detail(), drawn=[];
+  p.list.items = ['甲','乙','丙','丁'].map(title=>({title,note:'private'}));
+  let approve; handler = o => { approve = () => ok(o,{id:'A'.repeat(26)}); };
+  wx.createOffscreenCanvas = () => ({getContext:()=>({fillRect(){},strokeRect(){},fillText:t=>drawn.push(t)})});
+  wx.canvasToTempFilePath = o => o.success({tempFilePath:'preview.png'});
+  p.onSend(); await tick(); assert.deepEqual(drawn,[]);
+  p.list.items[0].title='未审核'; p.list.title='未审核'; approve(); await tick();
+  assert.deepEqual(drawn,['甲','乙','丙','……']); assert.equal(p.card.imageUrl,'preview.png');
+  assert.equal(p.card.title,'搬家，共 4 件');
+});
+
+test('changing an option with no projected difference still uses only one review per account', async () => {
+  const share = require('../utils/share');
+  remote(); await cloud.login(); let posts = 0;
+  handler = o => { posts++; ok(o, {id:'C'.repeat(26)}); };
+  await Promise.all([share.create(old[1],false), share.create(old[1],true)]);
+  assert.equal(posts,1);
 });

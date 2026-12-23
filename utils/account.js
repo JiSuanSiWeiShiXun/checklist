@@ -17,10 +17,11 @@ const methods = {
     if (this.data.accountBusy) return;
     this.setData({ accountBusy: true });
     try {
+      const saved = this.data.account === 'saved';
       const result = await cloud.login();
       this.setData({ account: '' });
       if (!result || result.again) toast(cloud.status());
-      else if (this.data.saved) toast('已存到云端');
+      else if (saved) toast('已存到云端');
       else if (result.added > 0) toast(`找回 ${result.added} 张清单`);
       else toast(result.count ? `${result.count} 张清单已存到云端` : '登录好了');
       if (result && this.afterLogin) this.afterLogin();

@@ -33,12 +33,15 @@ Page({
     this.card = null;
     this.setData({ ready: false, shareError: '' });
     try {
-      const path = await share.create(list, notes);
+      const { copy, path } = await share.create(list, notes);
+      const leaves = items.leaves(copy.items);
+      const imageUrl = await share.preview(leaves);
       if (request !== this.cardRequest || this.data.sheet !== 'share') return;
-      this.card = { ...onShareAppMessage(), title: `${list.title}，共 ${this.data.shareCount} 件`, path };
+      this.card = { title: `${copy.title}，共 ${leaves.length} 件`, path, imageUrl };
       this.setData({ ready: true });
     } catch (e) {
-      if (request === this.cardRequest) this.setData({ shareError: e.statusCode === 413 ? '内容太长，暂时发不了' : '未生成副本，点此重试' });
+      const errors = { 413: '内容太长，暂时发不了', 507: '分享空间已满，请稍后再试' };
+      if (request === this.cardRequest) this.setData({ shareError: errors[e.statusCode] || '未生成副本，点此重试' });
     }
   },
   onShareAppMessage({ from } = {}) {
