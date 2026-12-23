@@ -104,7 +104,7 @@ Page({
       if (stale) { list = cloud.fork(list); lists.push(list); }
       items.updateChecks(list.items);
       list.updatedAt = Date.now();
-      writeChecklists(lists);
+      writeChecklists(lists, [list]);
       this.listId = list.id;
     } catch (e) {
       showError(e);

@@ -24,7 +24,7 @@ Page({
     try {
       const lists = readChecklists();
       lists.push(this.copy);
-      writeChecklists(lists);
+      writeChecklists(lists, [this.copy]);
       this.setData({ saved: true });
       if (enabled()) return this.home();
       wx.setStorageSync('loginAsked', true);

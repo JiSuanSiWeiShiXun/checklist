@@ -89,7 +89,7 @@ Page({
             return;
           }
           checklists.push(result);
-          writeChecklists(checklists);
+          writeChecklists(checklists, [result]);
         } catch (error) {
           showError(error);
           return;

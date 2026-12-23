@@ -86,10 +86,9 @@ Page({
   _deleteCategory(id) {
     try {
       const lists = readChecklists();
-      for (const list of lists) {
-        if (list.categoryId === id) list.categoryId = 'default';
-      }
-      writeChecklists(lists);
+      const edited = lists.filter(list => list.categoryId === id);
+      for (const list of edited) list.categoryId = 'default';
+      writeChecklists(lists, edited);
     } catch (error) {
       showError(error);
       return;

@@ -65,10 +65,10 @@ function remote() {
 }
 function change(id, patch) {
   const values = lists();
-  Object.assign(values.find(r => r.id === id), patch);
-  writeChecklists(values);
+  const edited = Object.assign(values.find(r => r.id === id), patch);
+  writeChecklists(values, [edited]);
 }
-function remove(id) { writeChecklists(lists().filter(r => r.id !== id), id); }
+function remove(id) { writeChecklists(lists().filter(r => r.id !== id), [], id); }
 function other(rows, patch) {
   const row = rows.get('a');
   row.version++;
@@ -290,7 +290,7 @@ test('seed 0x51a7: three phones converge after offline edits, crashes, lost repl
     if (!values.length || action === 0) {
       const description = `body-${i}`;
       values.push({ id:`list-${i}`, title:'清单', description });
-      writeChecklists(values); live.add(description); counts.add++;
+      writeChecklists(values, [values.at(-1)]); live.add(description); counts.add++;
     } else if (action < 5) {
       const seen = values[rand(values.length)]; live.delete(seen.description);
       if (action === 1) { remove(seen.id); counts.remove++; }
@@ -354,4 +354,15 @@ test('changing an option with no projected difference still uses only one review
   handler = o => { posts++; ok(o, {id:'C'.repeat(26)}); };
   await Promise.all([share.create(old[1],false), share.create(old[1],true)]);
   assert.equal(posts,1);
+});
+
+
+test('home records only the edited list and emits an explicit tombstone on confirmed delete', async () => {
+  remote(); await cloud.login(); phone.phase3_migrated = true;
+  const p = page('index'); wx.showToast = () => {}; p.onShow();
+  p._togglePin('a'); await cloud.sync();
+  assert.deepEqual(calls.at(-1).data.changes.map(c => c.id), ['a']);
+  wx.showModal = o => o.success({ confirm: true });
+  p.onDeleteChecklist({ currentTarget:{dataset:{id:'b'}} }); await cloud.sync();
+  assert.deepEqual(calls.at(-1).data.changes.map(c => [c.id,c.data]), [['b',null]]);
 });

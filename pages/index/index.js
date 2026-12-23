@@ -78,13 +78,13 @@ Page({
       const lists = readChecklists();
       const before = JSON.stringify(lists);
       const migrate = !wx.getStorageSync('phase3_migrated');
-      if (migrate) this._migrateChecklists(lists);
+      const migrated = migrate && this._migrateChecklists(lists);
       this._displayChecklists(lists);
       const snapshot = migrate ? JSON.stringify(lists) : before;
       if (migrate) {
-        if (snapshot !== before) {
+        if (migrated.length) {
           if (JSON.stringify(readChecklists()) !== before) throw new Error('清单已更新');
-          writeChecklists(lists);
+          writeChecklists(lists, migrated);
         }
         wx.setStorageSync('phase3_migrated', true);
       }
@@ -133,9 +133,9 @@ Page({
 
   _migrateChecklists(lists) {
     const validIds = this.data.categories.map(c => c.id);
-    for (const list of lists) {
-      if (!validIds.includes(list.categoryId)) list.categoryId = 'default';
-    }
+    const changed = lists.filter(list => !validIds.includes(list.categoryId));
+    for (const list of changed) list.categoryId = 'default';
+    return changed;
   },
 
   onSearch(e) {
@@ -179,7 +179,7 @@ Page({
       updatedAt: Date.now(),
       categoryId: this.data.newChecklistCategoryId || 'default',
     };
-    if (!this._saveChecklists(lists => lists.push(checklist))) return;
+    if (!this._saveChecklists(lists => { lists.push(checklist); return [checklist]; })) return;
     this.setData({
       showCreateDialog: false,
       newChecklistTitle: '',
@@ -236,6 +236,7 @@ Page({
       list.description = this.data.editDescription.trim();
       list.updatedAt = Date.now();
       list.categoryId = this.data.editingChecklistCategoryId || list.categoryId || 'default';
+      return [list];
     })) return;
     this.setData({
       showEditDialog: false,
@@ -270,6 +271,7 @@ Page({
     this._saveChecklists(lists => {
       const index = lists.findIndex(c => c.id === id);
       if (index !== -1) lists.splice(index, 1);
+      return [];
     }, id);
   },
 
@@ -345,8 +347,8 @@ Page({
         if (this._loadChecklists()) wx.showToast({ title: '清单有变化，请再试一次', icon: 'none' });
         return false;
       }
-      edit(lists);
-      writeChecklists(lists, deletedId);
+      const edited = edit(lists);
+      writeChecklists(lists, edited, deletedId);
     } catch (error) {
       showError(error);
       return false;
@@ -442,6 +444,7 @@ Page({
       list.pinned = !list.pinned;
       list.updatedAt = Date.now();
       pinned = list.pinned;
+      return [list];
     })) return;
     wx.showToast({ title: pinned ? '已置顶' : '已取消置顶', icon: 'success' });
   },
@@ -511,6 +514,7 @@ Page({
       const list = lists.find(c => c.id === id);
       list.categoryId = targetCategoryId;
       list.updatedAt = Date.now();
+      return [list];
     })) return;
     const targetCat = this._getCategoryById(targetCategoryId);
     wx.showToast({ title: `已移到「${targetCat ? targetCat.name : '默认分类'}」`, icon: 'success' });
@@ -549,16 +553,18 @@ Page({
     this._saveChecklists(lists => {
       const byId = new Map(lists.map(c => [c.id, c]));
       const sectionIds = new Set(reordered.map(c => c.id));
+      const edited = [];
       let next = 0;
       lists.sort(byOrder);
       lists.forEach((c, index) => {
         if (!sectionIds.has(c.id)) return;
         const target = byId.get(reordered[next].id);
         const slot = orderTime(list[next++]);
-        if (orderTime(target) !== slot) target.sortAt = slot;
+        if (orderTime(target) !== slot) { target.sortAt = slot; edited.push(target); }
         lists[index] = target;
       });
       lists.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+      return edited;
     });
   },
 

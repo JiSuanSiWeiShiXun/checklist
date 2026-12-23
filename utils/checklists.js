@@ -47,16 +47,17 @@ function state(epoch) {
 }
 function readChecklists() { return visible(state().rows); }
 
-function writeChecklists(lists, deletedId) {
+// Editors name the exact objects they touched. Omitted lists are not deletions.
+function writeChecklists(lists, edited = lists, deletedId) {
   validate(lists);
   const { epoch, rows } = state();
   const active = epoch || wx.getStorageSync('cloudEnabled');
-  const prior = byId(rows);
+  const prior = byId(rows), dirty = new Set(edited);
   const next = lists.map(data => {
     const old = prior.get(data.id);
     prior.delete(data.id);
     if (!old) return draft(data);
-    return same(old.data, data) ? old : { ...old, data, dirty: true };
+    return dirty.has(data) ? { ...old, data, dirty: true } : old;
   });
   for (const r of prior.values()) {
     next.push(r.id === deletedId ? { ...r, data: null, dirty: true } : r);
