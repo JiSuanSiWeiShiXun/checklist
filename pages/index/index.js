@@ -3,13 +3,18 @@ const { leaves } = require('../detail/items');
 const { generateUUID } = require('../../utils/uuid');
 const { searchChecklists } = require('../../utils/search');
 const exportFile = require('../../utils/export-file');
+const { onShareAppMessage, onShareTimeline } = require('../../utils/recommend');
 
 // Dragging swaps display positions, not the actual modification timestamps.
 const orderTime = c => typeof c.sortAt === 'number' ? c.sortAt : (c.updatedAt || 0);
 const byOrder = (a, b) => orderTime(b) - orderTime(a);
 
 Page({
+  onShareAppMessage,
+  onShareTimeline,
+
   data: {
+    singlePage: false,
     checklists: [],
     filteredChecklists: [],
     searchKeyword: '',
@@ -46,11 +51,16 @@ Page({
   },
 
   onLoad() {
+    if (wx.getLaunchOptionsSync().scene === 1154) {
+      this.setData({ singlePage: true });
+      return;
+    }
     const systemInfo = wx.getSystemInfoSync();
     this.setData({ statusBarHeight: systemInfo.statusBarHeight });
   },
 
   onShow() {
+    if (this.data.singlePage) return;
     this._loadChecklists();
   },
 

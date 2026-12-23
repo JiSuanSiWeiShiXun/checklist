@@ -9,6 +9,7 @@ const path = require('path');
 const testFiles = [
   'test-detail.js',
   'test-safety.js',
+  'test-recommend.js',
   'test-csv.js',
   'test-search.js',
   'test-uuid.js',

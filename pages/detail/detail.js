@@ -2,8 +2,11 @@ const { readChecklists, writeChecklists, showError } = require('../../utils/chec
 const items = require('./items');
 const exportFile = require('../../utils/export-file');
 const { vibrateOnCheck } = require('../../utils/haptics');
+const { onShareAppMessage } = require('../../utils/recommend');
 
 Page({
+  onShareAppMessage,
+
   data: {
     title: '', description: '', rows: [], statusBarHeight: 0,
     tab: '', move: null, sheet: '', destinations: items.destinations,

@@ -5,7 +5,7 @@ milestone_name: 物品资产清单
 status: complete
 last_updated: 2026-12-23
 last_activity: 2026-12-23
-last_activity_desc: "261223-36b：1.1.1 勾选时轻震与本机开关，回归通过"
+last_activity_desc: "261223-lo3：1.1.2 推荐小程序与朋友圈单页，回归通过"
 state_head: 84ca41322e3c30e2c6bb1dc0c50d08042539eb9a
 progress:
   total_phases: 2
@@ -37,6 +37,7 @@ progress:
 | 261223-2cj | 离线版预检和兼容性修复 | 2026-12-23 | 038807d | 回归通过，待真机复核 | [261223-2cj-qingdan-release](./quick/261223-2cj-qingdan-release/) |
 | 261223-32w | 离线版 1.1.0 | 2026-12-23 | 本提交 | 版本统一与回归通过 | [261223-32w-qingdan-110](./quick/261223-32w-qingdan-110/) |
 | 261223-36b | 1.1.1 勾选时轻震 | 2026-12-23 | 本提交 | 回归通过，触感待真机验证 | [261223-36b-qingdan-check-haptics](./quick/261223-36b-qingdan-check-haptics/) |
+| 261223-lo3 | 1.1.2 推荐小程序与朋友圈单页 | 2026-12-23 | 本提交 | 回归与开发者工具编译通过，待真机验证 | [261223-lo3-recommend-qingdan](./quick/261223-lo3-recommend-qingdan/) |
 
 261221-1xm — 方案与约束更新。
 

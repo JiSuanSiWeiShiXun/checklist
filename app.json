@@ -12,6 +12,9 @@
     "backgroundColor": "#ffffff",
     "backgroundTextStyle": "light"
   },
+  "singlePage": {
+    "navigationBarFit": "squeezed"
+  },
   "tabBar": {
     "color": "#666666",
     "selectedColor": "#111111",
