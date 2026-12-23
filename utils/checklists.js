@@ -30,13 +30,14 @@ function readChecklists() {
   return lists;
 }
 
-function writeChecklists(lists) {
+function writeChecklists(lists, fromCloud = false) {
   validate(lists);
   wx.setStorageSync('checklists', lists);
+  if (!fromCloud && module.exports.onWrite) module.exports.onWrite();
 }
 
 function showError(error, fallback = '存储失败，请稍后再试') {
   wx.showToast({ title: error instanceof ChecklistError ? error.message : fallback, icon: 'none' });
 }
 
-module.exports = { ChecklistError, readChecklists, writeChecklists, showError };
+module.exports = { validate, ChecklistError, readChecklists, writeChecklists, showError };
