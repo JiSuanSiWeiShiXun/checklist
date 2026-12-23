@@ -4,7 +4,7 @@
 
 ## 日常检查
 
-在仓库根目录运行，需 Node 22+、Go 1.26.8、PowerShell 7.4+、本机 Docker 与 `postgres:17.12`。已有依赖和镜像时本机约 8 秒。最后一条用临时容器做集成测试，实际备份、恢复到新库并比对清单与副本，随后移除容器。不连接业务库。
+在仓库根目录运行，需 Git（含 1.1.2 提交 `b07abe8`，回退测试直接加载该版代码）、Node 22+、Go 1.26.8、PowerShell 7.4+、本机 Docker 与 `postgres:17.12`。已有依赖和镜像时本机约 9 秒。最后一条用临时容器做集成测试，实际备份、恢复到新库并比对清单与副本，随后移除容器。不连接业务库。
 
 ```powershell
 npm test
@@ -15,13 +15,17 @@ go vet ./cloud
 pwsh -NoProfile -File cloud/check.ps1
 ```
 
-另用微信开发者工具编译根目录。用测试数据核对首开跳过、旧清单上传、断网改动、换机恢复、换号隔离、好友存副本、退出与注销。勿用真实用户数据做截图。[微信本地存储说明](https://developers.weixin.qq.com/miniprogram/dev/framework/ability/storage.html)明确同机不同微信用户隔离，单用户单小程序 10 MB。测试模拟不同存储空间，不等于真机切号验证。保留 `checklists` 原键，兼容旧数组。正文、基版和待传标记一次写入，只有明确删除才记删除；缺少该键只拉取恢复，未同步前不要清缓存。固定种子 `0x51a7` 的测试让三台模拟手机随机增删改、断网、丢回执、写入中断和重启，核对未被用户改掉或删除的正文和最终一致性。
+另用微信开发者工具编译根目录。用测试数据核对首开跳过、旧清单上传、断网改动、换机恢复、换号隔离、好友存副本、退出与注销。勿用真实用户数据做截图。[微信本地存储说明](https://developers.weixin.qq.com/miniprogram/dev/framework/ability/storage.html)明确同机不同微信用户隔离，单用户单小程序 10 MB。测试模拟不同存储空间，不等于真机切号验证。
+
+- `checklists` 始终是数组。1.1.2 编辑原对象会保留额外字段，CSV 导入则另建编号。新版把代次、编号、版本及含编号的正文指纹放在每张清单的 `_sync` 里，一次写入；旧版改过就按待传处理，编号或代次不同就从零核对。页面、同步正文、CSV 和分享都不带这些字段。
+- 只有明确删除才在写完数组后记入 `cloudDeletes`。若中途断电或旧版删除没有留下记录，云端清单可能被找回；不会因本机缺少清单而删云端。未同步前不要清缓存。
+- 编辑和删除都由 `writeChecklists` 核对用户操作时看到的原稿，内容变化时另存编辑、取消删除。修订期间若同步已经产生副本，未关的表单可能再留一张。固定种子 `0x51a7`、`0xba5e` 各跑 450 步，覆盖三机离线改删、丢回执、中断重启、表单中途同步、登录和注销晚到及切换 1.1.2，核对未被主动改删的正文和最终一致性。
 
 ## 上线前由运维准备
 
 - 在 `server/` 下 `go build -o qingdan-cloud ./cloud`。独立进程仅监听 `127.0.0.1:8097`，内存先按 256 MiB 预留，另算数据库；这是起步估算，非压测结论。PostgreSQL 17 新建独立空库、专用非超级用户，先用库所有者执行 `psql -v ON_ERROR_STOP=1 -f cloud/schema.sql`，运行账号仅需连接、schema 使用及两表读写权限。与旧服务彻底分库，不在启动时自动建表。
 - 从受控密钥管理注入 `QINGDAN_DATABASE_URL`（专用库连接串，跨机启用证书校验）、`QINGDAN_WX_APPID` 和 `QINGDAN_WX_SECRET`（微信内容安全用，缺失则不能发副本）。不要写入小程序、镜像或仓库。放行到 `api.weixin.qq.com` 和 Hubu 公钥地址 `https://youling.org.cn/realms/hubu/protocol/openid-connect/certs` 的 HTTPS 出站；核对微信接口权限及出口 IP 白名单。
-- 微信 request 合法域名加 `https://youling.org.cn`。网关原路径转发 `/v1/qingdan/` 下 `POST account`、`POST sync`、`POST share`、`GET share/{id}`、`DELETE account`，透传 Authorization，禁缓存。仅查看副本允许匿名。`POST /v1/auth/wechat/mini/exchange` 仍走 Hubu，注册 `qingdan`，确认 RS256、签发者 `https://youling.org.cn/realms/hubu`、`azp=qingdan`、受众含 `hubu` 和 `qingdan`、15 分钟有效。渠道仅匹配 `utils/hubu.js` 公共名单 `poster_1`，发布前核对登记，不使用邀请人编号、OpenID 或任意 query 值。
+- 微信 request 合法域名加 `https://youling.org.cn`。网关原路径转发 `/v1/qingdan/` 下 `POST account`、`POST sync`、`POST share`、`GET share/{id}`、`DELETE account`，透传 `Authorization` 和注销请求头 `X-Qingdan-Epoch`，禁缓存。注销缺代次返回 400，代次不符或账号不存在返回 410，客户端停止旧会话，不自动重试。仅查看副本允许匿名。`POST /v1/auth/wechat/mini/exchange` 仍走 Hubu，注册 `qingdan`，确认 RS256、签发者 `https://youling.org.cn/realms/hubu`、`azp=qingdan`、受众含 `hubu` 和 `qingdan`、15 分钟有效。渠道仅匹配 `utils/hubu.js` 公共名单 `poster_1`，发布前核对登记，不使用邀请人编号、OpenID 或任意 query 值。
 - 单次请求 1 MiB、单张 192 KiB、每账号清单与分享各 768 KiB（含版本等开销），超限不会清手机。每张只记当前版本和内容，删除保留带版本的空记录。正文相同直接确认，基版不同则返回冲突，手机把自己的最新稿另存。丢回执后别处又改过时，宁可多保留一张。每进程每秒 30 次、突发 60、并发 12、数据库连接 8；入口也应按来源限速。网关、应用、数据库、追踪和错误监控都不要记原始路径、参数、请求头、SQL 绑定值或正文，尤其是通行证、登录码、清单及分享编号。
 
 ## 备份、恢复与注销
