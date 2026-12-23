@@ -5,7 +5,7 @@ milestone_name: 物品资产清单
 status: complete
 last_updated: 2026-12-23
 last_activity: 2026-12-23
-last_activity_desc: "261223-nus：可选登录、离线同步及好友副本，草稿待联调"
+last_activity_desc: "261223-p5o：按清单版本核对，三机断网与恢复回归通过，草稿待复审"
 state_head: 84ca41322e3c30e2c6bb1dc0c50d08042539eb9a
 progress:
   total_phases: 2
@@ -39,6 +39,7 @@ progress:
 | 261223-36b | 1.1.1 勾选时轻震 | 2026-12-23 | 本提交 | 回归通过，触感待真机验证 | [261223-36b-qingdan-check-haptics](./quick/261223-36b-qingdan-check-haptics/) |
 | 261223-lo3 | 1.1.2 推荐小程序与朋友圈单页 | 2026-12-23 | 本提交 | 回归与开发者工具编译通过，待真机验证 | [261223-lo3-recommend-qingdan](./quick/261223-lo3-recommend-qingdan/) |
 | 261223-nus | 可选登录、清单同步与好友副本 | 2026-12-23 | ab0cc96 | 回归、恢复和开发者工具模拟通过，待联调 | [261223-nus-qingdan-hubu-sync](./quick/261223-nus-qingdan-hubu-sync/) |
+| 261223-p5o | 版本同步重写和分享复核 | 2026-12-23 | 3521008 | 回归、恢复和开发者工具模拟通过，待复审 | [261223-p5o-qingdan-sync-review](./quick/261223-p5o-qingdan-sync-review/) |
 
 261221-1xm — 方案与约束更新。
 
