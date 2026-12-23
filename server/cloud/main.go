@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -37,6 +38,7 @@ func (s service) routes() http.Handler {
 	mux.HandleFunc("GET "+prefix+"share/{id}", s.open)
 	mux.HandleFunc("POST "+prefix+"sync", s.private(s.sync))
 	mux.HandleFunc("POST "+prefix+"share", s.private(s.share))
+	mux.HandleFunc("POST "+prefix+"account", s.private(s.login))
 	mux.HandleFunc("DELETE "+prefix+"account", s.private(s.erase))
 	limit := rate.NewLimiter(30, 60)
 	slots := make(chan struct{}, 12)
@@ -132,66 +134,62 @@ func main() {
 	log.Fatal(server.ListenAndServe())
 }
 
-type record struct {
-	ID       string          `json:"id"`
-	Base     string          `json:"base,omitempty"`
-	Version  string          `json:"version"`
-	Data     json.RawMessage `json:"data"`
-	Previous []string        `json:"previous,omitempty"`
+func (s service) login(w http.ResponseWriter, r *http.Request, user string) {
+	var epoch string
+	err := s.db.QueryRowContext(r.Context(), `INSERT INTO cloud_lists VALUES ($1,$2,'[]',now())
+ ON CONFLICT(owner_id) DO UPDATE SET owner_id=excluded.owner_id RETURNING epoch`, user, rand.Text()).Scan(&epoch)
+	if err != nil {
+		w.WriteHeader(503)
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]string{"epoch": epoch})
 }
 
-func (r record) deleted() bool { return string(r.Data) == "null" }
+type record struct {
+	ID      string          `json:"id"`
+	Version int64           `json:"version"`
+	Data    json.RawMessage `json:"data"`
+}
 
-func merge(records, changes []record) ([]record, int) {
+// A conflict never writes a new list. Only the phone knows the latest draft.
+func merge(rows, changes []record) ([]record, []string, int) {
 	pos := map[string]int{}
-	for i, r := range records {
+	for i, r := range rows {
 		pos[r.ID] = i
 	}
+	conflicts := []string{}
 	for _, c := range changes {
 		if len(c.Data) > maxList {
-			return nil, 413
+			return nil, nil, 413
 		}
-		if c.ID == "" || len(c.ID) > 128 || len(c.Version) != 36 || len(c.Data) == 0 {
-			return nil, 400
+		var next, current map[string]any
+		if c.ID == "" || len(c.ID) > 128 || json.Unmarshal(c.Data, &next) != nil {
+			return nil, nil, 400
 		}
-		var list map[string]json.RawMessage
-		var id, title string
-		if !c.deleted() && (json.Unmarshal(c.Data, &list) != nil || json.Unmarshal(list["id"], &id) != nil || id != c.ID || json.Unmarshal(list["title"], &title) != nil) {
-			return nil, 400
+		if _, ok := next["title"].(string); next != nil && (!ok || next["id"] != c.ID) {
+			return nil, nil, 400
 		}
-		c.Previous = nil // Never take version history from the client.
 		i, found := pos[c.ID]
-		if found && (records[i].Version == c.Version || slices.Contains(records[i].Previous, c.Version)) {
+		if !found {
+			if c.Version != 0 {
+				return nil, nil, 409
+			}
+			i = len(rows)
+			pos[c.ID] = i
+			rows = append(rows, record{})
+		} else if json.Unmarshal(rows[i].Data, &current) != nil {
+			return nil, nil, 503
+		} else if reflect.DeepEqual(next, current) {
 			continue
 		}
-		// The fork may still exist after the original list was deleted.
-		if _, forked := pos[c.Version]; forked && c.ID != c.Version {
+		if rows[i].Version != c.Version {
+			conflicts = append(conflicts, c.ID)
 			continue
 		}
-		if found && records[i].Version != c.Base {
-			// A stale deletion never beats an edit. A stale edit revives a deletion.
-			if c.deleted() {
-				continue
-			}
-			if !records[i].deleted() {
-				c.ID, found = c.Version, false
-				list["id"], _ = json.Marshal(c.ID)
-				list["title"], _ = json.Marshal(title + "（另一台手机改的）")
-				c.Data, _ = json.Marshal(list)
-			}
-		}
-		c.Base = ""
-		if found {
-			// Remember recent acknowledgments even if another device has since edited.
-			previous := records[i].Previous
-			c.Previous = append([]string{records[i].Version}, previous[:min(63, len(previous))]...)
-			records[i] = c
-		} else {
-			pos[c.ID] = len(records)
-			records = append(records, c)
-		}
+		c.Version++
+		rows[i] = c
 	}
-	return records, 200
+	return rows, conflicts, 200
 }
 
 func (s service) sync(w http.ResponseWriter, r *http.Request, user string) {
@@ -209,18 +207,11 @@ func (s service) sync(w http.ResponseWriter, r *http.Request, user string) {
 		return
 	}
 	defer tx.Rollback()
-	if in.Epoch == "" {
-		_, err = tx.ExecContext(ctx, "INSERT INTO cloud_lists VALUES ($1,$2,'[]',now()) ON CONFLICT DO NOTHING", user, rand.Text())
-		if err != nil {
-			w.WriteHeader(503)
-			return
-		}
-	}
 	var epoch string
 	var raw []byte
 	var rows []record
 	err = tx.QueryRowContext(ctx, "SELECT epoch,records FROM cloud_lists WHERE owner_id=$1 FOR UPDATE", user).Scan(&epoch, &raw)
-	if err == sql.ErrNoRows || err == nil && in.Epoch != "" && in.Epoch != epoch {
+	if err == sql.ErrNoRows || err == nil && in.Epoch != epoch {
 		w.WriteHeader(410)
 		return
 	}
@@ -228,7 +219,7 @@ func (s service) sync(w http.ResponseWriter, r *http.Request, user string) {
 		w.WriteHeader(503)
 		return
 	}
-	rows, status := merge(rows, in.Changes)
+	rows, conflicts, status := merge(rows, in.Changes)
 	if status != 200 {
 		w.WriteHeader(status)
 		return
@@ -245,19 +236,5 @@ func (s service) sync(w http.ResponseWriter, r *http.Request, user string) {
 		w.WriteHeader(503)
 		return
 	}
-	// A retry may have been superseded by another device before its reply.
-	prior := map[string]bool{}
-	for i := range rows {
-		for _, version := range rows[i].Previous {
-			prior[version] = true
-		}
-		rows[i].Previous = nil
-	}
-	var superseded []string
-	for _, c := range in.Changes {
-		if prior[c.Version] {
-			superseded = append(superseded, c.Version)
-		}
-	}
-	json.NewEncoder(w).Encode(map[string]any{"epoch": epoch, "records": rows, "superseded": superseded})
+	json.NewEncoder(w).Encode(map[string]any{"epoch": epoch, "records": rows, "conflicts": conflicts})
 }

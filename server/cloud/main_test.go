@@ -10,51 +10,55 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-jose/go-jose/v4"
-	"github.com/google/uuid"
 )
 
-func edit(base, title string) record {
+func edit(base int64, title string) record {
 	data := `null`
 	if title != "" {
 		data = fmt.Sprintf(`{"id":"list","title":%q}`, title)
 	}
-	return record{"list", base, uuid.NewString(), json.RawMessage(data), nil}
+	return record{"list", base, json.RawMessage(data)}
 }
 func TestDevices(t *testing.T) {
-	initial := edit("", "old")
-	a, b, del := edit(initial.Version, "first"), edit(initial.Version, "second"), edit(initial.Version, "")
+	a, b, del := edit(1, "first"), edit(1, "second"), edit(1, "")
 	for _, tt := range []struct {
-		name    string
-		changes []record
-		n       int
-		want    string
+		name      string
+		changes   []record
+		want      string
+		conflicts int
 	}{
-		{"replay", []record{a, a}, 1, "first"},
-		{"lost reply followed by edit", []record{a, edit(a.Version, "newer"), a}, 1, "newer"},
-		{"concurrent", []record{a, b, b}, 2, "second（另一台手机改的）"},
-		{"delete last", []record{a, del}, 1, "first"},
-		{"edit last", []record{del, b}, 1, "second"},
-		{"remove", []record{del, del}, 1, "null"},
+		{"replay", []record{a, a}, "first", 0}, {"concurrent", []record{a, b, b}, "first", 2},
+		{"delete last", []record{a, del}, "first", 1}, {"edit last", []record{del, b}, "null", 1}, {"remove", []record{del, del}, "null", 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			rows, status := merge([]record{initial}, tt.changes)
-			if status != 200 || len(rows) != tt.n || !strings.Contains(string(rows[tt.n-1].Data), tt.want) {
-				t.Fatal(status, rows)
+			rows, conflicts, status := merge([]record{edit(1, "old")}, tt.changes)
+			if status != 200 || len(rows) != 1 || rows[0].Version != 2 || !strings.Contains(string(rows[0].Data), tt.want) || len(conflicts) != tt.conflicts {
+				t.Fatal(status, rows, conflicts)
 			}
 		})
 	}
-	rows, _ := merge([]record{initial}, []record{a, b, edit(a.Version, ""), b})
-	if len(rows) != 2 || !rows[0].deleted() {
-		t.Fatal("retry resurrected original")
+	rows, _, _ := merge(nil, []record{edit(0, "old"), a})
+	for i := 2; i < 68; i++ {
+		rows, _, _ = merge(rows, []record{edit(int64(i), fmt.Sprint(i))})
 	}
-	if _, status := merge(nil, []record{edit("", strings.Repeat("a", maxList))}); status != 413 {
+	for _, latest := range []string{"latest", ""} {
+		result, c, status := merge(slices.Clone(rows), []record{edit(68, latest), a})
+		if status != 200 || len(c) != 1 || len(result) != 1 || result[0].Version != 69 || string(result[0].Data) != string(edit(0, latest).Data) {
+			t.Fatal("old request replayed", result)
+		}
+	}
+	if _, _, status := merge(nil, []record{edit(0, strings.Repeat("a", maxList))}); status != 413 {
 		t.Fatal(status)
+	}
+	if _, _, status := merge(nil, []record{a}); status != 409 {
+		t.Fatal("missing base", status)
 	}
 }
 func fixture(t *testing.T, db *sql.DB) (func(string, string, string, string, int) string, func(map[string]any) string) {
@@ -126,7 +130,19 @@ func TestPostgres(t *testing.T) {
 	}
 	do, sign := fixture(t, db)
 	a, b := sign(nil), sign(map[string]any{"sub": "test-b"})
-	in, _ := json.Marshal(map[string]any{"user_id": "test-b", "changes": []record{edit("", "first")}})
+	open := func(token string) string {
+		var acct struct{ Epoch string }
+		if json.Unmarshal([]byte(do("POST", "account", token, "{}", 200)), &acct) != nil || acct.Epoch == "" {
+			t.Fatal("open account")
+		}
+		return acct.Epoch
+	}
+	do("POST", "sync", a, `{}`, 410)
+	ea, eb := open(a), open(b)
+	if open(a) != ea || ea == eb {
+		t.Fatal("epoch")
+	}
+	in, _ := json.Marshal(map[string]any{"epoch": ea, "user_id": "test-b", "changes": []record{edit(0, "first")}})
 	out := do("POST", "sync", a, string(in), 200)
 	var state struct {
 		Epoch   string
@@ -138,7 +154,8 @@ func TestPostgres(t *testing.T) {
 	if do("POST", "sync", a, string(in), 200) != out {
 		t.Fatal("not idempotent")
 	}
-	if strings.Contains(do("POST", "sync", b, `{"user_id":"test-a"}`, 200), "first") {
+	do("POST", "sync", b, string(in), 410)
+	if strings.Contains(do("POST", "sync", b, `{"epoch":"`+eb+`","user_id":"test-a"}`, 200), "first") {
 		t.Fatal("cross-user read")
 	}
 	share := `{"epoch":"` + state.Epoch + `","code":"ok","list":{"title":"trip","description":"private","items":[{"title":"bag","children":[{"title":"book","checked":true,"note":"private"}]}]}}`
@@ -163,7 +180,9 @@ func TestPostgres(t *testing.T) {
 	path = create()
 	do("DELETE", "account", a, "", 204)
 	do("GET", path, "", "", 404)
-	do("POST", "sync", a, out, 410)
+	do("POST", "sync", a, string(in), 410)
+	do("POST", "sync", a, `{}`, 410)
+	in = []byte(strings.Replace(string(in), ea, eb, 1))
 	// Leave an actual document and live share to verify after pg_restore.
 	state = struct {
 		Epoch   string
@@ -176,14 +195,14 @@ func TestPostgres(t *testing.T) {
 	do("POST", "share", b, share, 200)
 	var lots []record
 	for i := 0; i < 5; i++ {
-		row := edit("", strings.Repeat("x", 170<<10))
+		row := edit(0, strings.Repeat("x", 170<<10))
 		row.ID = fmt.Sprintf("list%d", i)
 		row.Data = []byte(strings.Replace(string(row.Data), "list", row.ID, 1))
 		lots = append(lots, row)
 	}
-	batch, _ := json.Marshal(map[string]any{"changes": lots})
+	batch, _ := json.Marshal(map[string]any{"epoch": eb, "changes": lots})
 	do("POST", "sync", b, string(batch), 413)
-	if do("POST", "sync", b, `{}`, 200) == "" {
+	if do("POST", "sync", b, `{"epoch":"`+eb+`"}`, 200) == "" {
 		t.Fatal("rollback")
 	}
 

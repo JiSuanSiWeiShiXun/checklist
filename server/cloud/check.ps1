@@ -13,6 +13,9 @@ try {
   go test -count=1 -timeout=60s .
   docker cp data.sh "${name}:/tmp/data.sh"
   docker exec $name sh -ec 'export PGUSER=postgres; PGDATABASE=postgres sh /tmp/data.sh backup /tmp/check.dump; createdb restored; PGDATABASE=restored sh /tmp/data.sh restore /tmp/check.dump; test "$(psql -d restored -Atc "select count(*) from cloud_lists")" = 1'
+  $before = docker exec $name psql -U postgres -Atc "SELECT epoch FROM cloud_lists"
+  $after = docker exec $name psql -U postgres -d restored -Atc "SELECT epoch FROM cloud_lists"
+  if (!$after -or $before -eq $after) { throw 'restore did not rotate epoch' }
   $rows = docker exec $name psql -U postgres -d restored -Atc "SELECT records->0->'data'->>'title',snapshot->>'title',json_array_length(records) FROM cloud_lists JOIN cloud_shares USING(owner_id)"
   if ($rows -ne 'first|restored copy|1') { throw 'restored content mismatch' }
   Write-Host 'PASS: PostgreSQL backup and restore (list + share)'
