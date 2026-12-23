@@ -15,7 +15,7 @@ let stored = [copy(old), { id: 'other' }];
 let toast, dialog, failWrite = false, page;
 global.wx = {
   getSystemInfoSync: () => ({ statusBarHeight: 24 }), pageScrollTo() {},
-  getStorageSync(key) { if (key === 'cloudEnabled') return false; assert.equal(key, 'checklists'); return copy(stored); },
+  getStorageSync(key) { if (key === 'cloudEnabled' || key === 'cloudDeletes') return false; assert.equal(key, 'checklists'); return copy(stored); },
   setStorageSync(key, value) {
     assert.equal(key, 'checklists');
     if (failWrite) throw new Error('已满');

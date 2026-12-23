@@ -66,11 +66,9 @@ function remote() {
   return records;
 }
 function change(id, patch) {
-  const values = lists();
-  const edited = Object.assign(values.find(r => r.id === id), patch);
-  writeChecklists(values, [edited]);
+  writeChecklists({seen: lists().filter(r=>r.id===id), edit: ([r]) => [Object.assign(r,patch)]});
 }
-function remove(id) { writeChecklists(lists().filter(r => r.id !== id), [], id); }
+function remove(id) { writeChecklists({seen:lists().filter(r=>r.id===id), remove:true}); }
 function other(rows, patch) {
   const row = rows.get('a');
   row.version++;
@@ -105,25 +103,25 @@ test('upgrade, offline writes and a lost response recover on network notificatio
 
 test('simulated WeChat storage isolates accounts; same account on another phone pulls every list', async () => {
   const rows = remote(); await cloud.login(); const first = phone; auth.forget();
-  phone = {}; assert(!cloud.enabled()); writeChecklists([{id:'different',title:'小号'}]);
+  phone = {}; assert(!cloud.enabled()); writeChecklists({create:{id:'different',title:'小号'}});
   phone = first; assert.deepEqual(lists(), old); assert.equal(rows.size, 2);
   phone = {}; await cloud.login(); assert.deepEqual(lists(), old);
 });
 
 for (const during of [false, true]) test(`missing cache + add ${during ? 'during pull' : 'offline'} never sends deletes`, async () => {
   const rows = remote(); await cloud.login(); delete phone.checklists;
-  const online = handler, add = () => writeChecklists([{ id: 'c', title: '新建' }]);
+  const online = handler, add = () => writeChecklists({create:{ id: 'c', title: '新建' }});
   if (during) handler = o => { add(); online(o); }; else add();
   await cloud.sync(); handler = online; await cloud.sync();
   assert.equal(lists().length, 3); assert.deepEqual(rows.get('a').data, old[0]);
-  writeChecklists([]); await cloud.sync(); assert.equal(lists().length, 3);
+  assert.throws(()=>writeChecklists([])); await cloud.sync(); assert.equal(lists().length, 3);
   for (const r of lists()) remove(r.id);
   await cloud.sync(); assert.deepEqual(lists(), []); assert([...rows.values()].every(r => r.data === null));
 });
 
-for (const field of ['title', 'item', 'delete']) test(`stale ${field} editor saves a copy instead of overwriting a pull`, async () => {
+for (const field of ['title', 'item', 'delete']) test(`stale ${field} editor never overwrites a pull`, async () => {
   const rows = remote(); await cloud.login(); const p = detail();
-  let save;
+  let save, message; wx.showToast = o => { message = o.title; };
   if (field === 'title') {
     p.onEditChecklist(); p.data.editTitle = '改名'; save = () => p.onConfirmEdit();
   } else {
@@ -132,11 +130,69 @@ for (const field of ['title', 'item', 'delete']) test(`stale ${field} editor sav
     else save = () => p.onItemInput({ currentTarget: { dataset: {field:'title'} }, detail: { value:'新书' } });
   }
   other(rows, { description: '别处改的' }); await cloud.sync(); p.onShow(); save(); await cloud.sync();
-  assert.equal(rows.size, 3); assert.equal(rows.get('a').data.description, '别处改的');
+  assert.equal(rows.get('a').data.description, '别处改的');
+  if (field === 'delete') {
+    assert.match(message,/重新选择/); assert.equal(rows.size,2); assert.equal(rows.get('a').data.items.length,1); return;
+  }
+  assert.equal(rows.size, 3);
   const own = rows.get(p.listId).data;
   assert.match(own.title, /（另一台手机改的）$/); assert(!own.description);
   if (field === 'item') assert.equal(own.items[0].title, '新书');
-  if (field === 'delete') assert.deepEqual(own.items, []);
+});
+
+const event = id => ({currentTarget:{dataset:{id}}});
+for (const fork of [false,true]) for (const choice of [0,2,3,4]) {
+  test(`home menu keeps the original at long press: action ${choice}, fork ${fork}`, async () => {
+    const rows = remote(); await cloud.login();
+    if (fork) change('a',{title:'我的稿'});
+    phone.phase3_migrated = true;
+    phone.categories = [{id:'default',name:'默认'},{id:'target',name:'目标'}];
+    const home = page('index'); home.onShow(); global.getCurrentPages = () => [home];
+    let choose, toast;
+    wx.showActionSheet = o => { choose = o.success; }; wx.showModal = o => o.success({confirm:true});
+    wx.showToast = o => { toast = o.title; };
+    home.onCardLongPress(event('a'));
+    other(rows,{description:'REMOTE'}); await cloud.sync(); home.onShow(); choose({tapIndex:choice});
+    if (choice === 2) choose({tapIndex:1});
+    if (choice === 3) {
+      assert.equal(home.data.editTitle, fork?'我的稿':'搬家');
+      home.data.editTitle='新标题'; home.onShow(); home.onConfirmEdit();
+    }
+    await cloud.sync();
+    assert.deepEqual(rows.get('a').data,{...old[0],description:'REMOTE'});
+    if (choice === 4) {
+      assert.match(toast,/重新选择/); assert.equal(rows.size, fork?3:2);
+    } else {
+      const own=lists().find(c=>c.id!=='a' && (choice===0?c.pinned:choice===2?c.categoryId==='target':c.title.startsWith('新标题')));
+      assert.match(own.title,/另一台手机改的/); assert(!own.description);
+    }
+  });
+}
+
+test('home title editor survives a pull before save and a repeated submit', async () => {
+  const rows = remote(); await cloud.login(); phone.phase3_migrated=true;
+  const p = page('index'); p.onShow(); global.getCurrentPages=()=>[p]; wx.showToast=()=>{};
+  p.onEditChecklist(event('a')); p.data.editTitle='我的标题';
+  other(rows,{description:'REMOTE'}); await cloud.sync(); p.onShow(); p.onConfirmEdit(); p.onConfirmEdit(); await cloud.sync();
+  assert.equal(rows.get('a').data.description,'REMOTE'); assert.equal(rows.size,3);
+  assert(lists().some(c=>c.title==='我的标题（另一台手机改的）' && !c.description));
+});
+
+test('write gate refuses missing or fabricated evidence, id changes and creation over an existing list', () => {
+  const saved=clone(phone);
+  for(const action of [{edit:()=>[]},{remove:true},{seen:[clone(old[0])],remove:true},
+    {seen:lists(),edit:()=>[clone(old[0])]}, {seen:lists(),edit:([r])=>[Object.assign(r,{id:'b'})]},
+    {create:{id:'a',title:'collision'}}]) assert.throws(()=>writeChecklists(action),/重新选择/);
+  assert.deepEqual(phone,saved);
+});
+
+test('deleting a category checks its original members before moving any of them', async () => {
+  phone.checklists.forEach(c=>c.categoryId='cat'); phone.categories=[{id:'cat',name:'分类'}];
+  const rows=remote(); await cloud.login(); const p=page('category-manage'); p.onLoad();
+  let yes,toast; wx.showModal=o=>{yes=o.success;}; wx.showToast=o=>{toast=o.title;};
+  p.onDeleteCategory(event('cat')); other(rows,{title:'对方修改'}); await cloud.sync(); yes({confirm:true});
+  assert.match(toast,/重新选择/); assert.equal(phone.categories.length,1);
+  assert(lists().every(c=>c.categoryId==='cat')); assert.equal(lists()[0].title,'对方修改');
 });
 
 test('a confirmation for a stale home list cannot delete its replacement', async () => {
@@ -325,7 +381,7 @@ test('seed 0x51a7: three phones converge after offline edits, crashes, lost repl
     if (!values.length || action === 0) {
       const description = `body-${i}`;
       values.push({ id:`list-${i}`, title:'清单', description });
-      writeChecklists(values, [values.at(-1)]); live.add(description); counts.add++;
+      writeChecklists({create:values.at(-1)}); live.add(description); counts.add++;
     } else if (action < 5) {
       const seen = values[rand(values.length)]; live.delete(seen.description);
       if (action === 1) { remove(seen.id); counts.remove++; }

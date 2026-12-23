@@ -1,4 +1,4 @@
-const { readChecklists, writeChecklists, showError } = require('../../utils/checklists');
+const { writeChecklists, showError } = require('../../utils/checklists');
 const { onShareAppMessage } = require('../../utils/recommend');
 const { project } = require('../../utils/share');
 const { enabled } = require('../../utils/cloud');
@@ -22,9 +22,7 @@ Page({
   save() {
     if (!this.copy || this.data.saved) return;
     try {
-      const lists = readChecklists();
-      lists.push(this.copy);
-      writeChecklists(lists, [this.copy]);
+      writeChecklists({ create: this.copy });
       this.setData({ saved: true });
       if (enabled()) return this.home();
       wx.setStorageSync('loginAsked', true);

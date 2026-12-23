@@ -12,8 +12,8 @@ Page({
   ...methods,
   onCloud(changed, forks) {
     const copy = forks.get(this.listId);
-    if (copy) { this.listId = copy.id; this._render(copy, this.data.tab); }
-    else if (changed) this.onShow();
+    if (copy) this.listId = copy.id;
+    if (changed) this.onShow();
   },
   onSend() {
     this.onCloseSheet();
@@ -63,7 +63,7 @@ Page({
   },
 
   onShow() {
-    if (this.list && (this.data.sheet || this.data.showEditDialog || this.data.newItemTitle)) return;
+    if (this.list && (this.data.sheet || this.data.showEditDialog || this.data.newItemTitle || this.data.addUnder)) return;
     try {
       const list = this._findList(readChecklists());
       this._render(list, list.move ? this.data.tab : '');
@@ -91,22 +91,21 @@ Page({
     });
   },
 
-  // Change a fresh storage snapshot, not the visible list. Failed writes leave it intact.
-  _change(edit, tab = this.data.tab) {
+  _change(edit, tab = this.data.tab, seen = this.list, deleting = false) {
     let list;
     try {
-      const lists = readChecklists();
-      const current = lists.find(c => c.id === this.listId);
-      const stale = this.list && (this.data.sheet || this.data.showEditDialog || cloud.enabled()) &&
-        (!current || JSON.stringify(this.list) !== JSON.stringify(this._findList(lists)));
-      list = stale ? JSON.parse(JSON.stringify(this.list)) : this._findList(lists);
-      if (edit(list) === false) return false;
-      if (stale) { list = cloud.fork(list); lists.push(list); }
-      items.updateChecks(list.items);
-      list.updatedAt = Date.now();
-      writeChecklists(lists, [list]);
+      const saved = writeChecklists({ seen: [seen], deleting, edit: ([copy]) => {
+        if (!copy.items) copy.items = [];
+        if (edit(copy) === false) return false;
+        items.updateChecks(copy.items);
+        copy.updatedAt = Date.now();
+        return [copy];
+      }});
+      if (!saved) return false;
+      list = saved[0];
       this.listId = list.id;
     } catch (e) {
+      if (deleting) { this.onCloseSheet(); this.onShow(); }
       showError(e);
       return false;
     }
@@ -258,6 +257,7 @@ Page({
   },
 
   onDeleteItem() {
+    const seen = this.list;
     const { id } = this.data.editing;
     const { node } = items.locate(this.list.items, id);
     wx.showModal({
@@ -268,7 +268,7 @@ Page({
       success: res => {
         if (res.confirm && this._change(list => {
           items.detach(items.locate(list.items, id));
-        })) this.onCloseSheet();
+        }, this.data.tab, seen, true)) this.onCloseSheet();
       },
     });
   },

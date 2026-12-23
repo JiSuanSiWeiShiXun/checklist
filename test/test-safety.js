@@ -62,7 +62,7 @@ test('home locks all writes after a bad load, including a previous good snapshot
   assert.equal(page.data.showCreateDialog, false);
 });
 
-test('home aborts a stale dialog, reloads, then writes only raw checklists', () => {
+test('home appends a new list without rewriting a concurrently edited checklist', () => {
   const data = { checklists: [list(item('杯子'))] };
   const page = setup(data);
   page.onShow();
@@ -70,10 +70,7 @@ test('home aborts a stale dialog, reloads, then writes only raw checklists', () 
   data.checklists[0].items[0].note = '保修';
   const before = structuredClone(data.checklists);
   create(page);
-  assert.deepEqual(data.checklists, before);
-  assert.equal(page.data.checklists[0].items[0].note, '保修');
-  page.onCreateChecklist();
-  create(page);
+  assert.equal(page.data.checklists.find(c=>c.id==='old').items[0].note, '保修');
   assert.deepEqual(data.checklists[0], before[0]);
   assert.equal(data.checklists.length, 2);
 });
@@ -195,9 +192,12 @@ for (const progress of [
   Object.assign(find('杯子').node, progress, { note: '保修' });
   const before = structuredClone(data.checklists);
   page.onAddItem();
-  assert.deepEqual(data.checklists, before);
-  assert.match(data.toast, /带走.*没装/);
-  assert.equal(page.data.newItemTitle, '杯盖');
+  assert.deepEqual(data.checklists[0], before[0]);
+  assert.equal(data.checklists.length, 2);
+  const own = data.checklists[1];
+  assert.equal(page.listId, own.id);
+  assert.equal(own.items[0].children[0].title, '杯盖');
+  assert.match(own.title, /另一台手机改的/);
 });
 
 const rooms = () => moving(...[['厨房', '杯子'], ['卧室', '台灯']].map(([room, id]) =>
@@ -310,6 +310,7 @@ test('drag uses measured card positions and survives reopening without changing 
     selectAll() { return this; }, boundingClientRect() {},
     exec(done) { done([[{ bottom: 220 }, { bottom: 340 }]]); },
   });
+  page.onDragStart();
   page.onDragEnd({ currentTarget: { dataset: { id: 'new', section: 'normal', index: 0 } }, changedTouches: [{ clientY: 280 }] });
   page.onShow();
   assert.deepEqual(page.data.normalChecklists.map(c => [c.id, c.updatedAt]), [['old', 10], ['new', 20]]);

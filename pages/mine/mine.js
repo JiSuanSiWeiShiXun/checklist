@@ -93,8 +93,7 @@ Page({
             wx.showToast({ title: '导入失败', icon: 'error' });
             return;
           }
-          checklists.push(result);
-          writeChecklists(checklists, [result]);
+          writeChecklists({ create: result });
         } catch (error) {
           showError(error);
           return;

@@ -31,7 +31,6 @@ Page({
     newChecklistTitle: '',
     newChecklistDescription: '',
     newChecklistCategoryId: 'default',
-    editingChecklist: null,
     editTitle: '',
     editDescription: '',
     editingChecklistCategoryId: 'default',
@@ -75,20 +74,16 @@ Page({
     this._snapshot = null;
     try {
       this._loadPreferences();
-      const lists = readChecklists();
-      const before = JSON.stringify(lists);
-      const migrate = !wx.getStorageSync('phase3_migrated');
-      const migrated = migrate && this._migrateChecklists(lists);
-      this._displayChecklists(lists);
-      const snapshot = migrate ? JSON.stringify(lists) : before;
-      if (migrate) {
-        if (migrated.length) {
-          if (JSON.stringify(readChecklists()) !== before) throw new Error('清单已更新');
-          writeChecklists(lists, migrated);
+      let lists = readChecklists();
+      if (!wx.getStorageSync('phase3_migrated')) {
+        if (lists.some(c => !this._getCategoryById(c.categoryId))) {
+          writeChecklists({ seen: lists, edit: copies => this._migrateChecklists(copies) });
+          lists = readChecklists();
         }
         wx.setStorageSync('phase3_migrated', true);
       }
-      this._snapshot = snapshot;
+      this._displayChecklists(lists);
+      this._snapshot = lists;
       return true;
     } catch (error) {
       showError(error, '清单没读完整，请重新打开');
@@ -179,7 +174,7 @@ Page({
       updatedAt: Date.now(),
       categoryId: this.data.newChecklistCategoryId || 'default',
     };
-    if (!this._saveChecklists(lists => { lists.push(checklist); return [checklist]; })) return;
+    if (!this._saveChecklists({ create: checklist })) return;
     this.setData({
       showCreateDialog: false,
       newChecklistTitle: '',
@@ -202,13 +197,13 @@ Page({
     this._loadChecklists();
   },
 
-  onEditChecklist(e) {
+  onEditChecklist(e, seen = this._snapshot) {
     const { id } = e.currentTarget.dataset;
-    const checklist = this.data.checklists.find((c) => c.id === id);
+    const checklist = seen && seen.find(c => c.id === id);
+    this._editing = checklist;
     if (!checklist) return;
     this.setData({
       showEditDialog: true,
-      editingChecklist: checklist,
       editTitle: checklist.title,
       editDescription: checklist.description || '',
       editingChecklistCategoryId: checklist.categoryId || 'default',
@@ -229,18 +224,16 @@ Page({
       wx.showToast({ title: '请输入清单名称', icon: 'none' });
       return;
     }
-    const { editingChecklist } = this.data;
-    if (!this._saveChecklists(lists => {
-      const list = lists.find(c => c.id === editingChecklist.id);
+    if (!this._saveChecklists({ seen: [this._editing], edit: ([list]) => {
       list.title = title;
       list.description = this.data.editDescription.trim();
       list.updatedAt = Date.now();
       list.categoryId = this.data.editingChecklistCategoryId || list.categoryId || 'default';
       return [list];
-    })) return;
+    }})) return;
+    this._editing = null;
     this.setData({
       showEditDialog: false,
-      editingChecklist: null,
       editTitle: '',
       editDescription: '',
       editingChecklistCategoryId: 'default',
@@ -248,31 +241,24 @@ Page({
   },
 
   onCloseEditDialog() {
+    this._editing = null;
     this.setData({ showEditDialog: false });
   },
 
-  onDeleteChecklist(e) {
-    const seen = this._snapshot;
+  onDeleteChecklist(e, seen = this._snapshot) {
     const { id } = e.currentTarget.dataset;
     wx.showModal({
       confirmColor: '#111111',
       title: '删除清单',
       content: '删除这份清单？删除后无法恢复。',
       success: (res) => {
-        if (res.confirm) {
-          if (seen !== this._snapshot) return wx.showToast({ title: '清单有变化，请再试一次', icon: 'none' });
-          this._deleteChecklist(id);
-        }
+        if (res.confirm) this._deleteChecklist(id, seen);
       },
     });
   },
 
-  _deleteChecklist(id) {
-    this._saveChecklists(lists => {
-      const index = lists.findIndex(c => c.id === id);
-      if (index !== -1) lists.splice(index, 1);
-      return [];
-    }, id);
+  _deleteChecklist(id, seen = this._snapshot) {
+    if (seen) this._saveChecklists({ seen: seen.filter(c => c.id === id), remove: true });
   },
 
   onChecklistTap(e) {
@@ -339,17 +325,12 @@ Page({
     return null;
   },
 
-  _saveChecklists(edit, deletedId) {
+  _saveChecklists(action) {
     if (!this._snapshot) return false;
     try {
-      const lists = readChecklists();
-      if (JSON.stringify(lists) !== this._snapshot) {
-        if (this._loadChecklists()) wx.showToast({ title: '清单有变化，请再试一次', icon: 'none' });
-        return false;
-      }
-      const edited = edit(lists);
-      writeChecklists(lists, edited, deletedId);
+      writeChecklists(action);
     } catch (error) {
+      this._loadChecklists();
       showError(error);
       return false;
     }
@@ -437,53 +418,47 @@ Page({
 
   // --- Pin / Edit mode / Move to category / Drag reorder ---
 
-  _togglePin(id) {
+  _togglePin(id, seen = this._snapshot) {
     let pinned;
-    if (!this._saveChecklists(lists => {
-      const list = lists.find(c => c.id === id);
+    if (!this._saveChecklists({ seen: seen.filter(c => c.id === id), edit: ([list]) => {
       list.pinned = !list.pinned;
       list.updatedAt = Date.now();
       pinned = list.pinned;
       return [list];
-    })) return;
+    }})) return;
     wx.showToast({ title: pinned ? '已置顶' : '已取消置顶', icon: 'success' });
   },
 
   onCardLongPress(e) {
     const { id, pinned } = e.currentTarget.dataset;
-    const checklist = this.data.checklists.find(c => c.id === id);
-    if (!checklist) return;
-
+    const seen = this._snapshot;
+    if (!seen || !seen.some(c => c.id === id)) return;
     const pinAction = pinned ? '取消置顶' : '置顶';
-    // Build category name list for move-to-category
-    const categories = this.data.categories;
-    const categoryNames = categories.map(c => c.name);
-
     wx.showActionSheet({
       itemList: [pinAction, '导出 CSV', '移动到分类', '编辑', '删除'],
       success: (res) => {
         if (res.tapIndex === 0) {
           // Pin/unpin
-          this._togglePin(id);
+          this._togglePin(id, seen);
         } else if (res.tapIndex === 1) {
           // Export CSV
           this._exportChecklistCSV(id);
         } else if (res.tapIndex === 2) {
           // Move to category
-          this._showMoveToCategorySheet(id);
+          this._showMoveToCategorySheet(id, seen);
         } else if (res.tapIndex === 3) {
           // Edit
-          this.onEditChecklist(e);
+          this.onEditChecklist(e, seen);
         } else if (res.tapIndex === 4) {
           // Delete
-          this.onDeleteChecklist(e);
+          this.onDeleteChecklist(e, seen);
         }
       },
     });
   },
 
-  _showMoveToCategorySheet(id) {
-    const checklist = this.data.checklists.find(c => c.id === id);
+  _showMoveToCategorySheet(id, seen) {
+    const checklist = seen.find(c => c.id === id);
     if (!checklist) return;
 
     const categories = this.data.categories;
@@ -503,19 +478,18 @@ Page({
         const targetCategory = categories
           .filter(c => c.id !== checklist.categoryId)[res.tapIndex];
         if (targetCategory) {
-          this._moveToCategory(id, targetCategory.id);
+          this._moveToCategory(id, targetCategory.id, seen);
         }
       },
     });
   },
 
-  _moveToCategory(id, targetCategoryId) {
-    if (!this._saveChecklists(lists => {
-      const list = lists.find(c => c.id === id);
+  _moveToCategory(id, targetCategoryId, seen = this._snapshot) {
+    if (!this._saveChecklists({ seen: seen.filter(c => c.id === id), edit: ([list]) => {
       list.categoryId = targetCategoryId;
       list.updatedAt = Date.now();
       return [list];
-    })) return;
+    }})) return;
     const targetCat = this._getCategoryById(targetCategoryId);
     wx.showToast({ title: `已移到「${targetCat ? targetCat.name : '默认分类'}」`, icon: 'success' });
   },
@@ -533,12 +507,12 @@ Page({
     this.setData({ editMode: !this.data.editMode });
   },
 
-  _reorderChecklists(section, fromIndex, toIndex) {
+  _reorderChecklists(section, fromIndex, toIndex, seen = this._snapshot, view = this.data) {
     // Guard: validate indices (T-03-08 mitigation)
     if (fromIndex < 0 || toIndex < 0) return;
 
     const listKey = section === 'pinned' ? 'pinnedChecklists' : 'normalChecklists';
-    const list = this.data[listKey];
+    const list = view[listKey];
     if (fromIndex >= list.length) return;
 
     // Clamp toIndex to list bounds
@@ -550,7 +524,7 @@ Page({
     const [movedItem] = reordered.splice(fromIndex, 1);
     reordered.splice(clampedTo, 0, movedItem);
 
-    this._saveChecklists(lists => {
+    this._saveChecklists({ seen, reorder: true, edit: lists => {
       const byId = new Map(lists.map(c => [c.id, c]));
       const sectionIds = new Set(reordered.map(c => c.id));
       const edited = [];
@@ -565,20 +539,27 @@ Page({
       });
       lists.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
       return edited;
-    });
+    }});
+  },
+
+  onDragStart() {
+    this._drag = { seen: this._snapshot, pinnedChecklists: this.data.pinnedChecklists, normalChecklists: this.data.normalChecklists };
   },
 
   onDragEnd(e) {
+    const view = this._drag;
+    this._drag = null;
+    if (!view) return;
     const { index, section, id } = e.currentTarget.dataset;
     const touch = e.changedTouches[0];
     if (!touch) return;
     const query = this.createSelectorQuery();
     query.selectAll(`.${section}-section .checklist-card`).boundingClientRect();
     query.exec(([cards]) => {
-      const list = section === 'pinned' ? this.data.pinnedChecklists : this.data.normalChecklists;
+      const list = section === 'pinned' ? view.pinnedChecklists : view.normalChecklists;
       if (!cards || cards.length !== list.length || !list[index] || list[index].id !== id) return;
       const target = cards.findIndex(card => touch.clientY <= card.bottom);
-      this._reorderChecklists(section, index, target < 0 ? cards.length - 1 : target);
+      this._reorderChecklists(section, index, target < 0 ? cards.length - 1 : target, view.seen, view);
     });
   },
 

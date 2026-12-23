@@ -1,6 +1,5 @@
 const auth = require('./hubu');
-const { generateUUID } = require('./uuid');
-const { byId, same, visible, draft, state, validate } = require('./checklists');
+const { byId, same, visible, draft, state, commit, fork, validate } = require('./checklists');
 function epoch() {
   const key = wx.getStorageSync('cloudEnabled');
   return typeof key === 'string' ? key : '';
@@ -8,9 +7,6 @@ function epoch() {
 const enabled = () => !!epoch();
 let flight, timer, generation = 0, status = '等待同步', deleting = false;
 
-function fork(data) {
-  return { ...data, id: generateUUID(), title: data.title + '（另一台手机改的）' };
-}
 function refresh(changed, forks = new Map()) {
   const pages = getCurrentPages();
   const page = pages[pages.length - 1];
@@ -44,6 +40,7 @@ async function round(id) {
       }
       if (live.data) {
         const copy = draft(fork(live.data));
+        if (local.has(copy.id) || remote.has(copy.id)) throw Error();
         forks.set(id, copy.data);
         local.set(copy.id, copy);
       }
@@ -51,8 +48,7 @@ async function round(id) {
     local.set(id, { id, version, data });
   }
   const rows = [...local.values()], lists = visible(rows), previous = visible(current);
-  validate(lists);
-  wx.setStorageSync('checklists', { epoch: key, rows });
+  commit(key, rows);
   const again = rows.some(r => r.dirty);
   status = again ? '正在同步' : lists.length ? '清单已同步，刚刚' : '还没有清单可同步';
   refresh(!same(previous, lists), forks);
@@ -90,6 +86,7 @@ function login() {
       if (id !== generation || deleting) return;
       if (typeof epoch !== 'string' || !epoch) throw Error();
       wx.setStorageSync('cloudEnabled', epoch);
+      refresh(true);
       return sync();
     }).finally(() => { if (id === generation) signingIn = null; });
   }
@@ -119,4 +116,4 @@ async function erase(key) {
     throw e;
   } finally { deleting = false; }
 }
-module.exports = { epoch, session, fork, enabled, login, logout, erase, sync, schedule, status: () => status };
+module.exports = { epoch, session, enabled, login, logout, erase, sync, schedule, status: () => status };

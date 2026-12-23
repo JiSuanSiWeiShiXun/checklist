@@ -57,7 +57,7 @@
       </view>
       <view wx:for="{{pinnedChecklists}}" wx:key="id" class="checklist-card pinned {{item._percent === 100 && item._total > 0 ? 'completed' : ''}}" bindlongpress="onCardLongPress" bindtap="onChecklistTap" data-id="{{item.id}}" data-pinned="{{true}}">
         <view class="card-row">
-          <view class="drag-handle" wx:if="{{editMode}}" hover-class="drag-active" catchtap="stopPropagation" catchlongpress="stopPropagation" catchtouchmove="stopPropagation" catchtouchend="onDragEnd" data-index="{{index}}" data-section="pinned" data-id="{{item.id}}">
+          <view class="drag-handle" wx:if="{{editMode}}" hover-class="drag-active" catchtap="stopPropagation" catchlongpress="stopPropagation" catchtouchmove="stopPropagation" catchtouchstart="onDragStart" catchtouchend="onDragEnd" data-index="{{index}}" data-section="pinned" data-id="{{item.id}}">
             <image src="/static/icons/grip-vertical.svg" class="drag-icon-svg" />
           </view>
           <view class="card-left">
@@ -89,7 +89,7 @@
       </view>
       <view wx:for="{{normalChecklists}}" wx:key="id" class="checklist-card {{item._percent === 100 && item._total > 0 ? 'completed' : ''}}" bindlongpress="onCardLongPress" bindtap="onChecklistTap" data-id="{{item.id}}" data-pinned="{{false}}">
         <view class="card-row">
-          <view class="drag-handle" wx:if="{{editMode}}" hover-class="drag-active" catchtap="stopPropagation" catchlongpress="stopPropagation" catchtouchmove="stopPropagation" catchtouchend="onDragEnd" data-index="{{index}}" data-section="normal" data-id="{{item.id}}">
+          <view class="drag-handle" wx:if="{{editMode}}" hover-class="drag-active" catchtap="stopPropagation" catchlongpress="stopPropagation" catchtouchmove="stopPropagation" catchtouchstart="onDragStart" catchtouchend="onDragEnd" data-index="{{index}}" data-section="normal" data-id="{{item.id}}">
             <image src="/static/icons/grip-vertical.svg" class="drag-icon-svg" />
           </view>
           <view class="card-left">

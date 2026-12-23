@@ -1,3 +1,4 @@
+const { generateUUID } = require('./uuid');
 // Missing item arrays are valid on older checklists. A damaged tree is not an empty one.
 class ChecklistError extends Error {}
 
@@ -28,46 +29,110 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const visible = rows => rows.map(r => r.data).filter(Boolean);
 const draft = data => ({ id: data.id, version: 0, data, dirty: true });
 
-// One storage write commits both contents and the exact versions they edit.
-// Old arrays and a restored account have no trusted base. Never replay old deletes.
-function state(epoch) {
-  let value = wx.getStorageSync('checklists');
-  if ((value === '' || value === undefined) && !wx.getStorageInfoSync().keys.includes('checklists')) value = [];
-  if (Array.isArray(value)) {
-    validate(value);
-    return { epoch, rows: value.map(draft) };
-  }
-  validate(value && value.rows);
-  for (const r of value.rows) {
-    if (!Number.isSafeInteger(r.version) || r.version < 0 || (r.data !== null && (!r.data || r.data.id !== r.id))) throw Error();
-  }
-  const lists = visible(value.rows);
-  validate(lists);
-  return epoch && epoch !== value.epoch ? { epoch, rows: lists.map(draft) } : value;
+function fork(data) {
+  return { ...data, id: generateUUID(), title: data.title + '（另一台手机改的）' };
 }
-function readChecklists() { return visible(state().rows); }
 
-// Editors name the exact objects they touched. Omitted lists are not deletions.
-function writeChecklists(lists, edited = lists, deletedId) {
-  validate(lists);
-  const { epoch, rows } = state();
-  const active = epoch || wx.getStorageSync('cloudEnabled');
-  const prior = byId(rows), dirty = new Set(edited);
-  const next = lists.map(data => {
-    const old = prior.get(data.id);
-    prior.delete(data.id);
-    if (!old) return draft(data);
-    return dirty.has(data) ? { ...old, data, dirty: true } : old;
-  });
-  for (const r of prior.values()) {
-    next.push(r.id === deletedId ? { ...r, data: null, dirty: true } : r);
+// A small change detector for 1.1.2 edits, not an authentication check.
+function fingerprint(data) {
+  const text = JSON.stringify(data);
+  let a = 0, b = 0;
+  for (let i = 0; i < text.length; i++) {
+    a = Math.imul(a ^ text.charCodeAt(i), 16777619);
+    b = Math.imul(b, 65599) + text.charCodeAt(i) | 0;
   }
-  wx.setStorageSync('checklists', active ? { epoch: active, rows: next } : visible(next));
+  return `${text.length}:${a}:${b}`;
+}
+function state(epoch = wx.getStorageSync('cloudEnabled')) {
+  let lists = wx.getStorageSync('checklists');
+  if ((lists === '' || lists === undefined) && !wx.getStorageInfoSync().keys.includes('checklists')) lists = [];
+  validate(lists);
+  const pending = wx.getStorageSync('cloudDeletes') || {};
+  const tagged = lists.find(c => c._sync);
+  epoch = epoch || (tagged && tagged._sync.epoch) || pending.epoch;
+  const rows = lists.map(({ _sync: m, ...data }) => {
+    if (!epoch || !m || m.epoch !== epoch || m.id !== data.id || !Number.isSafeInteger(m.version) || m.version < 0) return draft(data);
+    return { id: data.id, version: m.version, data, dirty: !m.stamp || m.stamp !== fingerprint(data) };
+  });
+  const ids = byId(rows);
+  if (epoch && pending.epoch === epoch) {
+    for (const r of pending.rows) if (!ids.has(r.id)) rows.push(r);
+  }
+  return { epoch, rows };
+}
+// Always commit the readable array first. A lost delete journal can restore a
+// list, never erase one. A visible body wins over a leftover journal entry.
+function commit(epoch, rows) {
+  const lists = visible(rows);
+  validate(lists);
+  if (lists.some(c => '_sync' in c)) throw Error();
+  wx.setStorageSync('checklists', !epoch ? lists : rows.filter(r => r.data).map(({id,version,data,dirty}) => ({
+    ...data, _sync: { epoch, id, version, stamp: dirty ? '' : fingerprint(data) },
+  })));
+  if (epoch) {
+    const deletes = rows.filter(r => !r.data && r.dirty);
+    if (deletes.length || wx.getStorageSync('cloudDeletes')) wx.setStorageSync('cloudDeletes', deletes.length ? { epoch, rows: deletes } : '');
+  }
+}
+
+// Only objects handed to an editor by this store carry proof of what it saw.
+// Keep exact originals off the objects sent to views, CSV and sharing.
+const originals = new WeakMap();
+function expose(epoch, row) {
+  originals.set(row.data, { id: row.id, epoch, body: JSON.stringify(row.data), version: row.version, dirty: row.dirty });
+  return row.data;
+}
+function readChecklists() {
+  const { epoch, rows } = state();
+  return rows.filter(r => r.data).map(r => expose(epoch, r));
+}
+function writeChecklists({ seen, edit, create, remove, deleting, reorder }) {
+  const { epoch, rows } = state(), current = byId(rows);
+  const stale = new ChecklistError('清单有变化，请重新选择');
+  const saved = [], used = new Set();
+  let rank;
+  if (create) {
+    if (current.has(create.id)) throw stale;
+    current.set(create.id, draft(create));
+  } else {
+    if (!Array.isArray(seen) || (!edit && !remove)) throw stale;
+    const base = new Map();
+    const copies = seen.map(list => {
+      const original = originals.get(list);
+      if (!original) throw stale;
+      const copy = JSON.parse(original.body);
+      base.set(copy, original);
+      return copy;
+    });
+    const changed = remove ? copies : edit(copies);
+    if (changed === false) return false;
+    if (remove && copies.length !== 1) throw stale;
+    for (const data of changed) {
+      const original = base.get(data), live = current.get(data.id);
+      if (!original || original.id !== data.id || used.has(original)) throw stale;
+      used.add(original);
+      // An acknowledgement of the very same draft is not another edit.
+      const matches = live && original.epoch === epoch && original.body === JSON.stringify(live.data)
+        && (original.version === live.version || (original.dirty && original.version + 1 === live.version));
+      if (!matches && (remove || deleting)) throw stale;
+      const row = matches ? { ...live, data: remove ? null : data, dirty: true } : draft(fork(data));
+      if (!matches && current.has(row.id)) throw stale;
+      current.set(row.id, row);
+      if (!remove) saved.push(row);
+    }
+    if (reorder) rank = new Map(copies.map((c, i) => [c.id, i]));
+  }
+  const next = [...current.values()];
+  if (rank) next.sort((a, b) => rank.get(a.id) - rank.get(b.id));
+  commit(epoch, next);
+  // A committed editor cannot submit its old form twice.
+  if (seen) for (const list of seen) if (used.has(originals.get(list))) originals.delete(list);
   if (module.exports.onWrite) module.exports.onWrite();
+  return saved.map(r => expose(epoch, r));
 }
 
 function showError(error, fallback = '存储失败，请稍后再试') {
   wx.showToast({ title: error instanceof ChecklistError ? error.message : fallback, icon: 'none' });
 }
 
-module.exports = { byId, same, visible, draft, state, validate, ChecklistError, readChecklists, writeChecklists, showError };
+module.exports = { byId, same, visible, draft, state, commit, fork, validate, ChecklistError, readChecklists, writeChecklists, showError };
