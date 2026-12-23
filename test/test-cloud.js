@@ -136,3 +136,47 @@ test('a 200 response without acknowledgment cannot delete an upload; erase ignor
   cloud.sync();await new Promise(setImmediate);const erased=cloud.erase();answer();await erased;
   assert.deepEqual(phone.checklists,old);assert(!cloud.enabled());
 });
+test('network recovery replays the durable operation after the server committed but the response was lost', async () => {
+  let app, network;
+  global.App = value => { app = value; };
+  wx.onNetworkStatusChange = fn => { network = fn; };
+  require('../app');
+  app.onLaunch({ scene: 1001 });
+  const rows = remote(), online = handler;
+  await cloud.login();
+  const edited = clone(old);
+  edited[0].title = '离线改名';
+  writeChecklists(edited);
+  handler = o => {
+    online({ ...o, success: () => o.fail({}) });
+  };
+  await cloud.sync();
+  assert.equal(rows.get('a').version, phone.cloudPending[0].version);
+  assert.deepEqual(phone.checklists, edited);
+  handler = online;
+  network({ isConnected: true });
+  await new Promise(setImmediate);
+  assert.deepEqual(calls.at(-1).data, calls.at(-2).data);
+  assert.equal(phone.cloudPending, undefined);
+  assert.equal(rows.size, 2);
+});
+
+test('a fork acknowledges both copies and neither is submitted again', async () => {
+  remote();
+  await cloud.login();
+  phone.checklists[0].title = '第二台';
+  handler = o => {
+    const [sent] = o.data.changes;
+    const [first, other] = phone.cloudBase.records;
+    const fork = { id: sent.version, version: sent.version,
+      data: { ...sent.data, id: sent.version, title: '第二台（另一台手机改的）' } };
+    ok(o, { epoch: 'first', records: [
+      { ...first, version: 'new', data: { ...first.data, title: '第一台' } }, other, fork,
+    ] });
+  };
+  await cloud.sync();
+  assert.deepEqual(phone.checklists.map(r => r.title), ['第一台', '旧空单', '第二台（另一台手机改的）']);
+  handler = o => ok(o, phone.cloudBase);
+  await cloud.sync();
+  assert.deepEqual(calls.at(-1).data.changes, []);
+});
