@@ -123,10 +123,11 @@ func main() {
 }
 
 type record struct {
-	ID      string          `json:"id"`
-	Base    string          `json:"base,omitempty"`
-	Version string          `json:"version"`
-	Data    json.RawMessage `json:"data"`
+	ID       string          `json:"id"`
+	Base     string          `json:"base,omitempty"`
+	Version  string          `json:"version"`
+	Data     json.RawMessage `json:"data"`
+	Previous []string        `json:"previous,omitempty"`
 }
 
 func (r record) deleted() bool { return string(r.Data) == "null" }
@@ -148,10 +149,14 @@ func merge(records, changes []record) ([]record, int) {
 		if !c.deleted() && (json.Unmarshal(c.Data, &list) != nil || json.Unmarshal(list["id"], &id) != nil || id != c.ID || json.Unmarshal(list["title"], &title) != nil) {
 			return nil, 400
 		}
+		c.Previous = nil // Never take version history from the client.
 		i, found := pos[c.ID]
+		if found && (records[i].Version == c.Version || slices.Contains(records[i].Previous, c.Version)) {
+			continue
+		}
 		if found && records[i].Version != c.Base {
 			// A stale deletion never beats an edit. A stale edit revives a deletion.
-			if c.deleted() || records[i].Version == c.Version {
+			if c.deleted() {
 				continue
 			}
 			if !records[i].deleted() {
@@ -167,6 +172,9 @@ func merge(records, changes []record) ([]record, int) {
 		}
 		c.Base = ""
 		if found {
+			// Remember recent acknowledgments even if another device has since edited.
+			previous := records[i].Previous
+			c.Previous = append([]string{records[i].Version}, previous[:min(63, len(previous))]...)
 			records[i] = c
 		} else {
 			pos[c.ID] = len(records)
@@ -226,6 +234,9 @@ func (s service) sync(w http.ResponseWriter, r *http.Request, user string) {
 	if err != nil || tx.Commit() != nil {
 		w.WriteHeader(503)
 		return
+	}
+	for i := range rows {
+		rows[i].Previous = nil
 	}
 	json.NewEncoder(w).Encode(map[string]any{"epoch": epoch, "records": rows})
 }

@@ -19,6 +19,7 @@ function project(list, notes, fresh = false) {
 }
 async function create(list, notes) {
   if (!cloud.enabled()) throw Error();
+  if (!wx.getStorageSync('cloudBase')) await cloud.sync();
   const epoch = wx.getStorageSync('cloudBase').epoch;
   if (!epoch) throw Error();
   const copy = project(list, notes);

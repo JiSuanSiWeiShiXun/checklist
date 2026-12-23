@@ -88,3 +88,4 @@ input { min-width: 44px; height: 44px; font-size: 15px; }
 .account-panel button, .account-panel .hint { margin-top: 12px; }
 .hint { color: #666; font-size: 13px; font-weight: 400; }
 .cloud-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; }
+button.primary { width: 100%; padding: 6px 14px; font-size: 16px; }

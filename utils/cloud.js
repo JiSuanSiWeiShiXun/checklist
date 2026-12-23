@@ -48,13 +48,18 @@ async function round(id) {
   const before = wx.getStorageSync('cloudBase') || { records: [] };
   const lists = readChecklists();
   const pending = wx.getStorageSync('cloudPending');
-  const sent = pending || changes(before.records, lists);
+  // Only an explicit local [] represents deleting the last list. Missing cache
+  // (e.g. a partial restore) must pull, not send a blanket deletion.
+  const missing = !lists.length && !wx.getStorageInfoSync().keys.includes('checklists');
+  const sent = pending || (missing ? [] : changes(before.records, lists));
   // Persist operation IDs before sending; a lost response can be retried verbatim.
   if (!pending && sent.length) wx.setStorageSync('cloudPending', sent);
   const reply = await auth.api('sync', { epoch: before.epoch, changes: sent });
   if (id !== generation) return;
   const current = readChecklists();
-  const { next, baseline } = reconcile(before, sent, reply, current);
+  const restoring = missing && !current.length && !wx.getStorageInfoSync().keys.includes('checklists');
+  const expected = restoring ? { epoch: before.epoch, records: [] } : before;
+  const { next, baseline } = reconcile(expected, restoring ? [] : sent, reply, current);
   const changed = !same(current, next);
   if (changed) writeChecklists(next, true);
   wx.setStorageSync('cloudBase', { epoch: reply.epoch, records: baseline });

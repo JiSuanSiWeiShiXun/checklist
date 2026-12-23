@@ -24,7 +24,7 @@ func edit(base, title string) record {
 	if title != "" {
 		data = fmt.Sprintf(`{"id":"list","title":%q}`, title)
 	}
-	return record{"list", base, uuid.NewString(), json.RawMessage(data)}
+	return record{"list", base, uuid.NewString(), json.RawMessage(data), nil}
 }
 func TestDevices(t *testing.T) {
 	initial := edit("", "old")
@@ -36,6 +36,7 @@ func TestDevices(t *testing.T) {
 		want    string
 	}{
 		{"replay", []record{a, a}, 1, "first"},
+		{"lost reply followed by edit", []record{a, edit(a.Version, "newer"), a}, 1, "newer"},
 		{"concurrent", []record{a, b, b}, 2, "second（另一台手机改的）"},
 		{"delete last", []record{a, del}, 1, "first"},
 		{"edit last", []record{del, b}, 1, "second"},
@@ -159,4 +160,27 @@ func TestPostgres(t *testing.T) {
 	do("DELETE", "account", a, "", 204)
 	do("GET", path, "", "", 404)
 	do("POST", "sync", a, out, 410)
+	// Leave an actual document and live share to verify after pg_restore.
+	state = struct {
+		Epoch   string
+		Records []record
+	}{}
+	if json.Unmarshal([]byte(do("POST", "sync", b, string(in), 200)), &state) != nil {
+		t.Fatal("seed restore")
+	}
+	share = `{"epoch":"` + state.Epoch + `","code":"ok","list":{"title":"restored copy","items":[]}}`
+	do("POST", "share", b, share, 200)
+	var lots []record
+	for i := 0; i < 5; i++ {
+		row := edit("", strings.Repeat("x", 170<<10))
+		row.ID = fmt.Sprintf("list%d", i)
+		row.Data = []byte(strings.Replace(string(row.Data), "list", row.ID, 1))
+		lots = append(lots, row)
+	}
+	batch, _ := json.Marshal(map[string]any{"changes": lots})
+	do("POST", "sync", b, string(batch), 413)
+	if do("POST", "sync", b, `{}`, 200) == "" {
+		t.Fatal("rollback")
+	}
+
 }

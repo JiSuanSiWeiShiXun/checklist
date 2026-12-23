@@ -6,7 +6,7 @@ const { onShareAppMessage } = require('../../utils/recommend');
 
 const cloud = require('../../utils/cloud');
 const share = require('../../utils/share');
-const { methods, toast } = require('../../utils/account');
+const { methods } = require('../../utils/account');
 
 Page({
   ...methods,
@@ -17,24 +17,28 @@ Page({
     this.afterLogin();
   },
   afterLogin() {
-    this.card = null;
     this.setData({ sheet: 'share', notes: false, shareCount: items.leaves(this.list.items).length });
+    this.prepareCard();
   },
-  toggleNotes(e) { this.card = null; this.setData({ notes: e.detail.value }); },
+  toggleNotes(e) { this.setData({ notes: e.detail.value }); this.prepareCard(); },
+  // WeChat falls back to the default card after three seconds. Never enable
+  // the native picker until the exact note selection has passed review.
+  async prepareCard() {
+    const request = this.cardRequest = {};
+    const list = this.list, notes = this.data.notes;
+    this.card = null;
+    this.setData({ ready: false, shareError: '' });
+    try {
+      const path = await share.create(list, notes);
+      if (request !== this.cardRequest || this.data.sheet !== 'share') return;
+      this.card = { ...onShareAppMessage(), title: `${list.title}，共 ${this.data.shareCount} 件`, path };
+      this.setData({ ready: true });
+    } catch (e) {
+      if (request === this.cardRequest) this.setData({ shareError: e.statusCode === 413 ? '内容太长，暂时发不了' : '未生成副本，点此重试' });
+    }
+  },
   onShareAppMessage({ from } = {}) {
-    const fallback = onShareAppMessage();
-    if (from !== 'button' || this.data.sheet !== 'share') return fallback;
-    if (this.card) return this.card;
-    const notes = this.data.notes, list = this.list, count = this.data.shareCount;
-    const promise = share.create(list, notes).then(path => {
-      const card = { ...fallback, title: `${list.title}，共 ${count} 件`, path };
-      if (this.list === list && this.data.notes === notes) this.card = card;
-      return card;
-    }).catch(e => {
-      toast(e.statusCode === 413 ? '内容太长，暂时发不了' : '未生成副本，请稍后重试');
-      return fallback;
-    });
-    return { ...fallback, promise };
+    return from === 'button' && this.data.sheet === 'share' && this.card ? this.card : onShareAppMessage();
   },
 
   data: {

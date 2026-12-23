@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Push-Location $PSScriptRoot
 $name = 'qingdan-' + [guid]::NewGuid().ToString('N')
+$savedPassword, $savedUrl = $env:POSTGRES_PASSWORD, $env:QINGDAN_TEST_DATABASE_URL
 $env:POSTGRES_PASSWORD = [guid]::NewGuid().ToString('N')
 try {
   docker run --rm -d --name $name -p 127.0.0.1::5432 -e POSTGRES_PASSWORD postgres:17.12 | Out-Null
@@ -12,8 +13,11 @@ try {
   go test -count=1 -timeout=60s .
   docker cp data.sh "${name}:/tmp/data.sh"
   docker exec $name sh -ec 'export PGUSER=postgres; QINGDAN_DATABASE_URL=postgres sh /tmp/data.sh backup /tmp/check.dump; createdb restored; QINGDAN_DATABASE_URL=restored sh /tmp/data.sh restore /tmp/check.dump; test "$(psql -d restored -Atc "select count(*) from cloud_lists")" = 1'
-  Write-Host 'PASS: PostgreSQL backup and restore'
+  $rows = docker exec $name psql -U postgres -d restored -Atc "SELECT records->0->'data'->>'title',snapshot->>'title',json_array_length(records) FROM cloud_lists JOIN cloud_shares USING(owner_id)"
+  if ($rows -ne 'first|restored copy|1') { throw 'restored content mismatch' }
+  Write-Host 'PASS: PostgreSQL backup and restore (list + share)'
 } finally {
+  $env:POSTGRES_PASSWORD, $env:QINGDAN_TEST_DATABASE_URL = $savedPassword, $savedUrl
   docker stop $name | Out-Null
   Pop-Location
 }

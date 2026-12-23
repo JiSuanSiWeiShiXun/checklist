@@ -84,3 +84,47 @@ test('explicit deletion wins over unchanged data; signout invalidates late repli
   handler=o=>{cloud.logout();ok(o,{epoch:'first',records:[{id:'a',version:'v',data:null},{id:'b',version:'v',data:null}]})};
   await cloud.sync();assert.deepEqual(phone.checklists,old.slice(1));
 });
+const { firstPrompt } = require('../utils/account');
+const { project } = require('../utils/share');
+function page(route){
+  let def;
+  global.Page=p=>{def=p};
+  const module=require.resolve('../pages/'+route+'/'+route);
+  delete require.cache[module];require(module);
+  return {...def,data:clone(def.data),setData(patch){Object.assign(this.data,patch)}};
+}
+test('first prompt is optional, once per WeChat account, never a login request',()=>{
+  assert(firstPrompt());assert(!firstPrompt());assert.equal(logins,0);
+  assert.equal(cloud.enabled(),false);assert.deepEqual(phone.checklists,old);
+});
+test('share projection recursively drops note, description, IDs, moving details and checks',()=>{
+  const source={...old[0],description:'private',move:{tab:'pack'},items:[{id:'group',title:'A',children:[{...old[0].items[0],moveState:'packed'}]}]};
+  const bare=project(source,false);
+  for(const field of ['id','note','description','checked','move','moveState'])assert(!JSON.stringify(bare).includes('"'+field+'"'));
+  const copy=project(source,true,true);
+  assert.equal(copy.description,'private');assert.notEqual(copy.id,source.id);
+  const leaf=copy.items[0].children[0];assert.equal(leaf.note,'自用');assert.equal(leaf.checked,false);assert.notEqual(leaf.id,'c');
+});
+test('sender must opt in; a late note-inclusive response cannot override the current card or menu',async()=>{
+  const p=page('detail');p.list=old[0];p.onSend();assert.equal(p.data.account,'login');assert.equal(logins,0);
+  remote();await cloud.login();const queue=[];handler=o=>queue.push(o);
+  p.onSend();await new Promise(setImmediate);
+  p.toggleNotes({detail:{value:true}});await new Promise(setImmediate);
+  p.toggleNotes({detail:{value:false}});await new Promise(setImmediate);
+  assert.equal(queue.length,3);assert.deepEqual(queue.map(o=>o.data.notes),[false,true,false]);
+  assert.equal(queue[0].data.list.items[0].note,undefined);assert.equal(queue[1].data.list.items[0].note,'自用');
+  ok(queue[2],{id:'A'.repeat(26)});ok(queue[1],{id:'B'.repeat(26)});await new Promise(setImmediate);
+  assert.equal(p.onShareAppMessage({from:'button'}).path,'/pages/friend/friend?share='+'A'.repeat(26));
+  assert.equal(p.onShareAppMessage({from:'menu'}).path,'/pages/index/index');
+});
+test('guest can read and save once before login, with no prior account or bearer header',async()=>{
+  const p=page('friend');handler=o=>ok(o,old[0]);await p.onLoad({share:'A'.repeat(26)});
+  assert.equal(logins,0);assert.deepEqual(calls[0].header,{});assert.equal(p.data.account,undefined);
+  p.save();p.save();assert.equal(phone.checklists.length,3);assert.equal(p.data.account,'saved');assert.equal(logins,0);
+  assert.equal(phone.checklists[2].items[0].checked,false);assert.notEqual(phone.checklists[2].id,'a');
+});
+test('a missing cache is never mistaken for a user deleting every list',async()=>{
+  const rows=remote();await cloud.login();delete phone.checklists;await cloud.sync();
+  assert.equal(rows.size,2);assert.deepEqual(phone.checklists,old);
+  phone.checklists=[];await cloud.sync();assert.equal(rows.get('a').data,null);assert.equal(rows.get('b').data,null);
+});
