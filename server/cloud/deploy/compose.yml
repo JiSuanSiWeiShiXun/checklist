@@ -1,0 +1,37 @@
+name: qingdan-cloud
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  qingdan:
+    image: alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+    restart: unless-stopped
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 64m
+    logging: *logging
+    env_file:
+      - ${QINGDAN_ENV_FILE:-/etc/qingdan/env}
+    environment:
+      GOMEMLIMIT: 48MiB
+      QINGDAN_LISTEN_ADDR: 0.0.0.0:8097
+    volumes:
+      - /opt/qingdan/qingdan-cloud:/qingdan:ro
+    command: [/qingdan]
+    ports:
+      - "172.18.0.1:8097:8097"
+    networks:
+      - default
+      - hubu_internal
+
+networks:
+  default: {}
+  hubu_internal:
+    name: ${QINGDAN_HUBU_NETWORK:?set the verified Hubu internal network name}
+    external: true

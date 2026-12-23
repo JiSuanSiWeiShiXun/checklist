@@ -141,7 +141,12 @@ func main() {
 	}()
 	ctx := oidc.ClientContext(context.Background(), &http.Client{Timeout: 6 * time.Second})
 	s := service{db, verifier(oidc.NewRemoteKeySet(ctx, issuer+"/protocol/openid-connect/certs")), checkText}
-	server := http.Server{Addr: "127.0.0.1:8097", Handler: s.routes(), ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 30 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
+	addr := os.Getenv("QINGDAN_LISTEN_ADDR")
+
+	if addr == "" {
+		addr = "127.0.0.1:8097"
+	}
+	server := http.Server{Addr: addr, Handler: s.routes(), ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 30 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
 	log.Fatal(server.ListenAndServe())
 }
 
