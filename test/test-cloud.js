@@ -18,7 +18,7 @@ test.beforeEach(() => {
     getLaunchOptionsSync: () => ({scene:1001,query:{channel:'invite_number',openid:'not-public'}}),
     getAccountInfoSync: () => ({miniProgram:{version:'1.2.0'}}),
     login: o => o.success({code:'once'+(++logins)}),
-    request: o => { calls.push(clone({data:o.data,url:o.url,header:o.header})); handler(o); },
+    request: o => { calls.push(clone({method:o.method,data:o.data,url:o.url,header:o.header})); handler(o); },
   };
   auth.forget();
 });
@@ -49,7 +49,9 @@ function remote() {
   let epoch;
   handler = o => {
     if (exchange(o)) return token(o);
-    if (o.method === 'DELETE') { records.clear(); epoch = null; return ok(o, {}); }
+    if (o.method === 'DELETE') {
+      if (!epoch || epoch !== o.header['X-Qingdan-Epoch']) return o.success({ statusCode: 410 });
+      records.clear(); epoch = null; return ok(o, {}); }
     if (o.url.endsWith('account')) return ok(o, { epoch: epoch ||= 'account-' + ++serial });
     if (!epoch || epoch !== o.data.epoch) return o.success({ statusCode: 410 });
     const conflicts = [];
@@ -97,7 +99,7 @@ test('upgrade, offline writes and a lost response recover on network notificatio
   assert.deepEqual(calls.at(-1).data, calls.at(-2).data);
   assert.equal(rows.get('a').version, 1); assert.deepEqual(lists(), saved);
   cloud.logout(); assert.deepEqual(lists(), saved);
-  await cloud.login(); await cloud.erase(); assert.deepEqual(lists(), saved);
+  await cloud.login(); await cloud.erase(cloud.epoch()); assert.deepEqual(lists(), saved);
   assert.equal(rows.size, 0); assert(!cloud.enabled());
 });
 
@@ -145,14 +147,47 @@ test('a confirmation for a stale home list cannot delete its replacement', async
   await cloud.sync(); confirm({confirm:true}); await cloud.sync(); assert.equal(rows.get('a').data.title, '别处改的');
 });
 
+for (const action of ['logout','erase']) test(`two login dialogs share one request, ${action} invalidates its response`, async () => {
+  const rows = remote(), online = handler;
+  if (action === 'erase') await cloud.login();
+  const home = page('index'), mine = page('mine');
+  let release; const messages = []; wx.showToast = o => messages.push(o.title);
+  handler = o => o.url.endsWith('account') && o.method === 'POST'
+    ? online({...o,success:r => { release = () => o.success(r); }}) : online(o);
+  calls = [];
+  const waiting = [home.confirmLogin(), mine.confirmLogin()]; await tick();
+  assert.equal(calls.filter(o=>o.url.endsWith('account')).length,1);
+  if (action === 'erase') await cloud.erase(cloud.epoch()); else cloud.logout();
+  change('a',{title:'退出后只在手机'}); release(); await Promise.all(waiting); await cloud.sync();
+  assert(!cloud.enabled()); assert.deepEqual(messages,[]); assert.equal(rows.size,0);
+  assert(!calls.some(o=>o.url.endsWith('sync')));
+});
+
+test('account confirmation stays bound to old epoch, delayed DELETE cannot touch a new account', async () => {
+  const rows = remote(), online = handler; await cloud.login();
+  const oldKey = cloud.epoch(), mine = page('mine'); let confirm, release;
+  wx.showToast = () => {}; wx.showModal = o => { confirm = o.success; }; mine.openAccount(); mine.erase();
+  handler = o => o.method === 'DELETE' ? release = () => online(o) : online(o);
+  const pending = confirm({confirm:true}); await tick();
+  assert.equal(calls.at(-1).header['X-Qingdan-Epoch'],oldKey);
+  handler = online;
+  await auth.api('account',{epoch:oldKey},'DELETE'); const {epoch} = await auth.api('account',{});
+  rows.set('new',{id:'new',version:1,data:{id:'new',title:'新账号'}});
+  release(); await pending; assert(!cloud.enabled()); assert.equal(rows.get('new').data.title,'新账号');
+  await cloud.login(); assert.equal(cloud.epoch(),epoch); const n = calls.length;
+  await assert.rejects(cloud.erase(oldKey)); assert.equal(calls.length,n);
+  handler = o => exchange(o) ? token(o) : o.success({statusCode:401});
+  await assert.rejects(cloud.erase(epoch)); assert.equal(calls.slice(n).filter(o=>o.method==='DELETE').length,1);
+});
+
 test('lost first sync + erasure stops all automatic sync until explicit login; restored backup never removes the phone version', async () => {
   const rows = remote(), online = handler;
   handler = o => o.url.endsWith('sync') ? online({...o,success:()=>o.fail({})}) : online(o);
   await cloud.login(); assert.equal(rows.size, 2); handler = online;
-  await auth.api('account', undefined, 'DELETE'); await cloud.sync(); await cloud.sync();
+  await auth.api('account', {epoch:cloud.epoch()}, 'DELETE'); await cloud.sync(); await cloud.sync();
   assert(!cloud.enabled()); assert.equal(rows.size, 0); assert.deepEqual(lists(), old);
   assert.equal(calls.filter(o => o.method !== 'DELETE' && o.url.endsWith('account') && o.data).length, 1);
-  await cloud.login(); await auth.api('account', undefined, 'DELETE'); await auth.api('account', {});
+  await cloud.login(); await auth.api('account', {epoch:cloud.epoch()}, 'DELETE'); await auth.api('account', {});
   rows.set('a', { id:'a', version:1, data:{id:'a',title:'旧备份'} });
   await cloud.sync(); assert(!cloud.enabled()); assert.deepEqual(lists(), old);
   await cloud.login(); await cloud.sync(); assert.equal(rows.size,3);
@@ -214,8 +249,8 @@ test('logout and account deletion ignore a late pull', async () => {
   for (const erase of [false,true]) {
     phone = {checklists:clone(old)};
     const rows = remote(); await cloud.login(); const online = handler; other(rows,null);
-    let answer; handler = o => o.method === 'DELETE' ? online(o) : answer = () => online(o);
-    const running = cloud.sync(); await tick(); const stop = erase ? cloud.erase() : cloud.logout();
+    let answer; handler = o => exchange(o) || o.method === 'DELETE' ? online(o) : answer = () => online(o);
+    const running = cloud.sync(); await tick(); const stop = erase ? cloud.erase(cloud.epoch()) : cloud.logout();
     answer(); await running; await stop; assert.deepEqual(lists(),old); assert(!cloud.enabled());
   }
 });

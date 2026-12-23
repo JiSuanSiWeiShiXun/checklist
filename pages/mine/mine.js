@@ -10,15 +10,20 @@ Page({
   onCloud() {
     try { this.setData({ logged: cloud.enabled(), syncStatus: cloud.status() }); } catch (_) { showError(); }
   },
-  openAccount() { this.setData({ account: this.data.logged ? 'manage' : 'login' }); },
+  openAccount() {
+    this.managed = cloud.epoch();
+    this.setData({ account: this.managed ? 'manage' : 'login' });
+  },
   logout() {
     try {
+      if (this.managed !== cloud.epoch()) return toast('账号已变化，请重新选择');
       cloud.logout();
       this.closeAccount();
       toast('已退出，云端清单还在');
     } catch (_) { showError(); }
   },
   erase() {
+    const key = this.managed;
     wx.showModal({
       title: '删除云端清单和账号',
       content: '清单云端账号、清单和分享副本删除后无法恢复。手机清单不变。Hubu 登录统计仍需联系运营方清除。',
@@ -27,10 +32,10 @@ Page({
         if (!res.confirm) return;
         this.setData({ accountBusy: true });
         try {
-          await cloud.erase();
+          await cloud.erase(key);
           this.setData({ account: '' });
           toast('云端清单已删除');
-        } catch (_) { toast('删除未确认，请重试'); }
+        } catch (e) { toast(e.statusCode === 410 ? '账号已变化，请重新登录' : '删除未确认，请重试'); }
         finally { this.setData({ accountBusy: false }); }
       },
     });

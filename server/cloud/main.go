@@ -96,7 +96,18 @@ func read(w http.ResponseWriter, r *http.Request, value any) bool {
 }
 
 func (s service) erase(w http.ResponseWriter, r *http.Request, user string) {
-	if _, err := s.db.ExecContext(r.Context(), "DELETE FROM cloud_lists WHERE owner_id=$1", user); err != nil {
+	epoch := r.Header.Get("X-Qingdan-Epoch")
+	if epoch == "" {
+		w.WriteHeader(400)
+		return
+	}
+	var deleted int
+	err := s.db.QueryRowContext(r.Context(), "DELETE FROM cloud_lists WHERE owner_id=$1 AND epoch=$2 RETURNING 1", user, epoch).Scan(&deleted)
+	if err == sql.ErrNoRows {
+		w.WriteHeader(410)
+		return
+	}
+	if err != nil {
 		w.WriteHeader(503)
 		return
 	}

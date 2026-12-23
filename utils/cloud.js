@@ -80,26 +80,43 @@ function sync() {
   }).finally(() => { if (id === generation) flight = null; });
   return flight;
 }
-async function login() {
-  const { epoch } = await auth.api('account', {});
-  if (typeof epoch !== 'string' || !epoch) throw Error();
-  wx.setStorageSync('cloudEnabled', epoch);
-  return sync();
+let signingIn;
+const session = () => generation;
+function login() {
+  if (deleting) return Promise.reject(Error());
+  if (!signingIn) {
+    const id = generation;
+    signingIn = auth.api('account', {}).then(({ epoch }) => {
+      if (id !== generation || deleting) return;
+      if (typeof epoch !== 'string' || !epoch) throw Error();
+      wx.setStorageSync('cloudEnabled', epoch);
+      return sync();
+    }).finally(() => { if (id === generation) signingIn = null; });
+  }
+  return signingIn;
 }
-function logout() {
-  wx.setStorageSync('cloudEnabled', false);
+function invalidate() {
   generation++;
   clearTimeout(timer);
-  flight = null;
+  signingIn = flight = null;
   auth.forget();
+}
+function logout() {
+  invalidate();
+  wx.setStorageSync('cloudEnabled', false);
   refresh(false);
 }
-async function erase() {
+async function erase(key) {
+  if (deleting || !key || epoch() !== key) throw Error();
   deleting = true;
+  invalidate();
+  const id = generation;
   try {
-    await flight;
-    if (enabled()) await auth.api('account', undefined, 'DELETE');
-    logout();
+    await auth.api('account', { epoch: key }, 'DELETE', false);
+    if (id === generation) logout();
+  } catch (e) {
+    if (e.statusCode === 410 && id === generation) logout();
+    throw e;
   } finally { deleting = false; }
 }
-module.exports = { epoch, fork, enabled, login, logout, erase, sync, schedule, status: () => status };
+module.exports = { epoch, session, fork, enabled, login, logout, erase, sync, schedule, status: () => status };

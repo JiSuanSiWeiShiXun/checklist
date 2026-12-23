@@ -22,9 +22,11 @@ function code() {
     success: res => res.code ? resolve(res.code) : reject(new Error('登录失败')) }));
 }
 function request(path, method, data, token) {
+  const header = token ? { Authorization: 'Bearer ' + token } : {};
+  if (method === 'DELETE') { header['X-Qingdan-Epoch'] = data.epoch; data = undefined; }
   return new Promise((resolve, reject) => wx.request({
     url: root + path, method, data, timeout: 15000, fail: reject,
-    header: token ? { Authorization: 'Bearer ' + token } : {},
+    header,
     success: ({ statusCode, data }) => statusCode >= 200 && statusCode < 300 ? resolve(data) : reject({ statusCode }),
   }));
 }

@@ -90,6 +90,9 @@ func fixture(t *testing.T, db *sql.DB) (func(string, string, string, string, int
 	return func(method, path, auth, data string, expected int) string {
 		t.Helper()
 		r := httptest.NewRequest(method, prefix+path, strings.NewReader(data))
+		if method == "DELETE" {
+			r.Header.Set("X-Qingdan-Epoch", data)
+		}
 		w := httptest.NewRecorder()
 		if auth != "" {
 			r.Header.Set("Authorization", "Bearer "+auth)
@@ -213,10 +216,24 @@ func TestPostgres(t *testing.T) {
 	}
 	do("GET", path, "", "", 404)
 	path = create()
-	do("DELETE", "account", a, "", 204)
+	do("DELETE", "account", a, "", 400)
+	do("DELETE", "account", b, ea, 410)
+	do("DELETE", "account", a, ea, 204)
 	do("GET", path, "", "", 404)
 	do("POST", "sync", a, string(in), 410)
 	do("POST", "sync", a, `{}`, 410)
+	// A delayed delete for the old account cannot remove a reopened account or its shares.
+	next := open(a)
+	share = strings.Replace(share, ea, next, 1)
+	path = create()
+	current := strings.Replace(string(in), ea, next, 1)
+	do("POST", "sync", a, current, 200)
+	do("DELETE", "account", a, ea, 410)
+	do("GET", path, "", "", 200)
+	if !strings.Contains(do("POST", "sync", a, `{"epoch":"`+next+`"}`, 200), "first") {
+		t.Fatal("new account lost")
+	}
+	do("DELETE", "account", a, next, 204)
 	in = []byte(strings.Replace(string(in), ea, eb, 1))
 	// Leave an actual document and live share to verify after pg_restore.
 	state = struct {
