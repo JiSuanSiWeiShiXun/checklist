@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# Apply or remove only the qingdan location in the current outer nginx file.
-# Usage: apply-nginx.sh apply LIVE EXPECTED_SHA256 BACKUP_DIR [NGINX_CONTAINER]
-#        apply-nginx.sh remove LIVE EXPECTED_SHA256 BACKUP_DIR [NGINX_CONTAINER]
+# Apply or remove only qingdan's location in the current outer nginx file.
 set -euo pipefail
 umask 077
-
 action=${1:?apply or remove}
 live=${2:?live nginx.conf}
 expected=${3:?SHA256 of current live config}
@@ -26,7 +23,7 @@ trap 'rm -f -- "$staged"' EXIT
 cat "$live" >"$backup"
 
 python3 - "$live" "$fragment" "$staged" "$action" <<'PY'
-import pathlib, sys
+import pathlib, re, sys
 live, fragment, staged = map(pathlib.Path, sys.argv[1:4])
 action = sys.argv[4]
 text = live.read_text()
@@ -40,8 +37,37 @@ def remove_marked(value, begin, end, label):
         return value
     if value.count(begin) != 1 or value.count(end) != 1:
         raise SystemExit(f'malformed qingdan {label} markers')
-    start, stop = value.index(begin), value.index(end) + len(end)
+    marker_start = value.index(begin)
+    start = value.rfind('\n', 0, marker_start) + 1
+    marker_end = value.index(end, marker_start) + len(end)
+    stop = value.find('\n', marker_end)
+    if stop >= 0:
+        stop += 1
+    else:
+        stop = len(value)
     return value[:start] + value[stop:]
+
+def server_blocks(lines):
+    result, active, depth = [], None, 0
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if active is None and re.match(r'^server\s*\{', stripped):
+            active = {'start': index, 'https': False, 'youling': False}
+            depth = line.count('{') - line.count('}')
+            continue
+        if active is None:
+            continue
+        if depth == 1:
+            if re.search(r'\blisten\s+(?:[^;]*:)?443\b', line):
+                active['https'] = True
+            if re.search(r'\bserver_name\b[^;]*youling\.org\.cn', line):
+                active['youling'] = True
+        depth += line.count('{') - line.count('}')
+        if depth <= 0:
+            active['end'] = index
+            result.append(active)
+            active = None
+    return result
 
 text = remove_marked(text, route_begin, route_end, 'route')
 text = remove_marked(text, limit_begin, limit_end, 'limit')
@@ -50,37 +76,17 @@ if action == 'apply':
     marker = route_begin + '\n' + route + '\n' + route_end
     limit = limit_begin + '\nlimit_req_zone $binary_remote_addr zone=qingdan:1m rate=30r/s;\n' + limit_end
     lines = text.splitlines(keepends=True)
-    for index, line in enumerate(lines):
-        if line.strip().startswith('server') and '{' in line:
-            lines.insert(index, limit + '\n')
-            text = ''.join(lines)
-            break
-    else:
+    matches = [block for block in server_blocks(lines) if block['https'] and block['youling']]
+    if len(matches) == 0:
+        raise SystemExit('HTTPS server_name youling.org.cn not found')
+    if len(matches) > 1:
+        raise SystemExit('multiple HTTPS server_name youling.org.cn blocks found')
+    target_end = matches[0]['end']
+    lines.insert(target_end, '    ' + marker.replace('\n', '\n    ') + '\n')
+    first_server = next((i for i, line in enumerate(lines) if re.match(r'^\s*server\s*\{', line)), None)
+    if first_server is None:
         raise SystemExit('HTTP server block not found')
-    lines = text.splitlines(keepends=True)
-    depth = 0
-    in_server = False
-    in_https_server = False
-    inserted = False
-    for index, line in enumerate(lines):
-        stripped = line.strip()
-        if not in_server and stripped.startswith('server') and '{' in line:
-            in_server = True
-            depth = line.count('{') - line.count('}')
-            in_https_server = False
-            continue
-        if in_server:
-            if 'listen 443' in line or 'listen [::]:443' in line:
-                in_https_server = True
-            if in_https_server and depth == 1 and stripped == '}':
-                lines.insert(index, '    ' + marker.replace('\n', '\n    ') + '\n')
-                inserted = True
-                break
-            depth += line.count('{') - line.count('}')
-            if depth <= 0:
-                in_server = False
-    if not inserted:
-        raise SystemExit('HTTPS server block not found')
+    lines.insert(first_server, limit + '\n')
     text = ''.join(lines)
 staged.write_text(text)
 PY
@@ -94,7 +100,6 @@ docker exec -i "$container" sh -ec '
   nginx -t -c "$file" >/dev/null
 ' sh "$mounted" <"$staged"
 [[ $(sha "$live") == "$expected" ]] || { echo 'live config changed during check' >&2; exit 1; }
-
 rollback() {
   trap - EXIT HUP INT TERM
   cat "$backup" >"$live" || true

@@ -130,10 +130,7 @@ func (s service) open(w http.ResponseWriter, r *http.Request) {
 // with a separate one-use code. Neither it nor the app token enters storage.
 func checkText(ctx context.Context, code, text string) bool {
 	app := os.Getenv("QINGDAN_WX_APPID")
-	secret := os.Getenv("QINGDAN_APP_SECRET")
-	if secret == "" {
-		secret = os.Getenv("QINGDAN_WX_SECRET")
-	}
+	secret := os.Getenv("QINGDAN_WX_SECRET")
 	if app == "" || secret == "" || code == "" {
 		return false
 	}

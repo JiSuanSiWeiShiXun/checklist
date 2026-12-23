@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Create the qingdan database and install only its two-table runtime grants.
+# Create qingdan's database and install its two-table runtime grants.
 # Run as root on the host. It never restarts PostgreSQL or changes Hubu files.
 set -euo pipefail
 umask 077
@@ -8,31 +8,51 @@ umask 077
 HUBU_DIR=${HUBU_DIR:-/opt/hubu/deploy}
 HUBU_PROJECT=${HUBU_PROJECT:-hubu-cloud}
 PG_CONTAINER=${PG_CONTAINER:-}
-
 compose=(docker compose --env-file "$HUBU_DIR/.env" -p "$HUBU_PROJECT" -f "$HUBU_DIR/compose.yml" -f "$HUBU_DIR/cloud.yml")
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 schema=${QINGDAN_SCHEMA:-$script_dir/schema.sql}
-[[ -f $schema ]] || schema=$script_dir/../schema.sql
 [[ -f $schema ]] || { echo "missing schema: $schema" >&2; exit 1; }
-if [[ -z $PG_CONTAINER ]]; then
-  PG_CONTAINER=$("${compose[@]}" ps -q postgres)
-fi
+if [[ -z $PG_CONTAINER ]]; then PG_CONTAINER=$("${compose[@]}" ps -q postgres); fi
 [[ $PG_CONTAINER =~ ^[0-9a-f]+$ ]] || { echo 'Hubu postgres container not found' >&2; exit 1; }
 
-exec_psql() {
-  docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 "$@"
-}
-exec_psql_quiet() {
-  docker exec "$PG_CONTAINER" psql -X -Atq "$@"
-}
+exec_psql() { docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 "$@"; }
+exec_psql_quiet() { docker exec "$PG_CONTAINER" psql -X -Atq "$@"; }
 
-# The rejects precede the generic rules, so PUBLIC CONNECT cannot bypass them.
-docker exec "$PG_CONTAINER" sh -ec '
-  hba="$PGDATA/pg_hba.conf"
-  marker="# qingdan-cloud isolation"
-  if ! grep -qx "$marker" "$hba"; then
-    tmp=$(mktemp "$PGDATA/qingdan-hba.XXXXXXXX")
-    cat >"$tmp" <<"RULES"
+# Build and check a temporary file first, then reload and verify the live file.
+docker exec -i "$PG_CONTAINER" sh -s <<'HBA'
+set -eu
+hba="$PGDATA/pg_hba.conf"
+marker="# qingdan-cloud isolation"
+tmp=$(mktemp "$PGDATA/qingdan-hba.XXXXXXXX")
+original=$(mktemp "$PGDATA/qingdan-hba-original.XXXXXXXX")
+base=
+cleanup() { rm -f -- "$tmp" "$original"; [ -z "$base" ] || rm -f -- "$base"; }
+trap cleanup EXIT
+cp -p -- "$hba" "$original"
+filtered=$(mktemp "$PGDATA/qingdan-hba-filtered.XXXXXXXX")
+grep -Fxv "$marker" "$hba" >"$filtered"
+mv -- "$filtered" "$tmp"
+filtered=$(mktemp "$PGDATA/qingdan-hba-filtered.XXXXXXXX")
+grep -Fxv '$marker' "$tmp" >"$filtered"
+mv -- "$filtered" "$tmp"
+for rule in \
+  "local qingdan qingdan_app scram-sha-256" \
+  "host qingdan qingdan_app all scram-sha-256" \
+  "local keycloak qingdan_app reject" \
+  "host keycloak qingdan_app all reject" \
+  "local hubu qingdan_app reject" \
+  "host hubu qingdan_app all reject" \
+  "local qingdan hubu reject" \
+  "host qingdan hubu all reject" \
+  "local qingdan keycloak reject" \
+  "host qingdan keycloak all reject"; do
+  filtered=$(mktemp "$PGDATA/qingdan-hba-filtered.XXXXXXXX")
+  grep -Fxv "$rule" "$tmp" >"$filtered"
+  mv -- "$filtered" "$tmp"
+done
+base="$tmp"
+tmp=$(mktemp "$PGDATA/qingdan-hba.XXXXXXXX")
+cat >"$tmp" <<RULES
 $marker
 local qingdan qingdan_app scram-sha-256
 host qingdan qingdan_app all scram-sha-256
@@ -45,45 +65,51 @@ host qingdan hubu all reject
 local qingdan keycloak reject
 host qingdan keycloak all reject
 RULES
-    cat "$hba" >>"$tmp"
-    chown --reference="$hba" "$tmp"
-    chmod --reference="$hba" "$tmp"
-    mv -- "$tmp" "$hba"
-  fi
-'
+cat "$base" >>"$tmp"
+rm -f -- "$base"
+test "$(grep -Fxc "$marker" "$tmp")" = 1
+! grep -Fqx '$marker' "$tmp"
+for rule in \
+  "local qingdan qingdan_app scram-sha-256" \
+  "host qingdan qingdan_app all scram-sha-256" \
+  "local keycloak qingdan_app reject" \
+  "host keycloak qingdan_app all reject" \
+  "local hubu qingdan_app reject" \
+  "host hubu qingdan_app all reject" \
+  "local qingdan hubu reject" \
+  "host qingdan hubu all reject" \
+  "local qingdan keycloak reject" \
+  "host qingdan keycloak all reject"; do
+  test "$(grep -Fxc "$rule" "$tmp")" = 1
+done
+chown --reference="$hba" "$tmp"
+chmod --reference="$hba" "$tmp"
+mv -- "$tmp" "$hba"
+if ! psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres -Atqc 'select pg_reload_conf()' | grep -qx t; then
+  cp -p -- "$original" "$hba"
+  psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres -Atqc 'select pg_reload_conf()' | grep -qx t || true
+  echo 'pg_hba reload failed, original restored' >&2
+  exit 1
+fi
+errors=$(psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres -Atqc 'select count(*) from pg_hba_file_rules where error is not null')
+if [ "$errors" != 0 ]; then
+  cp -p -- "$original" "$hba"
+  psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres -Atqc 'select pg_reload_conf()' | grep -qx t || true
+  echo "pg_hba_file_rules errors: $errors, original restored" >&2
+  exit 1
+fi
+echo "pg_hba_file_rules errors: $errors"
+HBA
 
-if [[ $(exec_psql_quiet -U postgres -d postgres -c "select 1 from pg_roles where rolname='qingdan'") != 1 ]]; then
-  exec_psql -U postgres -d postgres -c 'CREATE ROLE qingdan NOLOGIN;'
-fi
-if [[ $(exec_psql_quiet -U postgres -d postgres -c "select 1 from pg_roles where rolname='qingdan_app'") != 1 ]]; then
-  exec_psql -U postgres -d postgres -c 'CREATE ROLE qingdan_app NOLOGIN;'
-fi
-if [[ $(exec_psql_quiet -U postgres -d postgres -c "select 1 from pg_database where datname='qingdan'") != 1 ]]; then
-  exec_psql -U postgres -d postgres -c 'CREATE DATABASE qingdan OWNER qingdan;'
-fi
+if [[ $(exec_psql_quiet -U postgres -d postgres -c "select 1 from pg_roles where rolname='qingdan'") != 1 ]]; then exec_psql -U postgres -d postgres -c 'CREATE ROLE qingdan NOLOGIN;'; fi
+if [[ $(exec_psql_quiet -U postgres -d postgres -c "select 1 from pg_roles where rolname='qingdan_app'") != 1 ]]; then exec_psql -U postgres -d postgres -c 'CREATE ROLE qingdan_app NOLOGIN;'; fi
+if [[ $(exec_psql_quiet -U postgres -d postgres -c "select 1 from pg_database where datname='qingdan'") != 1 ]]; then exec_psql -U postgres -d postgres -c 'CREATE DATABASE qingdan OWNER qingdan;'; fi
 
-# Keep the password out of argv and SQL history.
 docker exec -i -e QINGDAN_DB_SECRET="$QINGDAN_DB_SECRET" "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres <<'SQL'
 \getenv password QINGDAN_DB_SECRET
 ALTER ROLE qingdan_app LOGIN PASSWORD :'password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
-REVOKE ALL ON DATABASE qingdan FROM PUBLIC;
-GRANT CONNECT ON DATABASE qingdan TO qingdan_app;
-SELECT pg_reload_conf();
 SQL
-
-if [[ $(exec_psql_quiet -U postgres -d qingdan -c "select 1 from pg_class where relname='cloud_lists' and relnamespace='public'::regnamespace") != 1 ]]; then
-  cat "$schema" | docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d qingdan
-fi
-for database in keycloak hubu; do
-  if [[ $(exec_psql_quiet -U postgres -d postgres -c "select 1 from pg_database where datname='$database'") == 1 ]]; then
-    exec_psql -U postgres -d "$database" -c 'REVOKE CONNECT ON DATABASE keycloak, hubu FROM qingdan_app;' 2>/dev/null || true
-  fi
-done
-for role in hubu keycloak; do
-  if [[ $(exec_psql_quiet -U postgres -d postgres -c "select 1 from pg_roles where rolname='$role'") == 1 ]]; then
-    exec_psql -U postgres -d postgres -c "REVOKE CONNECT ON DATABASE qingdan FROM \"$role\";"
-  fi
-done
+if [[ $(exec_psql_quiet -U postgres -d qingdan -c "select 1 from pg_class where relname='cloud_lists' and relnamespace='public'::regnamespace") != 1 ]]; then cat "$schema" | docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d qingdan; fi
 exec_psql -U postgres -d qingdan <<'SQL'
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO qingdan_app;
