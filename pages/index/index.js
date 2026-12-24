@@ -4,6 +4,8 @@ const { generateUUID } = require('../../utils/uuid');
 const { searchChecklists } = require('../../utils/search');
 const exportFile = require('../../utils/export-file');
 const { onShareAppMessage, onShareTimeline } = require('../../utils/recommend');
+const { truncate } = require('../../utils/share');
+const swipe = require('../../utils/swipe');
 
 // Dragging swaps display positions, not the actual modification timestamps.
 const orderTime = c => typeof c.sortAt === 'number' ? c.sortAt : (c.updatedAt || 0);
@@ -45,6 +47,11 @@ Page({
     editMode: false,
     pinnedChecklists: [],
     normalChecklists: [],
+    swipeOpenId: '',
+    swipeDragId: '',
+    swipeDragX: 0,
+    swipeWidth: swipe.width,
+    deleteInfo: null,
     // safe area
     statusBarHeight: 0,
     // visibility toggle
@@ -69,9 +76,59 @@ Page({
     this._loadChecklists();
   },
 
+  onHide() { this.onCloseSwipe(); this.onCloseSheet(); },
+  onUnload() { this.onHide(); },
+  onPageScroll() { this.onCloseSwipe(); },
+
+  onCloseSwipe() {
+    if (this._gesture) this._swipeMovedId = this._gesture.id;
+    this._gesture = null;
+    if (this.data.swipeOpenId || this.data.swipeDragId) {
+      this.setData({ swipeOpenId: '', swipeDragId: '', swipeDragX: 0 });
+    }
+  },
+
+  onSwipeStart(e) {
+    this._swipeMovedId = '';
+    const touch = e.touches[0];
+    if (this.data.editMode || this.data.deleteInfo || !touch) return;
+    const { id } = e.currentTarget.dataset;
+    this._gesture = { ...swipe.start(touch, this.data.swipeOpenId === id ? -swipe.width : 0), id };
+  },
+
+  onSwipeMove(e) {
+    const gesture = this._gesture;
+    if (!gesture || gesture.id !== e.currentTarget.dataset.id) return;
+    const movement = swipe.move(gesture, e.touches[0]);
+    if (!movement) return;
+    this._swipeMovedId = gesture.id;
+    if (movement.direction === 'vertical') return this.onCloseSwipe();
+    this.setData({ swipeOpenId: '', swipeDragId: gesture.id, swipeDragX: movement.dragX });
+  },
+
+  onSwipeEnd(e) {
+    const gesture = this._gesture;
+    this._gesture = null;
+    const open = swipe.end(gesture, e.changedTouches && e.changedTouches[0]);
+    if (open === null) return;
+    this.setData({ swipeOpenId: open ? gesture.id : '', swipeDragId: '', swipeDragX: 0 });
+  },
+
+  onSwipeCancel() { this.onCloseSwipe(); },
+
+  _consumeCardGesture(id) {
+    if (this._swipeMovedId === id) return true;
+    if (this.data.swipeOpenId || this.data.swipeDragId) {
+      this.onCloseSwipe();
+      return true;
+    }
+    return false;
+  },
+
   _loadChecklists() {
     // Only a completely loaded page can write. Never use a previous visit's snapshot.
     this._snapshot = null;
+    this.onCloseSwipe();
     try {
       this._loadPreferences();
       let lists = readChecklists();
@@ -247,14 +304,37 @@ Page({
 
   onDeleteChecklist(e, seen = this._snapshot) {
     const { id } = e.currentTarget.dataset;
-    wx.showModal({
-      confirmColor: '#111111',
-      title: '删除清单',
-      content: '删除这份清单？删除后无法恢复。',
-      success: (res) => {
-        if (res.confirm) this._deleteChecklist(id, seen);
-      },
-    });
+    const checklist = seen && seen.find(c => c.id === id);
+    this.onCloseSwipe();
+    if (!checklist) return;
+    const count = leaves(checklist.items || []).length;
+    this._deleting = checklist;
+    this.setData({ deleteInfo: {
+      title: truncate(checklist.title, 20),
+      content: count ? '里面有 ' + count + ' 件，删掉找不回来。' : '删掉找不回来。',
+      button: '删除',
+    } });
+  },
+
+  onCloseSheet() {
+    this._deleting = null;
+    if (this.data.deleteInfo) this.setData({ deleteInfo: null });
+  },
+
+  onConfirmDelete() {
+    const checklist = this._deleting;
+    this.onCloseSheet();
+    if (!checklist) return;
+    try {
+      if (!readChecklists().some(c => c.id === checklist.id)) {
+        this._loadChecklists();
+        wx.showToast({ title: '清单不存在了', icon: 'none' });
+        return;
+      }
+      this._deleteChecklist(checklist.id, [checklist]);
+    } catch (error) {
+      showError(error);
+    }
   },
 
   _deleteChecklist(id, seen = this._snapshot) {
@@ -263,6 +343,7 @@ Page({
 
   onChecklistTap(e) {
     const { id } = e.currentTarget.dataset;
+    if (!this.data.isSearchOpen && this._consumeCardGesture(id)) return;
     wx.navigateTo({ url: `/pages/detail/detail?id=${id}` });
   },
 
@@ -431,6 +512,7 @@ Page({
 
   onCardLongPress(e) {
     const { id, pinned } = e.currentTarget.dataset;
+    if (this._consumeCardGesture(id)) return;
     const seen = this._snapshot;
     if (!seen || !seen.some(c => c.id === id)) return;
     const pinAction = pinned ? '取消置顶' : '置顶';
@@ -504,6 +586,7 @@ Page({
   },
 
   onEditToggle() {
+    this.onCloseSwipe();
     this.setData({ editMode: !this.data.editMode });
   },
 

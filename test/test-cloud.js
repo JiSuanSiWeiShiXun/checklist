@@ -236,7 +236,7 @@ for (const fork of [false,true]) for (const choice of [0,2,3,4]) {
     phone.categories = [{id:'default',name:'默认'},{id:'target',name:'目标'}];
     const home = page('index'); home.onShow(); global.getCurrentPages = () => [home];
     let choose, toast;
-    wx.showActionSheet = o => { choose = o.success; }; wx.showModal = o => o.success({confirm:true});
+    wx.showActionSheet = o => { choose = o.success; };
     wx.showToast = o => { toast = o.title; };
     home.onCardLongPress(event('a'));
     other(rows,{description:'REMOTE'}); await cloud.sync(); home.onShow(); choose({tapIndex:choice});
@@ -245,6 +245,7 @@ for (const fork of [false,true]) for (const choice of [0,2,3,4]) {
       assert.equal(home.data.editTitle, fork?'我的稿':'搬家');
       home.data.editTitle='新标题'; home.onShow(); home.onConfirmEdit();
     }
+    if (choice === 4) home.onConfirmDelete();
     await cloud.sync();
     assert.deepEqual(rows.get('a').data,{...old[0],description:'REMOTE'});
     if (choice === 4) {
@@ -285,9 +286,23 @@ test('deleting a category checks its original members before moving any of them'
 test('a confirmation for a stale home list cannot delete its replacement', async () => {
   const rows = remote(); await cloud.login(); const p = page('index');
   phone.phase3_migrated = true; p.onShow(); global.getCurrentPages = () => [p];
-  let confirm; wx.showModal = o => { confirm = o.success; }; wx.showToast = () => {};
+  wx.showToast = () => {};
   p.onDeleteChecklist({currentTarget:{dataset:{id:'a'}}}); other(rows,{title:'别处改的'});
-  await cloud.sync(); confirm({confirm:true}); await cloud.sync(); assert.equal(rows.get('a').data.title, '别处改的');
+  await cloud.sync(); p.onConfirmDelete(); await cloud.sync(); assert.equal(rows.get('a').data.title, '别处改的');
+});
+
+test('home confirmation closes and refreshes when another phone deletes the checklist', async () => {
+  const rows = remote(); await cloud.login(); const p = page('index');
+  phone.phase3_migrated = true; p.onShow(); global.getCurrentPages = () => [p];
+  const toasts = []; wx.showToast = o => toasts.push(o.title);
+  p.onDeleteChecklist(event('a'));
+  other(rows, null); await cloud.sync();
+  assert(p.data.deleteInfo);
+  p.onConfirmDelete(); await cloud.sync();
+  assert.equal(p.data.deleteInfo, null);
+  assert.deepEqual(p.data.checklists.map(c => c.id), ['b']);
+  assert.deepEqual(toasts, ['清单不存在了']);
+  assert.equal(rows.get('a').data, null);
 });
 
 for (const action of ['logout','erase']) test(`two login dialogs share one request, ${action} invalidates its response`, async () => {
@@ -641,8 +656,7 @@ test('home records only the edited list and emits an explicit tombstone on confi
   const p = page('index'); wx.showToast = () => {}; p.onShow();
   p._togglePin('a'); await cloud.sync();
   assert.deepEqual(calls.at(-1).data.changes.map(c => c.id), ['a']);
-  wx.showModal = o => o.success({ confirm: true });
-  p.onDeleteChecklist({ currentTarget:{dataset:{id:'b'}} }); await cloud.sync();
+  p.onDeleteChecklist({ currentTarget:{dataset:{id:'b'}} }); p.onConfirmDelete(); await cloud.sync();
   assert.deepEqual(calls.at(-1).data.changes.map(c => [c.id,c.data]), [['b',null]]);
 });
 
@@ -652,10 +666,10 @@ test('home warns when a whole-list delete journal fails, still commits locally a
   const rows = remote(); await cloud.login();
   const p = page('index'), store = wx.setStorageSync, toasts = [];
   wx.showToast = o => toasts.push(o.title);
-  wx.showModal = o => o.success({ confirm: true });
   p.onShow(); global.getCurrentPages = () => [p];
   wx.setStorageSync = (k, v) => { if (k === 'cloudDeletes') throw Error('disk full'); store(k, v); };
   p.onDeleteChecklist({ currentTarget: { dataset: { id: 'b' } } });
+  p.onConfirmDelete();
   assert(!lists().some(list => list.id === 'b'));
   assert.deepEqual(toasts, ['云端没删掉，清单可能会回来，请再删一次']);
   wx.setStorageSync = store;
@@ -663,6 +677,7 @@ test('home warns when a whole-list delete journal fails, still commits locally a
   assert.deepEqual(calls.at(-1).data.changes, []);
   assert(p.data.checklists.some(list => list.id === 'b'));
   p.onDeleteChecklist({ currentTarget: { dataset: { id: 'b' } } });
+  p.onConfirmDelete();
   t.mock.timers.tick(500); await tick();
   assert.equal(rows.get('b').data, null);
   assert.equal(toasts.length, 1);

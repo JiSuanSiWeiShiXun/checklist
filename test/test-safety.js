@@ -88,6 +88,56 @@ test('duplicate checklist ids block migration and deletion', () => {
   assert.match(toast, /重复/);
 });
 
+test('home swipe uses one open card and blocks accidental taps and long presses', () => {
+  const page = setup({ checklists: [list(item('杯子')), { id: 'b', title: '第二张', pinned: true }] });
+  page.onShow();
+  let navigations = 0, menus = 0;
+  wx.navigateTo = () => navigations++;
+  wx.showActionSheet = () => menus++;
+  const touch = (id, x, y) => ({ ...event(id), touches: [{ clientX: x, clientY: y }], changedTouches: [{ clientX: x, clientY: y }] });
+  const swipe = (id, dx, dy = 0) => {
+    page.onSwipeStart(touch(id, 200, 300));
+    page.onSwipeMove(touch(id, 200 + dx, 300 + dy));
+    page.onSwipeEnd(touch(id, 200 + dx, 300 + dy));
+  };
+  swipe('old', -39); assert.equal(page.data.swipeOpenId, '');
+  page.onChecklistTap(event('old')); page.onCardLongPress(event('old'));
+  assert.equal(navigations, 0); assert.equal(menus, 0);
+  swipe('old', -40); assert.equal(page.data.swipeOpenId, 'old');
+  swipe('b', -100); assert.equal(page.data.swipeOpenId, 'b');
+  page.onSwipeStart(touch('old', 200, 300)); page.onChecklistTap(event('old'));
+  assert.equal(page.data.swipeOpenId, ''); assert.equal(navigations, 0);
+  page.onSwipeStart(touch('old', 200, 300)); page.onChecklistTap(event('old'));
+  assert.equal(navigations, 1);
+  swipe('old', -80, 120); assert.equal(page.data.swipeOpenId, '');
+  swipe('old', -80); page.onPageScroll(); assert.equal(page.data.swipeOpenId, '');
+  swipe('old', -80); page.onTabTap(event('default')); assert.equal(page.data.swipeOpenId, '');
+  swipe('old', -80); page.onEditToggle(); assert.equal(page.data.swipeOpenId, '');
+  swipe('old', -80); assert.equal(page.data.swipeOpenId, '');
+  page.onEditToggle(); swipe('old', -80); page.onHide(); assert.equal(page.data.swipeOpenId, '');
+});
+
+test('home swipe and long press share leaf-count confirmation; missing list refreshes', () => {
+  const title = '这是一个很长很长很长很长很长很长很长的清单名称';
+  const data = { checklists: [{ ...list(item('杯子'), { ...item('空组'), isGroup: true }, item('分组', [item('书')])), title }, { id: 'b', title: '空清单' }] };
+  const page = setup(data); page.onShow();
+  const toasts = []; wx.showToast = o => toasts.push(o.title);
+  page.onDeleteChecklist(event('old'));
+  assert.deepEqual(page.data.deleteInfo, { title: require('../utils/share').truncate(title, 20), content: '里面有 2 件，删掉找不回来。', button: '删除' });
+  assert.equal(data.checklists.length, 2);
+  page.onCloseSheet(); assert.equal(page.data.deleteInfo, null);
+  wx.showActionSheet = o => o.success({ tapIndex: 4 });
+  page.onCardLongPress(event('b'));
+  assert.equal(page.data.deleteInfo.content, '删掉找不回来。');
+  data.checklists = data.checklists.filter(c => c.id !== 'b');
+  page.onConfirmDelete();
+  assert.equal(page.data.deleteInfo, null);
+  assert.deepEqual(toasts, ['清单不存在了']);
+  assert.deepEqual(page.data.checklists.map(c => c.id), ['old']);
+  page.onDeleteChecklist(event('old')); page.onConfirmDelete();
+  assert.equal(data.checklists.length, 0); assert.equal(page.data.deleteInfo, null);
+});
+
 let detail;
 global.Page = page => { detail = page; };
 require('../pages/detail/detail');

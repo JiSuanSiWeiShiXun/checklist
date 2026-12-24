@@ -1,4 +1,31 @@
 <import src="../../components/account.wxml" />
+<import src="../../components/delete-confirm.wxml" />
+<template name="checklistCard">
+  <view class="swipe-shell">
+    <view wx:if="{{offset < 0}}" class="swipe-delete" catchtap="onDeleteChecklist" data-id="{{item.id}}">删除</view>
+    <view class="swipe-content checklist-card {{item.pinned ? 'pinned' : ''}} {{item._percent === 100 && item._total > 0 ? 'completed' : ''}}"
+      style="transform: translateX({{offset}}px); padding-left: {{16 - offset}}px"
+      bindtouchstart="onSwipeStart" bindtouchmove="onSwipeMove" bindtouchend="onSwipeEnd" bindtouchcancel="onSwipeCancel"
+      bindlongpress="onCardLongPress" catchtap="onChecklistTap" data-id="{{item.id}}" data-pinned="{{item.pinned}}">
+      <view class="card-row">
+        <view class="drag-handle" wx:if="{{editMode}}" hover-class="drag-active" catchtap="stopPropagation" catchlongpress="stopPropagation" catchtouchmove="stopPropagation" catchtouchstart="onDragStart" catchtouchend="onDragEnd" data-index="{{index}}" data-section="{{section}}" data-id="{{item.id}}">
+          <image src="/static/icons/grip-vertical.svg" class="drag-icon-svg" />
+        </view>
+        <view class="card-left">
+          <view class="card-title-row">
+            <image src="/static/icons/pin.svg" class="icon-pin" wx:if="{{item.pinned}}" />
+            <text class="card-title {{item._percent === 100 && item._total > 0 ? 'completed-text' : ''}}">{{item.title}}</text>
+            <text class="card-category-tag {{item._percent === 100 && item._total > 0 ? 'completed-text' : ''}}">{{item._categoryName}}</text>
+          </view>
+          <view class="card-meta-row">
+            <text class="card-time {{item._percent === 100 && item._total > 0 ? 'completed-text' : ''}}">{{item._formattedTime}}</text>
+            <view wx:if="{{item._total > 0}}" class="card-progress-badge {{item._percent === 100 && item._total > 0 ? 'completed-badge' : ''}}">{{item._checked}}/{{item._total}}</view>
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
 <view wx:if="{{singlePage}}" class="intro">
   <view class="intro-title">万物皆可清单</view>
   <view>出门、搬家、采购，把要做的事分组记下，做完一项勾一项。</view>
@@ -9,7 +36,7 @@
     <view><text>•</text>带上雨伞</view>
   </view>
 </view>
-<view wx:else class="page-container">
+<view wx:else class="page-container" bindtap="onCloseSwipe">
   <!-- Header -->
   <view class="header" style="padding-top: {{statusBarHeight + 44}}px">
     <view class="header-row">
@@ -26,7 +53,7 @@
   </view>
 
   <!-- Category tabs -->
-  <scroll-view scroll-x="{{true}}" show-scrollbar="{{false}}" class="tab-bar">
+  <scroll-view scroll-x="{{true}}" show-scrollbar="{{false}}" class="tab-bar" bindscroll="onCloseSwipe">
     <view wx:for="{{categories}}" wx:key="id" class="tab-item {{item.id === activeCategoryId ? 'active' : ''}}" bindtap="onTabTap" data-id="{{item.id}}">
       <text>{{item.name}}</text>
     </view>
@@ -55,24 +82,7 @@
           <text class="toggle-count" wx:if="{{completedCount > 0 && !showCompletedChecklists}}">{{completedCount}}</text>
         </view>
       </view>
-      <view wx:for="{{pinnedChecklists}}" wx:key="id" class="checklist-card pinned {{item._percent === 100 && item._total > 0 ? 'completed' : ''}}" bindlongpress="onCardLongPress" bindtap="onChecklistTap" data-id="{{item.id}}" data-pinned="{{true}}">
-        <view class="card-row">
-          <view class="drag-handle" wx:if="{{editMode}}" hover-class="drag-active" catchtap="stopPropagation" catchlongpress="stopPropagation" catchtouchmove="stopPropagation" catchtouchstart="onDragStart" catchtouchend="onDragEnd" data-index="{{index}}" data-section="pinned" data-id="{{item.id}}">
-            <image src="/static/icons/grip-vertical.svg" class="drag-icon-svg" />
-          </view>
-          <view class="card-left">
-            <view class="card-title-row">
-              <image src="/static/icons/pin.svg" class="icon-pin" wx:if="{{item.pinned}}" />
-              <text class="card-title {{item._percent === 100 && item._total > 0 ? 'completed-text' : ''}}">{{item.title}}</text>
-              <text class="card-category-tag {{item._percent === 100 && item._total > 0 ? 'completed-text' : ''}}">{{item._categoryName}}</text>
-            </view>
-            <view class="card-meta-row">
-              <text class="card-time {{item._percent === 100 && item._total > 0 ? 'completed-text' : ''}}">{{item._formattedTime}}</text>
-              <view wx:if="{{item._total > 0}}" class="card-progress-badge {{item._percent === 100 && item._total > 0 ? 'completed-badge' : ''}}">{{item._checked}}/{{item._total}}</view>
-            </view>
-          </view>
-        </view>
-      </view>
+      <template wx:for="{{pinnedChecklists}}" wx:key="id" is="checklistCard" data="{{item, index, section: 'pinned', editMode, offset: swipeDragId === item.id ? swipeDragX : swipeOpenId === item.id ? -swipeWidth : 0}}" />
       <view wx:if="{{pinnedChecklists.length === 0 && pinnedCompletedCount > 0 && !showCompletedChecklists}}" class="all-completed-hint">
         <text class="hint-text">全部已完成</text>
       </view>
@@ -87,24 +97,7 @@
           <text class="toggle-count" wx:if="{{completedCount > 0 && !showCompletedChecklists}}">{{completedCount}}</text>
         </view>
       </view>
-      <view wx:for="{{normalChecklists}}" wx:key="id" class="checklist-card {{item._percent === 100 && item._total > 0 ? 'completed' : ''}}" bindlongpress="onCardLongPress" bindtap="onChecklistTap" data-id="{{item.id}}" data-pinned="{{false}}">
-        <view class="card-row">
-          <view class="drag-handle" wx:if="{{editMode}}" hover-class="drag-active" catchtap="stopPropagation" catchlongpress="stopPropagation" catchtouchmove="stopPropagation" catchtouchstart="onDragStart" catchtouchend="onDragEnd" data-index="{{index}}" data-section="normal" data-id="{{item.id}}">
-            <image src="/static/icons/grip-vertical.svg" class="drag-icon-svg" />
-          </view>
-          <view class="card-left">
-            <view class="card-title-row">
-              <image src="/static/icons/pin.svg" class="icon-pin" wx:if="{{item.pinned}}" />
-              <text class="card-title {{item._percent === 100 && item._total > 0 ? 'completed-text' : ''}}">{{item.title}}</text>
-              <text class="card-category-tag {{item._percent === 100 && item._total > 0 ? 'completed-text' : ''}}">{{item._categoryName}}</text>
-            </view>
-            <view class="card-meta-row">
-              <text class="card-time {{item._percent === 100 && item._total > 0 ? 'completed-text' : ''}}">{{item._formattedTime}}</text>
-              <view wx:if="{{item._total > 0}}" class="card-progress-badge {{item._percent === 100 && item._total > 0 ? 'completed-badge' : ''}}">{{item._checked}}/{{item._total}}</view>
-            </view>
-          </view>
-        </view>
-      </view>
+      <template wx:for="{{normalChecklists}}" wx:key="id" is="checklistCard" data="{{item, index, section: 'normal', editMode, offset: swipeDragId === item.id ? swipeDragX : swipeOpenId === item.id ? -swipeWidth : 0}}" />
       <view wx:if="{{normalChecklists.length === 0 && normalCompletedCount > 0 && !showCompletedChecklists}}" class="all-completed-hint">
         <text class="hint-text">全部已完成</text>
       </view>
@@ -114,6 +107,12 @@
   <!-- FAB -->
   <view class="fab" bindtap="onCreateChecklist" wx:if="{{!isSearchOpen}}">
     <image src="/static/icons/plus.svg" class="fab-icon-svg" />
+  </view>
+
+  <view wx:if="{{deleteInfo}}" class="overlay sheet-mask" bindtap="onCloseSheet" catchtouchmove="stopPropagation">
+    <view class="sheet" catchtap="stopPropagation">
+      <template is="deleteConfirm" data="{{deleteInfo}}" />
+    </view>
   </view>
 
   <!-- Create dialog overlay -->

@@ -1,0 +1,5 @@
+<template name="deleteConfirm">
+  <view class="modal-title">删除‘{{deleteInfo.title}}’？</view>
+  <view>{{deleteInfo.content}}</view>
+  <view class="delete-actions"><view class="choice" bindtap="onCloseSheet">取消</view><view class="primary delete-confirm" bindtap="onConfirmDelete">{{deleteInfo.button}}</view></view>
+</template>
