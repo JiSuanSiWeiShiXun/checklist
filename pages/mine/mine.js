@@ -25,8 +25,8 @@ Page({
   erase() {
     const key = this.managed;
     wx.showModal({
-      title: '删除云端清单和账号',
-      content: '清单云端账号、清单和分享副本删除后无法恢复。手机清单不变。Hubu 登录统计仍需联系运营方清除。',
+      title: '删除云端清单',
+      content: '云端的清单会删掉，不能恢复。手机里的清单还在，已发给好友的卡片到期前还能打开。',
       confirmText: '删除', confirmColor: '#111111',
       success: async res => {
         if (!res.confirm) return;

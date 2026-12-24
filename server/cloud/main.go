@@ -114,6 +114,28 @@ func (s service) erase(w http.ResponseWriter, r *http.Request, user string) {
 	w.WriteHeader(204)
 }
 
+// Operator erasure also removes snapshots left behind by a self-service deletion.
+func eraseOwner(db *sql.DB, owner string) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Serialize with share preparation, which locks the list row first.
+	if _, err = tx.Exec("DELETE FROM cloud_lists WHERE owner_id=$1", owner); err != nil {
+		return err
+	}
+	if _, err = tx.Exec("DELETE FROM cloud_shares WHERE owner_id=$1", owner); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func cleanupShares(db *sql.DB) error {
+	_, err := db.Exec("DELETE FROM cloud_shares WHERE expires_at<=now()")
+	return err
+}
+
 func main() {
 	dsn := os.Getenv("QINGDAN_DATABASE_URL")
 	if dsn == "" {
@@ -126,14 +148,14 @@ func main() {
 	db.SetMaxOpenConns(8)
 	defer db.Close()
 	if len(os.Args) == 3 && os.Args[1] == "erase" {
-		if _, err = db.Exec("DELETE FROM cloud_lists WHERE owner_id=$1", os.Args[2]); err != nil {
+		if err := eraseOwner(db, os.Args[2]); err != nil {
 			log.Fatal("erase failed")
 		}
 		return
 	}
 	go func() {
 		for {
-			if _, err := db.Exec("DELETE FROM cloud_shares WHERE expires_at<=now()"); err != nil {
+			if err := cleanupShares(db); err != nil {
 				log.Print("cleanup failed")
 			}
 			time.Sleep(time.Minute)

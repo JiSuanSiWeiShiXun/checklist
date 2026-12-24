@@ -6,7 +6,7 @@ CREATE TABLE cloud_lists (
 );
 CREATE TABLE cloud_shares (
     id text PRIMARY KEY,
-    owner_id text NOT NULL REFERENCES cloud_lists ON DELETE CASCADE,
+    owner_id text NOT NULL,
     snapshot json NOT NULL,
     expires_at timestamptz NOT NULL DEFAULT now() + interval '720 hours'
 );

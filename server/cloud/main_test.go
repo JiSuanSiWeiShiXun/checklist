@@ -171,7 +171,7 @@ func TestPostgres(t *testing.T) {
 	if strings.Contains(do("POST", "sync", b, `{"epoch":"`+eb+`","user_id":"test-a"}`, 200), "first") {
 		t.Fatal("cross-user read")
 	}
-	share := `{"epoch":"` + state.Epoch + `","code":"ok","list":{"title":"trip","description":"private","items":[{"title":"bag","children":[{"title":"book","checked":true,"note":"private"}]}]}}`
+	share := `{"epoch":"` + state.Epoch + `","code":"ok","list":{"title":"first","description":"private","items":[{"title":"bag","children":[{"title":"book","checked":true,"note":"private"}]}]}}`
 	do("POST", "share", a, strings.Replace(share, "ok", "blocked", 1), 422)
 	var card struct{ ID string }
 	create := func() string {
@@ -192,11 +192,11 @@ func TestPostgres(t *testing.T) {
 	if db.QueryRow("SELECT count(*) FROM cloud_shares").Scan(&count) != nil || count != 1 {
 		t.Fatal("duplicate shares", count)
 	}
-	do("POST", "share", a, strings.Replace(share, "trip", strings.Repeat("x", 2501), 1), 413)
+	do("POST", "share", a, strings.Replace(share, "first", strings.Repeat("x", 2501), 1), 413)
 	if _, err = db.Exec("INSERT INTO cloud_shares(id,owner_id,snapshot) VALUES ('quota','test-a',to_json(repeat('x',786432)))"); err != nil {
 		t.Fatal(err)
 	}
-	do("POST", "share", a, strings.NewReplacer("ok", "blocked", "trip", "other").Replace(share), 507)
+	do("POST", "share", a, strings.NewReplacer("ok", "blocked", "first", "other").Replace(share), 507)
 	if _, err = db.Exec("DELETE FROM cloud_shares WHERE id='quota'"); err != nil {
 		t.Fatal(err)
 	}
@@ -207,23 +207,37 @@ func TestPostgres(t *testing.T) {
 		t.Fatal("reused a nearly expired card")
 	}
 	body := do("GET", path, "", "", 200)
-	if strings.Contains(body, "private") || strings.Contains(body, "checked") || !strings.Contains(body, "book") {
+	if !strings.Contains(body, "first") || strings.Contains(body, "private") || strings.Contains(body, "checked") || !strings.Contains(body, "book") {
 		t.Fatal(body)
 	}
 	do("GET", "share/"+rand.Text(), "", "", 404)
-	if _, err = db.Exec("UPDATE cloud_shares SET expires_at=now()"); err != nil {
-		t.Fatal(err)
+	changed, _ := json.Marshal(map[string]any{"epoch": ea, "changes": []record{edit(1, "changed")}})
+	if !strings.Contains(do("POST", "sync", a, string(changed), 200), "changed") || do("GET", path, "", "", 200) != body {
+		t.Fatal("editing the original changed the snapshot")
 	}
-	do("GET", path, "", "", 404)
-	path = create()
 	do("DELETE", "account", a, "", 400)
 	do("DELETE", "account", b, ea, 410)
 	do("DELETE", "account", a, ea, 204)
+	if do("GET", path, "", "", 200) != body {
+		t.Fatal("deleting the list changed the snapshot")
+	}
+	do("POST", "share", a, share, 410)
+	if _, err = db.Exec("UPDATE cloud_shares SET expires_at=now() WHERE id=$1", strings.TrimPrefix(path, "share/")); err != nil {
+		t.Fatal(err)
+	}
 	do("GET", path, "", "", 404)
+	if err = cleanupShares(db); err != nil {
+		t.Fatal(err)
+	}
+	if db.QueryRow("SELECT count(*) FROM cloud_shares").Scan(&count) != nil || count != 1 {
+		t.Fatal("cleanup should remove only the expired snapshot")
+	}
+	do("GET", "share/"+card.ID, "", "", 200)
 	do("POST", "sync", a, string(in), 410)
 	do("POST", "sync", a, `{}`, 410)
 	// A delayed delete for the old account cannot remove a reopened account or its shares.
 	next := open(a)
+	do("POST", "share", a, share, 410)
 	share = strings.Replace(share, ea, next, 1)
 	path = create()
 	current := strings.Replace(string(in), ea, next, 1)
@@ -234,6 +248,7 @@ func TestPostgres(t *testing.T) {
 		t.Fatal("new account lost")
 	}
 	do("DELETE", "account", a, next, 204)
+	do("GET", path, "", "", 200)
 	in = []byte(strings.Replace(string(in), ea, eb, 1))
 	// Leave an actual document and live share to verify after pg_restore.
 	state = struct {

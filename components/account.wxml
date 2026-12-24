@@ -5,8 +5,8 @@
         <view class="modal-title">云端清单</view>
         <view>改了清单会自动同步。没网时先存手机，有网再补上。</view>
         <button class="primary secondary" disabled="{{accountBusy}}" bindtap="logout">退出登录</button>
-        <button class="primary secondary" disabled="{{accountBusy}}" bindtap="erase">删除云端清单和账号</button>
-        <view class="hint">两种都不会动这台手机里的清单。</view>
+        <button class="primary secondary" disabled="{{accountBusy}}" bindtap="erase">删除云端清单</button>
+        <view class="hint">退出和删除都不会动这台手机里的清单。</view>
       </block>
       <block wx:else>
         <view class="modal-title">{{account === 'saved' ? '已存好，要登录吗？' : '登录，清单不怕丢'}}</view>
