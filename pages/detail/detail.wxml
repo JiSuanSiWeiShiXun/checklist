@@ -47,15 +47,15 @@
       </view>
       <tree-item wx:else node="{{item}}" tab="{{tab}}" swipeX="{{item.swipeX}}" adding="{{!!addUnder && addUnder.id === item.id}}" bind:toggle="onToggle" bind:collapse="onCollapse"
         bind:add="onAddUnder" bind:edit="onEditItem" bind:condition="onCondition" bind:swipeopen="onSwipeOpen" bind:swipeclose="onSwipeClose" bind:delete="onSwipeDelete" />
-      <view wx:if="{{addUnder && addUnder.id === item.id}}" class="inline-input">
+      <view wx:if="{{addUnder && addUnder.inline && addUnder.id === item.id}}" class="inline-input">
         <template is="addItem" data="{{newItemTitle, focusInput, addUnder}}" />
       </view>
     </block>
     <view wx:if="{{tab === 'arrive'}}" class="primary finish" bindtap="onSummary">搬完了</view>
   </view>
 
-  <view wx:if="{{!addUnder}}" class="bottom-input {{keyboardHeight ? 'typing' : ''}}">
-    <template is="addItem" data="{{newItemTitle, focusInput, tab, move}}" />
+  <view wx:if="{{!addUnder || !addUnder.inline}}" class="bottom-input {{keyboardHeight ? 'typing' : ''}}">
+    <template is="addItem" data="{{newItemTitle, focusInput, addUnder, tab, move}}" />
   </view>
   <view wx:if="{{undoToast}}" class="undo-toast"><text>{{undoToast}}</text><text class="undo" bindtap="onUndoDelete">撤销</text></view>
 

@@ -500,6 +500,7 @@ test('real b07abe8 round trip: open, edit, delete, create, re-upgrade; no metada
 
 test('copied metadata cannot grant a new id the source version, and missing delete journal only restores', async () => {
   const rows=remote(); await cloud.login();
+  wx.showToast = () => {};
   phone.checklists.push({...clone(phone.checklists[0]),id:'copy'});
   await cloud.sync(); assert.equal(calls.at(-1).data.changes[0].version,0); assert.equal(rows.get('copy').version,1);
   const store=wx.setStorageSync;
@@ -645,6 +646,28 @@ test('home records only the edited list and emits an explicit tombstone on confi
   assert.deepEqual(calls.at(-1).data.changes.map(c => [c.id,c.data]), [['b',null]]);
 });
 
+test('home warns when a whole-list delete journal fails, still commits locally and schedules sync', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  phone.phase3_migrated = true;
+  const rows = remote(); await cloud.login();
+  const p = page('index'), store = wx.setStorageSync, toasts = [];
+  wx.showToast = o => toasts.push(o.title);
+  wx.showModal = o => o.success({ confirm: true });
+  p.onShow(); global.getCurrentPages = () => [p];
+  wx.setStorageSync = (k, v) => { if (k === 'cloudDeletes') throw Error('disk full'); store(k, v); };
+  p.onDeleteChecklist({ currentTarget: { dataset: { id: 'b' } } });
+  assert(!lists().some(list => list.id === 'b'));
+  assert.deepEqual(toasts, ['云端没删掉，清单可能会回来，请再删一次']);
+  wx.setStorageSync = store;
+  t.mock.timers.tick(500); await tick();
+  assert.deepEqual(calls.at(-1).data.changes, []);
+  assert(p.data.checklists.some(list => list.id === 'b'));
+  p.onDeleteChecklist({ currentTarget: { dataset: { id: 'b' } } });
+  t.mock.timers.tick(500); await tick();
+  assert.equal(rows.get('b').data, null);
+  assert.equal(toasts.length, 1);
+});
+
 test('failed second deletion keeps the first undo, failed undo renews six seconds', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   phone.checklists[0].items.push({ id: 'd', title: '杯子' });
@@ -675,6 +698,47 @@ test('undo reads the latest cloud body while an inline draft is pending', async 
   assert.equal(p.list.description, '同步来的说明'); assert.equal(p.list.items[0].id, 'c');
   p.onAddItem(); await cloud.sync(); assert.equal(rows.size, 2);
   assert.equal(rows.get('a').data.items[1].children[0].title, '草稿');
+  p.onHide();
+});
+
+test('undo preserves a nested draft target when another phone collapses its ancestor', async () => {
+  phone.checklists[0].items.push({ id: 'p', title: '外组', isGroup: true, children: [
+    { id: 'g', title: '目标组', isGroup: true, children: [{ id: 'd', title: '原物品' }] },
+  ] });
+  const rows = remote(); await cloud.login(); const p = detail();
+  wx.showToast = () => {};
+  p.onSwipeDelete({ detail: { id: 'c' } }); await cloud.sync();
+  p.onAddUnder({ detail: { id: 'g' } });
+  assert.equal(p.data.addUnder.inline, true);
+  p.onNewItemInput({ detail: { value: '草稿' } });
+  const incoming = clone(rows.get('a').data.items);
+  incoming[0].collapsed = true;
+  other(rows, { items: incoming }); await cloud.sync();
+  p.onUndoDelete();
+  assert.equal(p.data.newItemTitle, '草稿');
+  assert.deepEqual(p.data.addUnder, { id: 'g', title: '目标组', inline: false });
+  assert(!p.data.rows.some(row => row.id === 'g'));
+  p.onAddItem(); await cloud.sync();
+  const roots = rows.get('a').data.items;
+  assert.deepEqual(roots.map(item => item.id), ['c', 'p']);
+  assert.equal(roots[1].collapsed, true);
+  assert.deepEqual(roots[1].children[0].children.map(item => item.title), ['原物品', '草稿']);
+  p.onHide();
+});
+
+test('group confirmation closes and returns home when the checklist was deleted remotely', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  phone.checklists[0].items = [{ id: 'g', title: '组', children: phone.checklists[0].items }];
+  const rows = remote(); await cloud.login(); const p = detail(), toasts = [];
+  let returned = 0;
+  wx.showToast = o => toasts.push(o.title); wx.navigateBack = () => returned++;
+  p.onSwipeDelete({ detail: { id: 'g' } }); assert.equal(p.data.sheet, 'deleteConfirm');
+  other(rows, null); await cloud.sync();
+  p.onConfirmDelete(); p.onConfirmDelete();
+  assert.equal(p.data.sheet, ''); assert.deepEqual(toasts, ['清单不存在了']);
+  t.mock.timers.tick(1500); assert.equal(returned, 1);
+  assert(!lists().some(list => list.id === 'a'));
+  assert.equal(rows.get('a').data, null);
   p.onHide();
 });
 

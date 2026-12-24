@@ -91,8 +91,9 @@ function commit(epoch, rows, previous) {
     // restore a deleted checklist on sync, but cannot undo this local save.
     try {
       if (!same(wx.getStorageSync('cloudDeletes') || '', journal)) wx.setStorageSync('cloudDeletes', journal);
-    } catch (_) {}
+    } catch (_) { return false; }
   }
+  return true;
 }
 
 // Only objects handed to an editor by this store carry proof of what it saw.
@@ -144,10 +145,11 @@ function writeChecklists({ seen, edit, create, remove, deleting, reorder }) {
   }
   const next = [...current.values()];
   if (rank) next.sort((a, b) => rank.get(a.id) - rank.get(b.id));
-  commit(epoch, next, rows);
+  const journalSaved = commit(epoch, next, rows);
   // A committed editor cannot submit its old form twice.
   if (seen) for (const list of seen) if (used.has(originals.get(list))) originals.delete(list);
   if (module.exports.onWrite) module.exports.onWrite();
+  if (remove && !journalSaved) wx.showToast({ title: '云端没删掉，清单可能会回来，请再删一次', icon: 'none', duration: 3000 });
   return saved.map(r => expose(epoch, r));
 }
 

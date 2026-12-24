@@ -122,10 +122,13 @@ Page({
     this.list = list;
     const view = items.view(list, tab, this.folded);
     view.rows = view.rows.map(row => ({ ...row, swipeX: this._swipeOpenId === row.id ? -80 : 0 }));
-    const target = this.data.addUnder && view.rows.find(row => row.id === this.data.addUnder.id);
+    const target = this.data.addUnder && items.locate(list.items, this.data.addUnder.id);
+    const addUnder = target && (tab === '' || tab === 'sort') ? {
+      id: target.node.id, title: target.node.title, inline: view.rows.some(row => row.id === target.node.id),
+    } : null;
     this.setData({
       title: list.title, description: list.description || '', move: list.move || null, tab,
-      addUnder: target && (tab === '' || tab === 'sort') ? { id: target.id, title: target.title } : null,
+      addUnder,
       ...view,
     });
   },
@@ -227,7 +230,7 @@ Page({
   onKeyboard(e) {
     const height = e.detail.height || 0;
     this.setData({ keyboardHeight: height }, () => {
-      if (!this.data.addUnder) return;
+      if (!this.data.addUnder || !this.data.addUnder.inline) return;
       // Only reveal the inline field if it would actually be covered.
       const query = wx.createSelectorQuery();
       query.select('.inline-input').boundingClientRect();
@@ -246,7 +249,7 @@ Page({
     const { node } = items.locate(this.list.items, id);
     const tab = this.data.tab ? 'sort' : '';
     if (tab !== this.data.tab && !this._change(list => { list.move.tab = tab; }, tab)) return;
-    this.setData({ addUnder: { id, title: node.title }, sheet: '', focusInput: true });
+    this.setData({ addUnder: { id, title: node.title, inline: this.data.rows.some(row => row.id === id) }, sheet: '', focusInput: true });
   },
 
   onAddItem(e) {
@@ -355,8 +358,14 @@ Page({
     const info = this.data.deleteInfo;
     if (this.data.sheet !== 'deleteConfirm' || !info) return;
     try {
-      const latest = this._findList(readChecklists());
-      const found = items.locate(latest.items, info.id);
+      const latest = readChecklists().find(list => list.id === this.listId);
+      if (!latest) {
+        this.onCloseSheet();
+        wx.showToast({ title: '清单不存在了', icon: 'none' });
+        setTimeout(() => wx.navigateBack(), 1500);
+        return;
+      }
+      const found = items.locate(latest.items || [], info.id);
       if (found) {
         const current = this._deleteInfo(found.node);
         if (current.count !== info.count || current.groups !== info.groups) {
