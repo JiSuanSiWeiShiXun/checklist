@@ -72,10 +72,11 @@ page.onRegroup(event({ id: '厨房' }));
 assert.equal(node('厨房').children[2].title, '书桌');
 assert.equal(node(added[0].id).note, '原备注');
 page.onDeleteItem();
-dialog.success({ confirm: false });
+assert(!node(added[0].id));
+assert.match(page.data.undoToast, /已删除/);
+page.onUndoDelete();
 assert(node(added[0].id));
 page.onDeleteItem();
-dialog.success({ confirm: true });
 assert(!node(added[0].id));
 page.onEditItem(tap('客厅'));
 page.onRegroup(event({ id: '客厅' }));
@@ -225,3 +226,61 @@ for (const title of ['桌子', '柜子', '椅子', '凳子', '茶几']) {
 page.onBlur();
 assert.equal(page.data.focusInput, false);
 console.log('PASS 连续确认五次，保存最终输入并留在原组');
+
+// Deletion uses the same persisted write path for direct rows, groups and undo.
+const deleteFixture = () => ({ id: 'delete-list', title: '删除测试', description: '', items: [
+  item('one'),
+  { id: 'empty', title: '空组', isGroup: true, children: [], collapsed: false },
+  { id: 'group', title: '组', children: [
+    { id: 'nested', title: '内组', children: [item('a'), item('b')] },
+    item('c'),
+  ], collapsed: false },
+  item('after'),
+] });
+const resetDelete = () => { stored = [deleteFixture()]; page.onLoad({ id: 'delete-list' }); page.onShow(); };
+resetDelete();
+page.onSwipeOpen(tap('group'));
+assert.equal(row('group').swipeX, -80); assert.equal(row('after').swipeX, 0);
+page.onSwipeOpen(tap('after'));
+assert.equal(row('group').swipeX, 0); assert.equal(row('after').swipeX, -80);
+page.onPageScroll(); assert.equal(row('after').swipeX, 0);
+page.onSwipeDelete(tap('one')); assert(!node('one')); page.onUndoDelete(); assert(node('one'));
+
+resetDelete();
+page.onEditItem(tap('one')); page.onDeleteItem();
+assert(!node('one')); assert.match(page.data.undoToast, /已删除/);
+page.onUndoDelete(); assert(node('one'));
+page.onEditItem(tap('empty')); page.onDeleteItem();
+assert(!node('empty')); page.onUndoDelete(); assert(node('empty'));
+page.onEditItem(tap('group')); page.onDeleteItem();
+assert.equal(page.data.sheet, 'deleteConfirm');
+assert.equal(page.data.deleteInfo.title, '组');
+assert.match(page.data.deleteInfo.content, /里面的 3 件、1 个小组会一起删掉：a、b、c。/);
+page.onConfirmDelete(); assert(!node('group')); page.onUndoDelete();
+assert.deepEqual(node('group').children.map(n => n.id), ['nested', 'c']);
+
+resetDelete();
+page.onEditItem(tap('one')); page.onDeleteItem();
+page.onEditItem(tap('after')); page.onItemInput(event({ field: 'note' }, '保留这项'));
+page.onUndoDelete(); assert.equal(node('after').note, '保留这项'); assert(node('one'));
+
+resetDelete();
+page.onEditItem(tap('one')); page.onDeleteItem();
+stored[0].description = '同步来的说明'; page.onShow();
+page.onUndoDelete(); assert.equal(stored[0].description, '同步来的说明'); assert(node('one'));
+
+resetDelete();
+page.onEditItem(tap('one')); page.onDeleteItem();
+page.onEditItem(tap('after')); page.onDeleteItem();
+assert(!node('one')); assert(!node('after')); page.onUndoDelete();
+assert(!node('one')); assert(node('after'));
+
+resetDelete();
+page.onEditItem(tap('a')); page.onDeleteItem();
+stored[0].items = stored[0].items.filter(n => n.id !== 'group'); page.onShow();
+page.onUndoDelete(); assert(node('a')); assert.equal(stored[0].items[0].id, 'a');
+
+resetDelete();
+page.onEditItem(tap('one')); page.onDeleteItem(); page.onUnload(); page.onUndoDelete();
+assert(!node('one'));
+console.log('PASS 单件、空组、多层计数、撤销位置与并发改动保护');

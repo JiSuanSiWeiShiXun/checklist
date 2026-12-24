@@ -126,7 +126,12 @@ for (const field of ['title', 'item', 'delete']) test(`stale ${field} editor nev
     p.onEditChecklist(); p.data.editTitle = '改名'; save = () => p.onConfirmEdit();
   } else {
     p.onEditItem({ detail: { id: 'c' } });
-    if (field === 'delete') { wx.showModal = o => { save = () => o.success({confirm:true}); }; p.onDeleteItem(); }
+    if (field === 'delete') {
+      p.list.items[0].isGroup = true;
+      p.list.items[0].children = [{ id: 'child', title: '书', checked: true }];
+      p.onDeleteItem();
+      save = () => p.onConfirmDelete();
+    }
     else save = () => p.onItemInput({ currentTarget: { dataset: {field:'title'} }, detail: { value:'新书' } });
   }
   other(rows, { description: '别处改的' }); await cloud.sync(); p.onShow(); save(); await cloud.sync();

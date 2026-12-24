@@ -61,6 +61,11 @@
 .stat { flex: 1; font-size: 13px; }
 .stat view { font-size: 24px; font-weight: 800; }
 .names { margin: 12px 0; word-break: break-all; }
+.delete-actions { display: flex; gap: 10px; margin-top: 18px; }
+.delete-actions > view { flex: 1; }
+.delete-confirm { margin: 0; }
+.undo-toast { position: fixed; left: 16px; right: 16px; bottom: calc(78px + env(safe-area-inset-bottom) + var(--keyboard)); z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 8px 12px; background: #111; color: #fff; }
+.undo-toast .undo { flex: none; color: var(--yellow); font-weight: 700; }
 .name-row { display: flex; align-items: end; gap: 8px; margin: 14px 0 4px; }
 .name-field { flex: 1; min-width: 0; }
 .name-input { width: 100%; margin-top: 6px; }

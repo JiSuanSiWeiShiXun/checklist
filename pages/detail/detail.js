@@ -106,6 +106,7 @@ Page({
   _render(list, tab) {
     this.list = list;
     const view = items.view(list, tab, this.folded);
+    view.rows = view.rows.map(row => ({ ...row, swipeX: this._swipeOpenId === row.id ? -80 : 0 }));
     const target = this.data.addUnder && view.rows.find(row => row.id === this.data.addUnder.id);
     this.setData({
       title: list.title, description: list.description || '', move: list.move || null, tab,
@@ -137,11 +138,16 @@ Page({
   },
 
   onBack() { wx.navigateBack(); },
+  onHide() { this._clearUndo(); this._closeSwipe(); },
+  onUnload() { this._clearUndo(); },
+  onPageScroll() { this._closeSwipe(); },
+  onPageTap() { this._closeSwipe(); },
   stopPropagation() {},
   onCloseSheet() { this.setData({ sheet: '' }); },
   onMore() { this.setData({ sheet: 'more' }); },
 
   onMove() {
+    this._closeSwipe();
     const tab = this.list.move ? this.list.move.tab : 'sort';
     this._change(list => {
       if (!list.move) list.move = { tab, box: '单独搬', boxes: ['单独搬'] };
@@ -150,10 +156,12 @@ Page({
 
   onTab(e) {
     const { tab } = e.currentTarget.dataset;
+    this._closeSwipe();
     if (this._change(list => { list.move.tab = tab; }, tab)) wx.pageScrollTo({ scrollTop: 0, duration: 0 });
   },
 
   onPause() {
+    this._closeSwipe();
     this.onCloseSheet();
     this._render(this.list, '');
     wx.pageScrollTo({ scrollTop: 0, duration: 0 });
@@ -232,6 +240,23 @@ Page({
     if (saved && checked) vibrateOnCheck();
   },
 
+  onSwipeOpen(e) {
+    if (this.data.tab || this.data.sheet) return this._closeSwipe();
+    const id = e.detail.id;
+    this._swipeOpenId = id;
+    this.setData({ rows: this.data.rows.map(row => ({ ...row, swipeX: row.id === id ? -80 : 0 })) });
+  },
+  onSwipeClose() { this._closeSwipe(); },
+  onSwipeDelete(e) {
+    this._closeSwipe();
+    this._requestDelete(e.detail.id);
+  },
+  _closeSwipe() {
+    if (!this._swipeOpenId && !this.data.rows.some(row => row.swipeX)) return;
+    this._swipeOpenId = null;
+    if (this.data.rows.length) this.setData({ rows: this.data.rows.map(row => ({ ...row, swipeX: 0 })) });
+  },
+
   onCollapse(e) {
     this._change(list => {
       const { node } = items.locate(list.items, e.detail.id);
@@ -279,21 +304,62 @@ Page({
     }
   },
 
-  onDeleteItem() {
+  onDeleteItem() { this._requestDelete(this.data.editing.id); },
+  _requestDelete(id) {
+    if (!this.list) return;
+    const found = items.locate(this.list.items, id);
+    if (!found) return;
+    const node = found.node;
+    const leaves = items.leaves([node]);
+    if (!items.group(node) || !leaves.length) return this._performDelete(id);
+    let groups = 0;
+    const countGroups = children => (children || []).reduce((count, child) => count + (items.group(child) ? 1 + countGroups(child.children) : 0), 0);
+    groups = countGroups(node.children);
+    const names = leaves.slice(0, 3).map(item => share.truncate(item.title, 16)).join('、') + (leaves.length > 3 ? '等' : '');
+    const content = groups ? `里面的 ${leaves.length} 件、${groups} 个小组会一起删掉：${names}。` : `里面的 ${leaves.length} 件会一起删掉：${names}。`;
+    this.setData({ sheet: 'deleteConfirm', deleteInfo: { id, title: share.truncate(node.title, 20), content, button: `删除 ${leaves.length} 件` } });
+  },
+  onConfirmDelete() {
+    if (this.data.deleteInfo) this._performDelete(this.data.deleteInfo.id);
+  },
+  _performDelete(id) {
+    this._clearUndo();
     const seen = this.list;
-    const { id } = this.data.editing;
-    const { node } = items.locate(this.list.items, id);
-    wx.showModal({
-      confirmColor: '#111111',
-      title: '删除项目',
-      content: `删除「${node.title}」${items.group(node) ? '和下面的所有项目' : ''}？`,
-      confirmText: '删除',
-      success: res => {
-        if (res.confirm && this._change(list => {
-          items.detach(items.locate(list.items, id));
-        }, this.data.tab, seen, true)) this.onCloseSheet();
-      },
-    });
+    const found = seen && items.locate(seen.items, id);
+    if (!found) return;
+    const removed = JSON.parse(JSON.stringify(found.node));
+    const parentId = found.parent ? found.parent.id : '';
+    const index = found.siblings.indexOf(found.node);
+    if (!this._change(list => { items.detach(items.locate(list.items, id)); }, this.data.tab, seen, true)) return;
+    this.onCloseSheet();
+    const leaves = items.leaves([removed]);
+    const text = items.group(removed) ? `已删除‘${share.truncate(removed.title, 20)}’，共 ${leaves.length} 件` : `已删除‘${share.truncate(removed.title, 20)}’`;
+    this._showUndo(text, { node: removed, parentId, index });
+  },
+  _showUndo(text, undo) {
+    if (this._undoTimer) clearTimeout(this._undoTimer);
+    this.setData({ undoToast: text });
+    this._undoDelete = undo;
+    this._undoTimer = setTimeout(() => this._clearUndo(), 6000);
+  },
+  _clearUndo() {
+    if (this._undoTimer) clearTimeout(this._undoTimer);
+    this._undoTimer = null;
+    this._undoDelete = null;
+    if (this.data.undoToast) this.setData({ undoToast: '' });
+  },
+  onUndoDelete() {
+    const undo = this._undoDelete;
+    if (!undo || !this.list) return this._clearUndo();
+    const seen = this.list;
+    const restored = JSON.parse(JSON.stringify(undo.node));
+    if (!this._change(list => {
+      if (items.locate(list.items, restored.id)) return false;
+      const parent = undo.parentId && items.locate(list.items, undo.parentId);
+      const target = parent && items.group(parent.node) ? (parent.node.children || (parent.node.children = [])) : list.items;
+      target.splice(Math.min(undo.index, target.length), 0, restored);
+    }, this.data.tab, seen, true)) return;
+    this._clearUndo();
   },
 
   onEditChecklist() {
