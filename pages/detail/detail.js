@@ -21,8 +21,31 @@ Page({
     this.afterLogin();
   },
   afterLogin() {
-    this.setData({ sheet: 'share', notes: false, shareCount: items.leaves(this.list.items).length });
+    let name = '';
+    try { name = wx.getStorageSync('shareSenderName') || ''; } catch (_) {}
+    const sdk = (wx.getDeviceInfo && wx.getDeviceInfo().SDKVersion) || '';
+    const parts = sdk.split('.').map(Number);
+    const nicknameInput = parts.length >= 2 && (parts[0] > 2 || parts[0] === 2 && parts[1] >= 21);
+    this.setData({ sheet: 'share', notes: false, senderName: name, nameInputType: nicknameInput ? 'nickname' : 'text', shareCount: items.leaves(this.list.items).length });
     this.prepareCard();
+  },
+  onNameInput(e) { this.setData({ senderName: e.detail.value || '' }); },
+  onNameBlur(e) {
+    const name = String((e && e.detail && e.detail.value) || this.data.senderName || '').trim();
+    this.setData({ senderName: name });
+    try { wx.setStorageSync('shareSenderName', name); } catch (_) {}
+    if (this._namePrepared !== name) { this._namePrepared = name; this.prepareCard(); }
+  },
+  onNicknameReview(e) {
+    if (!e || !e.detail || e.detail.pass !== false) return;
+    this.setData({ senderName: '' });
+    try { wx.setStorageSync('shareSenderName', ''); } catch (_) {}
+    if (this._namePrepared !== '') { this._namePrepared = ''; this.prepareCard(); }
+  },
+  onClearName() {
+    this.setData({ senderName: '' });
+    try { wx.setStorageSync('shareSenderName', ''); } catch (_) {}
+    if (this._namePrepared !== '') { this._namePrepared = ''; this.prepareCard(); }
   },
   toggleNotes(e) { this.setData({ notes: e.detail.value }); this.prepareCard(); },
   // WeChat falls back to the default card after three seconds. Never enable
@@ -33,11 +56,11 @@ Page({
     this.card = null;
     this.setData({ ready: false, shareError: '' });
     try {
-      const { copy, path } = await share.create(list, notes);
+      const { copy, path } = await share.create(list, notes, this.data.senderName);
       const leaves = items.leaves(copy.items);
-      const imageUrl = await share.preview(leaves);
+      const imageUrl = await share.preview(leaves, { title: copy.title, count: leaves.length });
       if (request !== this.cardRequest || this.data.sheet !== 'share') return;
-      this.card = { title: `${copy.title}，共 ${leaves.length} 件`, path, imageUrl };
+      this.card = { title: share.cardTitle(copy.title, leaves.length, copy.name), path, imageUrl };
       this.setData({ ready: true });
     } catch (e) {
       const errors = { 413: '内容太长，暂时发不了', 507: '分享空间已满，请稍后再试' };
@@ -52,7 +75,7 @@ Page({
     title: '', description: '', rows: [], statusBarHeight: 0,
     tab: '', move: null, sheet: '', destinations: items.destinations,
     newItemTitle: '', addUnder: null, focusInput: false, keyboardHeight: 0, newBox: '',
-    showEditDialog: false, editTitle: '', editDescription: '',
+    showEditDialog: false, editTitle: '', editDescription: '', senderName: '', nameInputType: 'text',
   },
 
   onLoad({ id }) {

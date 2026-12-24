@@ -61,3 +61,7 @@
 .stat { flex: 1; font-size: 13px; }
 .stat view { font-size: 24px; font-weight: 800; }
 .names { margin: 12px 0; word-break: break-all; }
+.name-row { display: flex; align-items: end; gap: 8px; margin: 14px 0 4px; }
+.name-field { flex: 1; min-width: 0; }
+.name-input { width: 100%; margin-top: 6px; }
+.clear-name { min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; color: #666; }

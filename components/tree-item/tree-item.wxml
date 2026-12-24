@@ -1,9 +1,9 @@
 <view class="tree-row {{node.group ? 'group' : ''}} {{adding ? 'adding' : ''}}" style="padding-left: {{(tab === 'sort' ? 24 : 12) + node.depth * 32}}rpx" bind:longpress="onEdit" bind:tap="onTap">
-  <view wx:if="{{!tab && node.group}}" class="tree-icon" data-action="collapse" catch:tap="onTap">
+  <view wx:if="{{!readonly && !tab && node.group}}" class="tree-icon" data-action="collapse" catch:tap="onTap">
     <image src="/static/icons/chevron-right.svg" class="chevron-svg {{node.collapsed ? '' : 'open'}}" />
   </view>
-  <view wx:elif="{{!tab}}" class="tree-icon"></view>
-  <view wx:if="{{tab !== 'sort' || (node.destination && node.destination !== '带走')}}" class="check-target" data-action="toggle" catch:tap="onTap">
+  <view wx:elif="{{!tab || readonly}}" class="tree-icon"></view>
+  <view wx:if="{{(readonly && !node.group) || tab !== 'sort' || (node.destination && node.destination !== '带走')}}" class="check-target" data-action="toggle" catch:tap="onTap">
     <view class="checkbox-box {{node.checked ? 'checked' : ''}} {{node.indeterminate ? 'indeterminate' : ''}}">
       <image wx:if="{{node.checked}}" src="/static/icons/check.svg" class="check-svg" />
       <view wx:elif="{{node.indeterminate}}" class="indeterminate-mark"></view>

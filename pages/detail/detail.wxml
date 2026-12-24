@@ -99,7 +99,13 @@
       </block>
       <block wx:elif="{{sheet === 'share'}}">
         <view class="modal-title">发给好友</view>
-        <view>好友会得到一份全新的“{{title}}”，共 {{shareCount}} 件，都没打勾。</view>
+        <view>“{{title}}”，共 {{shareCount}} 件，不带打勾。</view>
+        <view class="name-row">
+          <view class="name-field"><view>你的名字 <text class="hint">选填</text></view>
+            <input class="modal-input name-input" type="{{nameInputType}}" value="{{senderName}}" maxlength="40" placeholder="名字" bindinput="onNameInput" bindblur="onNameBlur" bind:nicknamereview="onNicknameReview" />
+          </view>
+          <view class="clear-name" bindtap="onClearName">清空</view>
+        </view>
         <view class="cloud-row">
           <view>备注也一起发<view class="hint">可能有价格、型号</view></view>
           <switch checked="{{notes}}" bindchange="toggleNotes" color="#ffd21f" aria-label="备注也一起发" />

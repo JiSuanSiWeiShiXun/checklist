@@ -414,6 +414,13 @@ test('share projection recursively drops note, description, IDs, moving details 
   assert.equal(copy.description,'private');assert.notEqual(copy.id,source.id);
   const leaf=copy.items[0].children[0];assert.equal(leaf.note,'自用');assert.equal(leaf.checked,false);assert.notEqual(leaf.id,'c');
 });
+test('share names are optional, grapheme-safe in cards and part of the prepared payload',()=>{
+  const source = { title: '旅行🧳清单', items: [] };
+  assert.equal(project(source, false).name, undefined);
+  assert.equal(require('../utils/share').cardTitle(source.title, 0), '旅行🧳清单，共 0 件');
+  assert.match(require('../utils/share').cardTitle('很长很长很长很长很长很长很长很长很长很长', 3, '小王🧳很长很长很长'), /^小王🧳很长/);
+  assert(!require('../utils/share').truncate('😀😀😀', 2).includes('�'));
+});
 test('sender must opt in; a late note-inclusive response cannot override the current card or menu',async()=>{
   const p=page('detail');p.list=old[0];p.onSend();assert.equal(p.data.account,'login');assert.equal(logins,0);
   remote();await cloud.login();const queue=[];handler=o=>queue.push(o);

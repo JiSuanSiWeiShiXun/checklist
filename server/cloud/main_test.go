@@ -171,7 +171,7 @@ func TestPostgres(t *testing.T) {
 	if strings.Contains(do("POST", "sync", b, `{"epoch":"`+eb+`","user_id":"test-a"}`, 200), "first") {
 		t.Fatal("cross-user read")
 	}
-	share := `{"epoch":"` + state.Epoch + `","code":"ok","list":{"title":"first","description":"private","items":[{"title":"bag","children":[{"title":"book","checked":true,"note":"private"}]}]}}`
+	share := `{"epoch":"` + state.Epoch + `","code":"ok","list":{"title":"first","name":"  小王  ","description":"private","items":[{"title":"bag","children":[{"title":"book","checked":true,"note":"private"}]}]}}`
 	do("POST", "share", a, strings.Replace(share, "ok", "blocked", 1), 422)
 	var card struct{ ID string }
 	create := func() string {
@@ -207,9 +207,11 @@ func TestPostgres(t *testing.T) {
 		t.Fatal("reused a nearly expired card")
 	}
 	body := do("GET", path, "", "", 200)
-	if !strings.Contains(body, "first") || strings.Contains(body, "private") || strings.Contains(body, "checked") || !strings.Contains(body, "book") {
+	if !strings.Contains(body, `"name":"小王"`) || !strings.Contains(body, "first") || strings.Contains(body, "private") || strings.Contains(body, "checked") || !strings.Contains(body, "book") {
 		t.Fatal(body)
 	}
+	do("POST", "share", a, strings.Replace(share, `"name":"  小王  "`, `"name":"坏\n名字"`, 1), 400)
+	do("POST", "share", a, strings.Replace(share, `"name":"  小王  "`, `"name":"`+strings.Repeat("长", 41)+`"`, 1), 400)
 	do("GET", "share/"+rand.Text(), "", "", 404)
 	changed, _ := json.Marshal(map[string]any{"epoch": ea, "changes": []record{edit(1, "changed")}})
 	if !strings.Contains(do("POST", "sync", a, string(changed), 200), "changed") || do("GET", path, "", "", 200) != body {

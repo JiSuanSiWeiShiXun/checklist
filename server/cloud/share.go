@@ -24,6 +24,7 @@ type item struct {
 }
 type snapshot struct {
 	Title       string `json:"title"`
+	Name        string `json:"name,omitempty"`
 	Description string `json:"description,omitempty"`
 	Items       []item `json:"items"`
 }
@@ -37,10 +38,16 @@ func (s service) share(w http.ResponseWriter, r *http.Request, user string) {
 	if !read(w, r, &in) {
 		return
 	}
+	rawName := in.List.Name
+	if utf8.RuneCountInString(rawName) > 40 || strings.IndexFunc(rawName, func(r rune) bool { return r < 0x20 || r == 0x7f || r == 0x2028 || r == 0x2029 }) >= 0 {
+		w.WriteHeader(400)
+		return
+	}
+	in.List.Name = strings.TrimSpace(rawName)
 	if !in.Notes {
 		in.List.Description = ""
 	}
-	text := []string{in.List.Title, in.List.Description}
+	text := []string{in.List.Title, in.List.Name, in.List.Description}
 	var walk func([]item, int) bool
 	walk = func(items []item, depth int) bool {
 		if depth > 64 {
