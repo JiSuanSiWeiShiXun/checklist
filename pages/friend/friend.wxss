@@ -2,8 +2,6 @@
 .friend-head { background: var(--yellow); padding: 18px 16px 12px; border-bottom: var(--outline); }
 .friend-title { font-size: 24px; font-weight: 800; word-break: break-all; }
 .friend-count { margin-top: 4px; font-size: 16px; font-weight: 700; }
-.friend-list .tree-row { padding-right: 16px; }
-.friend-list .tree-label { padding-top: 11px; padding-bottom: 11px; }
 .friend-footer { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: #fff; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: var(--outline); }
 .friend-footer .primary { margin: 0; }
 .friend-home { margin: 20px 16px calc(20px + env(safe-area-inset-bottom)); }

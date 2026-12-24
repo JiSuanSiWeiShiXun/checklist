@@ -1,13 +1,13 @@
 Component({
   properties: { node: Object, tab: String, adding: Boolean, readonly: Boolean, swipeX: { type: Number, value: 0 } },
+  data: { dragging: false, dragX: 0 },
   observers: {
-    swipeX(value) { if (value === 0 && this.data.swipeOpened) this.setData({ swipeOpened: false }); },
+    swipeX() { if (this.data.dragging) this.setData({ dragging: false }); },
   },
   methods: {
     onTap(e) {
       const { node, tab } = this.data;
-      if (this.data.swipeOpened) {
-        this.setData({ swipeOpened: false });
+      if (this.data.swipeX) {
         this.triggerEvent('swipeclose', { id: node.id });
         return;
       }
@@ -15,26 +15,51 @@ Component({
         this.triggerEvent('hint', { id: node.id });
         return;
       }
+      if (!tab) this.triggerEvent('swipeclose', { id: node.id });
       const action = e.currentTarget.dataset.action || (tab === 'sort' ? 'edit' : 'toggle');
       this.triggerEvent(action, { id: node.id, destinationOnly: !!e.currentTarget.dataset.destination });
     },
     onEdit() {
       if (this.data.readonly) return;
+      if (!this.data.tab) this.triggerEvent('swipeclose', { id: this.data.node.id });
       this.triggerEvent('edit', { id: this.data.node.id });
     },
-    onSwipeChange(e) {
-      const x = Number(e.detail.x) || 0;
-      if (x <= -40 && !this.data.swipeOpened) {
-        this.setData({ swipeOpened: true });
-        this.triggerEvent('swipeopen', { id: this.data.node.id });
-      } else if (x > -10 && this.data.swipeOpened) {
-        this.setData({ swipeOpened: false });
-        this.triggerEvent('swipeclose', { id: this.data.node.id });
+    onSwipeStart(e) {
+      const touch = e.touches[0];
+      this._gesture = { x: touch.clientX, y: touch.clientY, startX: this.data.swipeX };
+    },
+    onSwipeMove(e) {
+      const gesture = this._gesture;
+      if (!gesture || gesture.direction === 'vertical') return;
+      const touch = e.touches[0];
+      const dx = touch.clientX - gesture.x, dy = touch.clientY - gesture.y;
+      if (!gesture.direction) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
+        gesture.direction = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'horizontal' : 'vertical';
+        if (gesture.direction === 'vertical') {
+          if (this.data.swipeX) this.triggerEvent('swipeclose', { id: this.data.node.id });
+          return;
+        }
+        if (!gesture.startX) this.triggerEvent('swipeclose', { id: this.data.node.id });
+      }
+      gesture.dragX = Math.max(-80, Math.min(0, gesture.startX + dx));
+      const now = Date.now();
+      if (!gesture.lastUpdate || now - gesture.lastUpdate >= 32) {
+        gesture.lastUpdate = now;
+        if (!this.data.dragging || this.data.dragX !== gesture.dragX) {
+          this.setData({ dragging: true, dragX: gesture.dragX });
+        }
       }
     },
     onSwipeEnd() {
-      if (!this.data.swipeOpened) this.triggerEvent('swipeclose', { id: this.data.node.id });
+      const gesture = this._gesture;
+      this._gesture = null;
+      if (!gesture || gesture.direction !== 'horizontal') return;
+      const open = gesture.dragX <= -40;
+      this.setData({ dragging: false });
+      this.triggerEvent(open ? 'swipeopen' : 'swipeclose', { id: this.data.node.id });
     },
+    onSwipeCancel() { this._gesture = null; this.setData({ dragging: false }); },
     onSwipeDelete() { this.triggerEvent('delete', { id: this.data.node.id }); },
   },
 });

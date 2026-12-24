@@ -19,7 +19,7 @@ Page({
       const rows = rendered.rows.map(row => row.group && row.count ? { ...row, count: `${row.count.split('/').pop()} 件` } : row);
       const { total } = rendered;
       this.copy = copy;
-      const navTitle = senderName ? `${truncate(senderName, 12)} 分享给你` : '好友分享给你';
+      const navTitle = senderName ? `${truncate(senderName, 7)} 分享给你` : '好友分享给你';
       this.setData({ message: '', senderName, navTitle, title: copy.title, description: copy.description || '', rows, total });
       if (wx.setNavigationBarTitle) wx.setNavigationBarTitle({ title: this.data.navTitle });
     } catch (e) {
