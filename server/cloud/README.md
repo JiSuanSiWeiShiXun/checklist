@@ -23,6 +23,8 @@ pwsh -NoProfile -File cloud/check.ps1
 
 ## 上线前由运维准备
 
+先全量升级清单云服务，再发布小程序。分享接口返回已审核的名字，小程序仅用服务返回的名字生成卡片标题；旧服务未返回名字时生成无名卡片。小程序发布后避免单独回滚服务。
+
 - 在 `server/` 下 `go build -o qingdan-cloud ./cloud`。独立进程仅监听 `127.0.0.1:8097`，内存先按 256 MiB 预留，另算数据库；这是起步估算，非压测结论。PostgreSQL 17 新建独立空库、专用非超级用户，先用库所有者执行 `psql -v ON_ERROR_STOP=1 -f cloud/schema.sql`，运行账号仅需连接、schema 使用及两表读写权限。与旧服务彻底分库，不在启动时自动建表。旧库升级先备份并核对约束名，仅移除 `cloud_shares.owner_id` 引用 `cloud_lists` 的级联外键，保留该列用于用量统计和投诉处理。
 - 从受控密钥管理注入 `QINGDAN_DATABASE_URL`（专用库连接串，跨机启用证书校验）、`QINGDAN_WX_APPID` 和 `QINGDAN_WX_SECRET`（微信内容安全用，缺失则不能发副本）。不要写入小程序、镜像或仓库。放行到 `api.weixin.qq.com` 和 Hubu 公钥地址 `https://youling.org.cn/realms/hubu/protocol/openid-connect/certs` 的 HTTPS 出站；核对微信接口权限及出口 IP 白名单。
 - 微信 request 合法域名加 `https://youling.org.cn`。网关原路径转发 `/v1/qingdan/` 下 `POST account`、`POST sync`、`POST share`、`GET share/{id}`、`DELETE account`，透传 `Authorization` 和删除云端清单的请求头 `X-Qingdan-Epoch`，禁缓存。删除云端清单缺代次返回 400，代次不符或账号不存在返回 410，客户端停止旧会话，不自动重试。仅查看副本允许匿名。`POST /v1/auth/wechat/mini/exchange` 仍走 Hubu，注册 `qingdan`，确认 RS256、签发者 `https://youling.org.cn/realms/hubu`、`azp=qingdan`、受众含 `hubu` 和 `qingdan`、15 分钟有效。渠道仅匹配 `utils/hubu.js` 公共名单 `poster_1`，发布前核对登记，不使用邀请人编号、OpenID 或任意 query 值。

@@ -33,6 +33,12 @@ Component({
       if (!gesture || gesture.direction === 'vertical') return;
       const touch = e.touches[0];
       const dx = touch.clientX - gesture.x, dy = touch.clientY - gesture.y;
+      if (Math.abs(dy) >= 12 && Math.abs(dx) <= Math.abs(dy) * 1.5) {
+        gesture.direction = 'vertical';
+        this.setData({ dragging: false });
+        this.triggerEvent('swipeclose', { id: this.data.node.id });
+        return;
+      }
       if (!gesture.direction) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
         gesture.direction = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'horizontal' : 'vertical';
@@ -51,11 +57,14 @@ Component({
         }
       }
     },
-    onSwipeEnd() {
+    onSwipeEnd(e) {
       const gesture = this._gesture;
       this._gesture = null;
       if (!gesture || gesture.direction !== 'horizontal') return;
-      const open = gesture.dragX <= -40;
+      const touch = e && e.changedTouches && e.changedTouches[0];
+      const horizontal = !touch || Math.abs(touch.clientX - gesture.x) > Math.abs(touch.clientY - gesture.y) * 1.5;
+      const dragX = touch ? gesture.startX + touch.clientX - gesture.x : gesture.dragX;
+      const open = horizontal && dragX <= -40;
       this.setData({ dragging: false });
       this.triggerEvent(open ? 'swipeopen' : 'swipeclose', { id: this.data.node.id });
     },

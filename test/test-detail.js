@@ -237,7 +237,7 @@ const deleteFixture = () => ({ id: 'delete-list', title: '删除测试', descrip
   ], collapsed: false },
   item('after'),
 ] });
-const resetDelete = () => { stored = [deleteFixture()]; page.onLoad({ id: 'delete-list' }); page.onShow(); };
+const resetDelete = () => { page.onHide(); page.onCloseSheet(); stored = [deleteFixture()]; page.onLoad({ id: 'delete-list' }); page.onShow(); };
 resetDelete();
 page.onSwipeOpen(tap('group'));
 assert.equal(row('group').swipeX, -80); assert.equal(row('after').swipeX, 0);
@@ -262,7 +262,7 @@ assert.deepEqual(node('group').children.map(n => n.id), ['nested', 'c']);
 resetDelete();
 page.onEditItem(tap('one')); page.onDeleteItem();
 page.onEditItem(tap('after')); page.onItemInput(event({ field: 'note' }, '保留这项'));
-page.onUndoDelete(); assert.equal(node('after').note, '保留这项'); assert(node('one'));
+page.onUndoDelete(); assert.equal(node('after').note, '保留这项'); assert(!node('one'));
 
 resetDelete();
 page.onEditItem(tap('one')); page.onDeleteItem();
@@ -270,8 +270,8 @@ stored[0].description = '同步来的说明'; page.onShow();
 page.onUndoDelete(); assert.equal(stored[0].description, '同步来的说明'); assert(node('one'));
 
 resetDelete();
-page.onEditItem(tap('one')); page.onDeleteItem();
-page.onEditItem(tap('after')); page.onDeleteItem();
+page.onSwipeDelete(tap('one'));
+page.onSwipeDelete(tap('after'));
 assert(!node('one')); assert(!node('after')); page.onUndoDelete();
 assert(!node('one')); assert(node('after'));
 
@@ -284,3 +284,55 @@ resetDelete();
 page.onEditItem(tap('one')); page.onDeleteItem(); page.onUnload(); page.onUndoDelete();
 assert(!node('one'));
 console.log('PASS 单件、空组、多层计数、撤销位置与并发改动保护');
+
+// The confirmation is refreshed from storage before a changed count can be deleted.
+resetDelete();
+page.onSwipeDelete(tap('a')); page.onSwipeDelete(tap('group'));
+assert.equal(page.data.undoToast, ''); assert.equal(page.data.deleteInfo.count, 2);
+page.onUndoDelete(); assert(!node('a'));
+node('group').children.push(item('remote'));
+page.onConfirmDelete(); assert(node('group')); assert.equal(page.data.deleteInfo.count, 3);
+page.onConfirmDelete(); assert(!node('group')); page.onUndoDelete(); assert(node('remote'));
+
+// Every panel and moving transition retires the preceding undo.
+for (const open of [p => p.onMore(), p => p.onEditItem(tap('after')), p => p.onEditChecklist(),
+  p => p.onSummary(), p => p.onBoxes(), p => p.onSend(), p => p.onMove()]) {
+  resetDelete(); page.onSwipeDelete(tap('one')); open(page);
+  assert.equal(page.data.undoToast, ''); page.onUndoDelete(); assert(!node('one'));
+  page.onCloseEditDialog(); page.closeAccount();
+}
+resetDelete(); page.onMove(); tab('arrive');
+page.onEditItem(tap('one')); page.onDeleteItem(); page.onFinish(); page.onUndoDelete();
+assert(!node('one')); page.onMove(); tab('pack');
+resetDelete(); page.onSwipeDelete(tap('one')); page.onHide(); page.onUndoDelete(); assert(!node('one'));
+resetDelete(); page.onSwipeDelete(tap('one')); page.onToggle(tap('after')); page.onUndoDelete(); assert(!node('one'));
+resetDelete(); page.onMove(); tab('arrive'); page.onEditItem(tap('one')); page.onDeleteItem(); tab('pack');
+page.onUndoDelete(); assert(!node('one'));
+
+// Direction can change after the first horizontal movement.
+let component;
+global.Component = definition => { component = definition; };
+require('../components/tree-item/tree-item');
+resetDelete();
+const rowComponent = { ...component.methods, data: { node: { id: 'one' }, swipeX: 0 },
+  setData(patch) { Object.assign(this.data, patch); },
+  triggerEvent(name, detail) { if (name === 'swipeopen') page.onSwipeOpen({ detail }); else page.onSwipeClose(); } };
+const touch = (clientX, clientY) => ({ touches: [{ clientX, clientY }] });
+rowComponent.onSwipeStart(touch(200, 550)); rowComponent.onSwipeMove(touch(186, 545));
+rowComponent.onSwipeMove(touch(156, 270)); page.onPageScroll(); rowComponent.onSwipeEnd();
+assert.equal(row('one').swipeX, 0);
+rowComponent.onSwipeStart(touch(200, 550)); rowComponent.onSwipeMove(touch(100, 548));
+rowComponent.onSwipeEnd({ changedTouches: [{ clientX: 100, clientY: 548 }] });
+assert.equal(row('one').swipeX, -80);
+page.onSwipeClose();
+rowComponent.onSwipeStart(touch(200, 550)); rowComponent.onSwipeMove(touch(100, 548));
+rowComponent.onSwipeEnd({ changedTouches: [{ clientX: 100, clientY: 270 }] });
+assert.equal(row('one').swipeX, 0);
+console.log('PASS 分组重新确认、弹窗作废撤销、搬家切换及斜向滚动');
+
+// Page styles are scoped in WeChat; the friend page needs its own description rule.
+const friendStyle = require('node:fs').readFileSync(require('node:path').join(__dirname, '../pages/friend/friend.wxss'), 'utf8');
+const desc = friendStyle.match(/\.detail-desc\s*\{([^}]+)\}/)[1];
+assert.match(desc, /padding:\s*12px 16px 6px/);
+assert.match(desc, /word-break:\s*break-all/);
+assert.match(desc, /color:\s*#666/);

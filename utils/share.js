@@ -24,9 +24,11 @@ function graphemes(value) {
     return Array.from(new Intl.Segmenter('zh', { granularity: 'grapheme' }).segment(text), part => part.segment);
   }
   const result = [];
+  const regional = /^[\u{1f1e6}-\u{1f1ff}]$/u;
   for (const part of Array.from(text)) {
     const previous = result.length ? result[result.length - 1] : '';
-    if (!result.length || (part !== '\u200d' && !previous.endsWith('\u200d') && !/[\ufe00-\ufe0f\u{1f3fb}-\u{1f3ff}\u0300-\u036f]/u.test(part))) result.push(part);
+    const flag = regional.test(previous) && regional.test(part);
+    if (!result.length || (!flag && part !== '\u200d' && !previous.endsWith('\u200d') && !/[\ufe00-\ufe0f\u{1f3fb}-\u{1f3ff}\u0300-\u036f]/u.test(part))) result.push(part);
     else result[result.length - 1] += part;
   }
   return result;
@@ -46,6 +48,7 @@ async function create(list, notes, name = '') {
   if (!epoch) throw Error();
   const copy = project(list, notes);
   const trimmedName = String(name || '').trim();
+  delete copy.name;
   if (trimmedName) copy.name = trimmedName;
   const key = JSON.stringify([epoch, copy]);
   for (const [id, entry] of prepared) if (entry.until <= Date.now()) prepared.delete(id);
@@ -53,16 +56,19 @@ async function create(list, notes, name = '') {
     const request = submit(epoch, copy, notes).catch(e => { prepared.delete(key); throw e; });
     prepared.set(key, { request, until: Date.now() + 300000 });
   }
-  const path = await prepared.get(key).request;
+  const { path, name: reviewedName } = await prepared.get(key).request;
   if (epoch !== cloud.epoch()) throw Error();
-  return { copy, path };
+  const reviewed = { ...copy };
+  delete reviewed.name;
+  if (reviewedName && reviewedName === trimmedName) reviewed.name = reviewedName;
+  return { copy: reviewed, path };
 }
 async function submit(epoch, list, notes) {
   const code = await auth.code();
   if (epoch !== cloud.epoch()) throw Error();
-  const { id } = await auth.api('share', { epoch, code, list, notes });
+  const { id, name } = await auth.api('share', { epoch, code, list, notes });
   if (!/^[A-Z2-7]{26}$/.test(id)) throw Error();
-  return '/pages/friend/friend?share=' + id;
+  return { path: '/pages/friend/friend?share=' + id, name };
 }
 
 // Draw only approved item titles. Never let WeChat capture the private page.

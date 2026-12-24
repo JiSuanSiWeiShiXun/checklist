@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -39,7 +40,7 @@ func (s service) share(w http.ResponseWriter, r *http.Request, user string) {
 		return
 	}
 	rawName := in.List.Name
-	if utf8.RuneCountInString(rawName) > 40 || strings.IndexFunc(rawName, func(r rune) bool { return r < 0x20 || r == 0x7f || r == 0x2028 || r == 0x2029 }) >= 0 {
+	if utf8.RuneCountInString(rawName) > 40 || strings.IndexFunc(rawName, func(r rune) bool { return unicode.IsControl(r) || r == 0x2028 || r == 0x2029 }) >= 0 {
 		w.WriteHeader(400)
 		return
 	}
@@ -47,7 +48,11 @@ func (s service) share(w http.ResponseWriter, r *http.Request, user string) {
 	if !in.Notes {
 		in.List.Description = ""
 	}
-	text := []string{in.List.Title, in.List.Name, in.List.Description}
+	text := []string{in.List.Title}
+	if in.List.Name != "" {
+		text = append(text, in.List.Name)
+	}
+	text = append(text, in.List.Description)
 	var walk func([]item, int) bool
 	walk = func(items []item, depth int) bool {
 		if depth > 64 {
@@ -112,7 +117,7 @@ func (s service) share(w http.ResponseWriter, r *http.Request, user string) {
 			return
 		}
 	}
-	json.NewEncoder(w).Encode(map[string]string{"id": id})
+	json.NewEncoder(w).Encode(map[string]string{"id": id, "name": in.List.Name})
 }
 func (s service) open(w http.ResponseWriter, r *http.Request) {
 	var raw []byte

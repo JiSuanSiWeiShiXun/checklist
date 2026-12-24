@@ -504,7 +504,7 @@ test('copied metadata cannot grant a new id the source version, and missing dele
   await cloud.sync(); assert.equal(calls.at(-1).data.changes[0].version,0); assert.equal(rows.get('copy').version,1);
   const store=wx.setStorageSync;
   wx.setStorageSync=(k,v)=>{ if(k==='cloudDeletes') throw Error('power off'); store(k,v); };
-  assert.throws(()=>remove('b'), /power off/); wx.setStorageSync=store;
+  assert.doesNotThrow(()=>remove('b')); wx.setStorageSync=store;
   assert(!lists().find(c=>c.id==='b')); await cloud.sync(); assert(lists().find(c=>c.id==='b'));
   assert.deepEqual(calls.at(-1).data.changes,[]);
   remove('b'); cloud.logout(); change('a',{title:'退出后改'}); await cloud.login();
@@ -643,4 +643,139 @@ test('home records only the edited list and emits an explicit tombstone on confi
   wx.showModal = o => o.success({ confirm: true });
   p.onDeleteChecklist({ currentTarget:{dataset:{id:'b'}} }); await cloud.sync();
   assert.deepEqual(calls.at(-1).data.changes.map(c => [c.id,c.data]), [['b',null]]);
+});
+
+test('failed second deletion keeps the first undo, failed undo renews six seconds', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  phone.checklists[0].items.push({ id: 'd', title: '杯子' });
+  remote(); await cloud.login();
+  const p = detail(), store = wx.setStorageSync, toasts = [];
+  wx.showToast = o => toasts.push(o.title);
+  const fail = () => { wx.setStorageSync = (k, v) => { if (k === 'checklists') throw Error('disk full'); store(k, v); }; };
+  const ids = () => lists()[0].items.map(i => i.id);
+  p.onSwipeDelete({ detail: { id: 'c' } });
+  fail(); p.onSwipeDelete({ detail: { id: 'd' } });
+  assert.deepEqual(ids(), ['d']); assert.match(p.data.undoToast, /书/);
+  t.mock.timers.tick(5950); p.onUndoDelete();
+  assert.equal(toasts.at(-1), '没撤销成功，再点一次');
+  t.mock.timers.tick(55); wx.setStorageSync = store;
+  p.onUndoDelete(); assert.deepEqual(ids(), ['c', 'd']); assert(!p.data.undoToast);
+  p.onHide();
+});
+
+test('undo reads the latest cloud body while an inline draft is pending', async () => {
+  phone.checklists[0].items.push({id:'g', title:'组', isGroup:true, children:[]});
+  const rows = remote(); await cloud.login(); const p = detail();
+  wx.showToast = () => {};
+  p.onSwipeDelete({ detail: { id: 'c' } }); await cloud.sync();
+  p.onAddUnder({detail:{id:'g'}}); p.onNewItemInput({detail:{value:'草稿'}});
+  other(rows, {description:'同步来的说明'}); await cloud.sync();
+  p.onUndoDelete(); p.onUndoDelete();
+  assert.equal(p.data.newItemTitle, '草稿'); assert.equal(p.data.addUnder.id, 'g');
+  assert.equal(p.list.description, '同步来的说明'); assert.equal(p.list.items[0].id, 'c');
+  p.onAddItem(); await cloud.sync(); assert.equal(rows.size, 2);
+  assert.equal(rows.get('a').data.items[1].children[0].title, '草稿');
+  p.onHide();
+});
+
+test('undo follows the current checklist id after a sync conflict forks the local deletion', async () => {
+  const rows = remote(); await cloud.login(); const p = detail();
+  wx.showToast = () => {};
+  other(rows, {description:'另一台修改'});
+  p.onSwipeDelete({detail:{id:'c'}});
+  p.onNewItemInput({detail:{value:'草稿'}}); await cloud.sync();
+  const forkId = p.listId;
+  assert.notEqual(forkId, 'a'); p.onUndoDelete();
+  assert.equal(p.data.newItemTitle, '草稿'); assert.equal(p.list.id, forkId);
+  assert.equal(p.list.items[0].id, 'c'); await cloud.sync();
+  assert.equal(rows.get('a').data.description, '另一台修改');
+  assert.equal(rows.get(forkId).data.items[0].id, 'c'); p.onHide();
+});
+
+test('undo stops if the checklist disappears or the moving state changes remotely', async () => {
+  phone.checklists[0].move = {tab:'arrive', box:'旧箱', boxes:['旧箱','单独搬']};
+  Object.assign(phone.checklists[0].items[0], {moveState:'packed', box:'旧箱'});
+  const rows = remote(); await cloud.login(); const p = detail(), toasts = [];
+  wx.showToast = o => toasts.push(o.title);
+  p.onMove(); p.onEditItem({detail:{id:'c'}}); p.onDeleteItem(); await cloud.sync();
+  p.onNewItemInput({detail:{value:'草稿'}});
+  other(rows, {move:null}); await cloud.sync();
+  assert(!p.data.undoToast); p.onUndoDelete(); assert.equal(lists()[0].items.length, 0);
+  p.onNewItemInput({detail:{value:''}}); p.onShow();
+  p.onNewItemInput({detail:{value:'新物品'}}); p.onAddItem(); await cloud.sync();
+  p.onSwipeDelete({detail:{id:p.list.items[0].id}}); await cloud.sync();
+  p.onNewItemInput({detail:{value:'保留的草稿'}});
+  other(rows, null); await cloud.sync(); p.onUndoDelete();
+  assert.equal(toasts.at(-1), '清单不存在'); assert(!p.data.undoToast);
+  assert.equal(p.data.newItemTitle, '保留的草稿'); assert(!lists().find(list=>list.id==='a'));
+  p.onHide();
+});
+
+test('item deletion skips the unchanged delete journal and schedules upload and undo', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const rows = remote(); await cloud.login(); const p = detail(), store = wx.setStorageSync;
+  remove('b');
+  let journalWrites = 0;
+  wx.setStorageSync = (k,v) => { if (k === 'cloudDeletes') { journalWrites++; throw Error('disk full'); } store(k,v); };
+  wx.showToast = o => assert.fail(o.title);
+  p.onSwipeDelete({detail:{id:'c'}}); assert.equal(journalWrites, 0);
+  assert.match(p.data.undoToast, /书/); assert.equal(lists()[0].items.length, 0);
+  t.mock.timers.tick(500); await tick(); assert.equal(rows.get('a').data.items.length, 0);
+  wx.setStorageSync = store;
+  p.onUndoDelete(); t.mock.timers.tick(500); await tick();
+  assert.equal(rows.get('a').data.items[0].id, 'c'); p.onHide();
+});
+
+test('only the current reviewed name may be shared, including empty input and old servers', async () => {
+  remote(); await cloud.login(); const p = detail();
+  const event = value => ({detail:{value}});
+  const title = () => p.onShareAppMessage({from:'button'}).title;
+  const queue = [];
+  handler = o => queue.push(o);
+  phone.shareSenderName = 'Old'; p.onSend(); await tick();
+  ok(queue.shift(), {id:'A'.repeat(26), name:'Old'}); await tick(); assert.match(title(), /^Old /);
+  p.onNameInput(event('New')); assert(!p.data.ready); assert(!p.card); assert(!title().includes('Old'));
+  p.onNameBlur(event('New')); await tick();
+  p.onNameInput(event('')); assert(!p.data.ready);
+  ok(queue.shift(), {id:'B'.repeat(26), name:'New'}); await tick(); assert(!p.data.ready);
+  p.onNameBlur(event('')); await tick(); assert.equal(queue[0].data.list.name, undefined);
+  ok(queue.shift(), {id:'C'.repeat(26)}); await tick(); assert.equal(title(), '搬家，共 1 件');
+  p.onNameInput(event('Old')); p.toggleNotes(event(true)); await tick();
+  ok(queue.shift(), {id:'D'.repeat(26), name:'Old'}); await tick(); assert.match(title(), /^Old /);
+  p.onNameInput(event('New')); p.onNameBlur(event('New')); await tick();
+  ok(queue.shift(), {id:'E'.repeat(26)}); await tick(); assert.equal(title(), '搬家，共 1 件');
+  p.onCloseSheet();
+
+  // Reopening after a failed local clear must prepare the empty name again.
+  phone.shareSenderName = 'Old'; p.onSend(); await tick(); assert.match(title(), /^Old /);
+  const store = wx.setStorageSync;
+  wx.setStorageSync = (k,v) => { if (k === 'shareSenderName') throw Error('disk full'); store(k,v); };
+  p.onClearName(); await tick(); assert.equal(title(), '搬家，共 1 件');
+  p.onCloseSheet(); wx.setStorageSync = store; p.onSend(); await tick(); assert.match(title(), /^Old /);
+  p.onClearName(); await tick(); assert.equal(phone.shareSenderName, ''); assert.equal(title(), '搬家，共 1 件');
+  p.onNameInput(event('blocked')); p.onNameBlur(event('blocked')); await tick();
+  queue.shift().success({statusCode:422}); await tick(); assert(!p.data.ready); assert(!p.card);
+  p.onClearName(); await tick(); assert(p.data.ready); assert.equal(title(), '搬家，共 1 件');
+  p.onCloseSheet();
+});
+
+test('nickname SDK detection compares all version parts and supports legacy environments', async () => {
+  remote(); await cloud.login(); const p = detail();
+  handler = o => ok(o, {id:'A'.repeat(26)});
+  for (const [sdk, expected] of [['2.21.1','text'],['2.21.2','nickname'],['3.10.0','nickname']]) {
+    wx.getAppBaseInfo = () => ({SDKVersion:sdk}); wx.getDeviceInfo = () => ({platform:'ios'});
+    p.onSend(); await tick(); assert.equal(p.data.nameInputType, expected); p.onCloseSheet();
+  }
+  delete wx.getAppBaseInfo; wx.getSystemInfoSync = () => ({SDKVersion:'2.22.0'});
+  p.onSend(); await tick(); assert.equal(p.data.nameInputType, 'nickname'); p.onCloseSheet();
+});
+
+test('legacy grapheme fallback keeps regional indicator pairs together', () => {
+  const segmenter = Intl.Segmenter;
+  try {
+    Intl.Segmenter = undefined;
+    const {truncate} = require('../utils/share');
+    assert.equal(truncate('1234567890🇨🇳ZQ', 12), '1234567890🇨🇳…');
+    assert.equal(truncate('🇨🇳🇺🇸ZQ', 3), '🇨🇳🇺🇸…');
+  } finally { Intl.Segmenter = segmenter; }
 });

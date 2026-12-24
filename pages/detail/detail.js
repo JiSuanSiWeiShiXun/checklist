@@ -13,62 +13,77 @@ Page({
   onCloud(changed, forks) {
     const copy = forks.get(this.listId);
     if (copy) this.listId = copy.id;
+    if (changed && this._undoDelete) {
+      try {
+        if (!this._sameUndoMove(this._findList(readChecklists()))) this._clearUndo();
+      } catch (_) {} // Undo reports a failed read when clicked.
+    }
     if (changed) this.onShow();
   },
   onSend() {
     this.onCloseSheet();
-    if (!cloud.enabled()) return this.setData({ account: 'login' });
+    if (!cloud.enabled()) return this._openPanel({ account: 'login' });
     this.afterLogin();
   },
   afterLogin() {
     let name = '';
-    try { name = wx.getStorageSync('shareSenderName') || ''; } catch (_) {}
-    const sdk = (wx.getDeviceInfo && wx.getDeviceInfo().SDKVersion) || '';
-    const parts = sdk.split('.').map(Number);
-    const nicknameInput = parts.length >= 2 && (parts[0] > 2 || parts[0] === 2 && parts[1] >= 21);
-    this.setData({ sheet: 'share', notes: false, senderName: name, nameInputType: nicknameInput ? 'nickname' : 'text', shareCount: items.leaves(this.list.items).length });
+    try { name = String(wx.getStorageSync('shareSenderName') || ''); } catch (_) {}
+    const sdk = (wx.getAppBaseInfo && wx.getAppBaseInfo().SDKVersion) || wx.getSystemInfoSync().SDKVersion || '';
+    const [major, minor, patch] = sdk.split('.').map(Number);
+    const nicknameInput = major > 2 || major === 2 && (minor > 21 || minor === 21 && patch >= 2);
+    this._openPanel({ sheet: 'share', notes: false, senderName: name, nameInputType: nicknameInput ? 'nickname' : 'text', shareCount: items.leaves(this.list.items).length });
     this.prepareCard();
   },
-  onNameInput(e) { this.setData({ senderName: e.detail.value || '' }); },
+  onNameInput(e) {
+    this._invalidateCard();
+    this.setData({ senderName: e.detail.value || '' });
+  },
   onNameBlur(e) {
-    const name = String((e && e.detail && e.detail.value) || this.data.senderName || '').trim();
+    const value = e && e.detail && e.detail.value;
+    const name = String(typeof value === 'string' ? value : this.data.senderName || '').trim();
     this.setData({ senderName: name });
     try { wx.setStorageSync('shareSenderName', name); } catch (_) {}
-    if (this._namePrepared !== name) { this._namePrepared = name; this.prepareCard(); }
+    this.prepareCard();
   },
   onNicknameReview(e) {
     if (!e || !e.detail || e.detail.pass !== false) return;
-    this.setData({ senderName: '' });
-    try { wx.setStorageSync('shareSenderName', ''); } catch (_) {}
-    if (this._namePrepared !== '') { this._namePrepared = ''; this.prepareCard(); }
+    this.onClearName();
   },
   onClearName() {
     this.setData({ senderName: '' });
     try { wx.setStorageSync('shareSenderName', ''); } catch (_) {}
-    if (this._namePrepared !== '') { this._namePrepared = ''; this.prepareCard(); }
+    this.prepareCard();
   },
   toggleNotes(e) { this.setData({ notes: e.detail.value }); this.prepareCard(); },
+  _invalidateCard() {
+    this.cardRequest = null;
+    this.card = null;
+    this.setData({ ready: false, preparing: false, shareError: '' });
+  },
   // WeChat falls back to the default card after three seconds. Never enable
   // the native picker until the exact note selection has passed review.
   async prepareCard() {
+    this._invalidateCard();
+    if (this.data.sheet !== 'share') return;
     const request = this.cardRequest = {};
-    const list = this.list, notes = this.data.notes;
-    this.card = null;
-    this.setData({ ready: false, shareError: '' });
+    const list = this.list, notes = this.data.notes, name = this.data.senderName.trim();
+    this.setData({ preparing: true, senderName: name });
     try {
-      const { copy, path } = await share.create(list, notes, this.data.senderName);
+      const { copy, path } = await share.create(list, notes, name);
       const leaves = items.leaves(copy.items);
       const imageUrl = await share.preview(leaves, { title: copy.title, count: leaves.length });
       if (request !== this.cardRequest || this.data.sheet !== 'share') return;
       this.card = { title: share.cardTitle(copy.title, leaves.length, copy.name), path, imageUrl };
-      this.setData({ ready: true });
+      this.cardOptions = { notes, name };
+      this.setData({ ready: true, preparing: false });
     } catch (e) {
       const errors = { 413: '内容太长，暂时发不了', 507: '分享空间已满，请稍后再试' };
-      if (request === this.cardRequest) this.setData({ shareError: errors[e.statusCode] || '未生成副本，点此重试' });
+      if (request === this.cardRequest) this.setData({ preparing: false, shareError: errors[e.statusCode] || '未生成副本，点此重试' });
     }
   },
   onShareAppMessage({ from } = {}) {
-    return from === 'button' && this.data.sheet === 'share' && this.card ? this.card : onShareAppMessage();
+    const current = this.data.ready && this.card && this.cardOptions.name === this.data.senderName && this.cardOptions.notes === this.data.notes;
+    return from === 'button' && this.data.sheet === 'share' && current ? this.card : onShareAppMessage();
   },
 
   data: {
@@ -116,37 +131,49 @@ Page({
   },
 
   _change(edit, tab = this.data.tab, seen = this.list, deleting = false) {
-    let list;
     try {
-      const saved = writeChecklists({ seen: [seen], deleting, edit: ([copy]) => {
-        if (!copy.items) copy.items = [];
-        if (edit(copy) === false) return false;
-        items.updateChecks(copy.items);
-        copy.updatedAt = Date.now();
-        return [copy];
-      }});
-      if (!saved) return false;
-      list = saved[0];
-      this.listId = list.id;
+      const saved = this._saveChange(edit, tab, seen, deleting);
+      if (saved && !deleting) this._clearUndo();
+      return saved;
     } catch (e) {
       if (deleting) { this.onCloseSheet(); this.onShow(); }
       showError(e);
       return false;
     }
-    this._render(list, tab);
+  },
+
+  _saveChange(edit, tab, seen, deleting) {
+    const saved = writeChecklists({ seen: [seen], deleting, edit: ([copy]) => {
+      if (!copy.items) copy.items = [];
+      if (edit(copy) === false) return false;
+      items.updateChecks(copy.items);
+      copy.updatedAt = Date.now();
+      return [copy];
+    }});
+    if (!saved) return false;
+    this.listId = saved[0].id;
+    this._render(saved[0], tab);
     return true;
   },
 
-  onBack() { wx.navigateBack(); },
+  onBack() { this._clearUndo(); wx.navigateBack(); },
   onHide() { this._clearUndo(); this._closeSwipe(); },
   onUnload() { this._clearUndo(); },
   onPageScroll() { this._closeSwipe(); },
   onPageTap() { this._closeSwipe(); },
   stopPropagation() {},
-  onCloseSheet() { this.setData({ sheet: '' }); },
-  onMore() { this.setData({ sheet: 'more' }); },
+  onCloseSheet() {
+    if (this.data.sheet === 'share') this._invalidateCard();
+    this.setData({ sheet: '' });
+  },
+  _openPanel(data) {
+    this._clearUndo();
+    this.setData(data);
+  },
+  onMore() { this._openPanel({ sheet: 'more' }); },
 
   onMove() {
+    this._clearUndo();
     this._closeSwipe();
     const tab = this.list.move ? this.list.move.tab : 'sort';
     this._change(list => {
@@ -155,19 +182,21 @@ Page({
   },
 
   onTab(e) {
+    this._clearUndo();
     const { tab } = e.currentTarget.dataset;
     this._closeSwipe();
     if (this._change(list => { list.move.tab = tab; }, tab)) wx.pageScrollTo({ scrollTop: 0, duration: 0 });
   },
 
   onPause() {
+    this._clearUndo();
     this._closeSwipe();
     this.onCloseSheet();
     this._render(this.list, '');
     wx.pageScrollTo({ scrollTop: 0, duration: 0 });
   },
 
-  onBoxes() { this.setData({ sheet: 'box', newBox: '' }); },
+  onBoxes() { this._openPanel({ sheet: 'box', newBox: '' }); },
   onBoxInput(e) { this.setData({ newBox: e.detail.value }); },
   onChooseBox(e) {
     const name = e.currentTarget.dataset.name || this.data.newBox.trim();
@@ -185,8 +214,9 @@ Page({
     this._render(this.list, this.data.tab);
   },
 
-  onSummary() { this.setData({ sheet: 'summary', summary: items.summary(this.list.items) }); },
+  onSummary() { this._openPanel({ sheet: 'summary', summary: items.summary(this.list.items) }); },
   onFinish() {
+    this._clearUndo();
     if (!this._change(items.finish, '')) return;
     this.folded = [];
     this.onCloseSheet();
@@ -274,7 +304,7 @@ Page({
   onEditItem(e) {
     const { id, destinationOnly } = e.detail;
     const { node, parent } = items.locate(this.list.items, id);
-    this.setData({
+    this._openPanel({
       sheet: destinationOnly ? 'destination' : 'item',
       editing: { id, title: node.title, note: node.note || '', group: items.group(node),
         parentId: parent ? parent.id : '', destination: node.destination || '带走' },
@@ -312,18 +342,33 @@ Page({
     const node = found.node;
     const leaves = items.leaves([node]);
     if (!items.group(node) || !leaves.length) return this._performDelete(id);
-    let groups = 0;
+    this._openPanel({ sheet: 'deleteConfirm', deleteInfo: this._deleteInfo(node, leaves) });
+  },
+  _deleteInfo(node, leaves = items.leaves([node])) {
     const countGroups = children => (children || []).reduce((count, child) => count + (items.group(child) ? 1 + countGroups(child.children) : 0), 0);
-    groups = countGroups(node.children);
+    const groups = countGroups(node.children);
     const names = leaves.slice(0, 3).map(item => share.truncate(item.title, 16)).join('、') + (leaves.length > 3 ? '等' : '');
     const content = groups ? `里面的 ${leaves.length} 件、${groups} 个小组会一起删掉：${names}。` : `里面的 ${leaves.length} 件会一起删掉：${names}。`;
-    this.setData({ sheet: 'deleteConfirm', deleteInfo: { id, title: share.truncate(node.title, 20), content, button: `删除 ${leaves.length} 件` } });
+    return { id: node.id, title: share.truncate(node.title, 20), content, count: leaves.length, groups, button: `删除 ${leaves.length} 件` };
   },
   onConfirmDelete() {
-    if (this.data.deleteInfo) this._performDelete(this.data.deleteInfo.id);
+    const info = this.data.deleteInfo;
+    if (this.data.sheet !== 'deleteConfirm' || !info) return;
+    try {
+      const latest = this._findList(readChecklists());
+      const found = items.locate(latest.items, info.id);
+      if (found) {
+        const current = this._deleteInfo(found.node);
+        if (current.count !== info.count || current.groups !== info.groups) {
+          this._render(latest, latest.move ? this.data.tab : '');
+          this.setData({ deleteInfo: current });
+          return;
+        }
+      }
+      this._performDelete(info.id);
+    } catch (e) { showError(e); }
   },
   _performDelete(id) {
-    this._clearUndo();
     const seen = this.list;
     const found = seen && items.locate(seen.items, id);
     if (!found) return;
@@ -334,7 +379,7 @@ Page({
     this.onCloseSheet();
     const leaves = items.leaves([removed]);
     const text = items.group(removed) ? `已删除‘${share.truncate(removed.title, 20)}’，共 ${leaves.length} 件` : `已删除‘${share.truncate(removed.title, 20)}’`;
-    this._showUndo(text, { node: removed, parentId, index });
+    this._showUndo(text, { node: removed, parentId, index, move: JSON.stringify(seen.move || null) });
   },
   _showUndo(text, undo) {
     if (this._undoTimer) clearTimeout(this._undoTimer);
@@ -351,19 +396,32 @@ Page({
   onUndoDelete() {
     const undo = this._undoDelete;
     if (!undo || !this.list) return this._clearUndo();
-    const seen = this.list;
-    const restored = JSON.parse(JSON.stringify(undo.node));
-    if (!this._change(list => {
-      if (items.locate(list.items, restored.id)) return false;
-      const parent = undo.parentId && items.locate(list.items, undo.parentId);
-      const target = parent && items.group(parent.node) ? (parent.node.children || (parent.node.children = [])) : list.items;
-      target.splice(Math.min(undo.index, target.length), 0, restored);
-    }, this.data.tab, seen, true)) return;
+    try {
+      const seen = readChecklists().find(list => list.id === this.listId);
+      if (!seen) {
+        wx.showToast({ title: '清单不存在', icon: 'none' });
+        return this._clearUndo();
+      }
+      if (!this._sameUndoMove(seen)) return this._clearUndo();
+      const restored = JSON.parse(JSON.stringify(undo.node));
+      const saved = this._saveChange(list => {
+        if (items.locate(list.items, restored.id)) return false;
+        const parent = undo.parentId && items.locate(list.items, undo.parentId);
+        const target = parent && items.group(parent.node) ? (parent.node.children || (parent.node.children = [])) : list.items;
+        target.splice(Math.min(undo.index, target.length), 0, restored);
+      }, this.data.tab, seen, true);
+      if (!saved) this._render(seen, this.data.tab);
+    } catch (_) {
+      this._showUndo(this.data.undoToast, undo);
+      wx.showToast({ title: '没撤销成功，再点一次', icon: 'none' });
+      return;
+    }
     this._clearUndo();
   },
+  _sameUndoMove(list) { return JSON.stringify(list.move || null) === this._undoDelete.move; },
 
   onEditChecklist() {
-    this.setData({ sheet: '', showEditDialog: true, editTitle: this.list.title, editDescription: this.list.description || '' });
+    this._openPanel({ sheet: '', showEditDialog: true, editTitle: this.list.title, editDescription: this.list.description || '' });
   },
   onEditTitleInput(e) { this.setData({ editTitle: e.detail.value }); },
   onEditDescInput(e) { this.setData({ editDescription: e.detail.value }); },

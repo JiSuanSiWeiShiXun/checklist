@@ -173,9 +173,10 @@ func TestPostgres(t *testing.T) {
 	}
 	share := `{"epoch":"` + state.Epoch + `","code":"ok","list":{"title":"first","name":"  小王  ","description":"private","items":[{"title":"bag","children":[{"title":"book","checked":true,"note":"private"}]}]}}`
 	do("POST", "share", a, strings.Replace(share, "ok", "blocked", 1), 422)
-	var card struct{ ID string }
+	do("POST", "share", a, strings.Replace(share, "  小王  ", "private", 1), 422)
+	var card struct{ ID, Name string }
 	create := func() string {
-		if json.Unmarshal([]byte(do("POST", "share", a, share, 200)), &card) != nil || len(card.ID) != 26 {
+		if json.Unmarshal([]byte(do("POST", "share", a, share, 200)), &card) != nil || len(card.ID) != 26 || card.Name != "小王" {
 			t.Fatal("share id")
 		}
 		return "share/" + card.ID
@@ -184,7 +185,8 @@ func TestPostgres(t *testing.T) {
 	// A blocked code would fail if the cached projection were checked again.
 	for range 4 {
 		out := do("POST", "share", a, strings.Replace(share, "ok", "blocked", 1), 200)
-		if !strings.Contains(out, card.ID) {
+		var repeated struct{ ID, Name string }
+		if json.Unmarshal([]byte(out), &repeated) != nil || repeated.ID != card.ID || repeated.Name != card.Name {
 			t.Fatal("different duplicate card")
 		}
 	}
@@ -212,6 +214,18 @@ func TestPostgres(t *testing.T) {
 	}
 	do("POST", "share", a, strings.Replace(share, `"name":"  小王  "`, `"name":"坏\n名字"`, 1), 400)
 	do("POST", "share", a, strings.Replace(share, `"name":"  小王  "`, `"name":"`+strings.Repeat("长", 41)+`"`, 1), 400)
+	for _, control := range []string{"\u0085", "\u2028", "\u2029"} {
+		do("POST", "share", a, strings.Replace(share, "  小王  ", "A"+control+"B", 1), 400)
+	}
+	// A nameless legacy request may use the full 2500-character audit limit.
+	limit, _ := json.Marshal(map[string]any{"epoch": ea, "code": "ok", "list": snapshot{Title: "X", Items: []item{{Title: strings.Repeat("x", 2496)}}}})
+	var legacy struct{ ID, Name string }
+	if json.Unmarshal([]byte(do("POST", "share", a, string(limit), 200)), &legacy) != nil || len(legacy.ID) != 26 || legacy.Name != "" {
+		t.Fatal("legacy share response", legacy)
+	}
+	if _, err = db.Exec("DELETE FROM cloud_shares WHERE id=$1", legacy.ID); err != nil {
+		t.Fatal(err)
+	}
 	do("GET", "share/"+rand.Text(), "", "", 404)
 	changed, _ := json.Marshal(map[string]any{"epoch": ea, "changes": []record{edit(1, "changed")}})
 	if !strings.Contains(do("POST", "sync", a, string(changed), 200), "changed") || do("GET", path, "", "", 200) != body {

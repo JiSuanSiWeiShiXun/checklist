@@ -86,7 +86,12 @@ function commit(epoch, rows, previous) {
   }
   if (epoch) {
     const deletes = rows.filter(r => !r.data && r.dirty);
-    if (deletes.length || wx.getStorageSync('cloudDeletes')) wx.setStorageSync('cloudDeletes', deletes.length ? { epoch, rows: deletes } : '');
+    const journal = deletes.length ? { epoch, rows: deletes } : '';
+    // The readable array is already committed. A failed journal write can
+    // restore a deleted checklist on sync, but cannot undo this local save.
+    try {
+      if (!same(wx.getStorageSync('cloudDeletes') || '', journal)) wx.setStorageSync('cloudDeletes', journal);
+    } catch (_) {}
   }
 }
 

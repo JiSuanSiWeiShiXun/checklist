@@ -103,7 +103,7 @@
         <view>“{{title}}”，共 {{shareCount}} 件，不带打勾。</view>
         <view class="name-row">
           <view class="name-field"><view>你的名字 <text class="hint">选填</text></view>
-            <input class="modal-input name-input" type="{{nameInputType}}" value="{{senderName}}" maxlength="40" placeholder="名字" bindinput="onNameInput" bindblur="onNameBlur" bind:nicknamereview="onNicknameReview" />
+            <input class="modal-input name-input" type="{{nameInputType}}" value="{{senderName}}" maxlength="40" placeholder="名字" bindinput="onNameInput" bindblur="onNameBlur" bindconfirm="onNameBlur" bind:nicknamereview="onNicknameReview" />
           </view>
           <view class="clear-name" bindtap="onClearName">清空</view>
         </view>
@@ -113,7 +113,7 @@
         </view>
         <button wx:if="{{ready}}" class="primary" open-type="share">选择好友</button>
         <button wx:elif="{{shareError}}" class="primary secondary" bindtap="prepareCard">{{shareError}}</button>
-        <button wx:else class="primary" loading disabled>正在准备副本</button>
+        <button wx:else class="primary" loading="{{preparing}}" disabled>{{preparing ? '正在准备副本' : '选择好友'}}</button>
         <view class="hint">拿到卡片的人都能打开，30 天后失效。</view>
       </block>
       <block wx:elif="{{sheet === 'box'}}">
