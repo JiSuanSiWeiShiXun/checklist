@@ -741,20 +741,72 @@ test('undo preserves a nested draft target when another phone collapses its ance
   p.onHide();
 });
 
-test('group confirmation closes and returns home when the checklist was deleted remotely', async t => {
+async function deletedGroupConfirmation(t, hasPrevious = true) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
+  const store = require('../utils/checklists'), previous = store.onWrite;
+  store.onWrite = () => cloud.schedule();
+  t.after(() => { store.onWrite = previous; });
   phone.checklists[0].items = [{ id: 'g', title: '组', children: phone.checklists[0].items }];
   const rows = remote(); await cloud.login(); const p = detail(), toasts = [];
-  let returned = 0;
-  wx.showToast = o => toasts.push(o.title); wx.navigateBack = () => returned++;
+  const home = { route: 'pages/index/index' };
+  const stack = hasPrevious ? [home, p] : [p];
+  let finishSwitchTab;
+  global.getCurrentPages = () => stack;
+  const leave = () => {
+    const leaving = stack.pop(); leaving.onHide(); leaving.onUnload();
+  };
+  wx.showToast = o => toasts.push([o.title, stack.at(-1) === home]);
+  wx.navigateBack = (o = {}) => {
+    if (stack.length === 1) return o.fail?.();
+    leave(); o.success?.();
+  };
+  wx.switchTab = o => {
+    assert.equal(o.url, '/pages/index/index');
+    while (stack.length && stack.at(-1) !== home) leave();
+    if (!stack.length) stack.push(home);
+    finishSwitchTab = o.success;
+  };
   p.onSwipeDelete({ detail: { id: 'g' } }); assert.equal(p.data.sheet, 'deleteConfirm');
   other(rows, null); await cloud.sync();
   p.onConfirmDelete(); p.onConfirmDelete();
-  assert.equal(p.data.sheet, ''); assert.deepEqual(toasts, ['清单不存在了']);
-  t.mock.timers.tick(1500); assert.equal(returned, 1);
-  assert(!lists().some(list => list.id === 'a'));
+  assert.equal(p.data.sheet, '');
+  return { rows, p, home, stack, toasts, finishSwitchTab };
+}
+
+test('remote deletion confirmation never navigates back from the next checklist', async t => {
+  const { p, home, stack, toasts } = await deletedGroupConfirmation(t);
+  const returnedImmediately = stack.at(-1) === home;
+  t.mock.timers.tick(200);
+  if (stack.at(-1) === p) p.onBack();
+  t.mock.timers.tick(450);
+  const next = page('detail');
+  stack.push(next); next.onLoad({ id: 'b' }); next.onShow();
+  next.onNewItemInput({ detail: { value: '未保存的草稿' } });
+  t.mock.timers.tick(850);
+  assert.equal(stack.at(-1).listId, 'b');
+  assert.equal(next.data.newItemTitle, '未保存的草稿');
+  assert(returnedImmediately);
+  assert.deepEqual(toasts, [['清单不存在了', true]]);
+});
+
+test('remote deletion confirmation leaves no detail available to collapse and upload a fork', async t => {
+  const { rows, p, home, stack, toasts } = await deletedGroupConfirmation(t);
+  t.mock.timers.tick(200);
+  if (stack.at(-1) === p) p.onCollapse({ detail: { id: 'g' } });
+  t.mock.timers.tick(500); await tick();
+  assert.deepEqual(lists().map(list => list.id), ['b']);
+  assert.deepEqual([...rows.keys()], ['a', 'b']);
   assert.equal(rows.get('a').data, null);
-  p.onHide();
+  assert.deepEqual(stack, [home]);
+  assert.deepEqual(toasts, [['清单不存在了', true]]);
+});
+
+test('remote deletion confirmation returns to the home tab without a previous page', async t => {
+  const { home, stack, toasts, finishSwitchTab } = await deletedGroupConfirmation(t, false);
+  assert.deepEqual(stack, [home]);
+  assert.deepEqual(toasts, []);
+  finishSwitchTab();
+  assert.deepEqual(toasts, [['清单不存在了', true]]);
 });
 
 test('undo follows the current checklist id after a sync conflict forks the local deletion', async () => {

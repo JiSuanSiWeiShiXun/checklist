@@ -361,8 +361,10 @@ Page({
       const latest = readChecklists().find(list => list.id === this.listId);
       if (!latest) {
         this.onCloseSheet();
-        wx.showToast({ title: '清单不存在了', icon: 'none' });
-        setTimeout(() => wx.navigateBack(), 1500);
+        const success = () => wx.showToast({ title: '清单不存在了', icon: 'none' });
+        const home = () => wx.switchTab({ url: '/pages/index/index', success });
+        if (getCurrentPages().length > 1) wx.navigateBack({ success, fail: home });
+        else home();
         return;
       }
       const found = items.locate(latest.items || [], info.id);
