@@ -133,6 +133,34 @@ test('home swipe uses one open card and blocks accidental taps and long presses'
   page.onEditToggle(); swipe('old', -80); page.onHide(); assert.equal(page.data.swipeOpenId, '');
 });
 
+test('home touchcancel settles horizontal drags using the latest movement', t => {
+  t.mock.method(Date, 'now', () => 10000);
+  const page = setup({ checklists: [list(), { id: 'b', title: '第二张' }] });
+  page.onShow();
+  const touch = (id, clientX, clientY = 300) => ({ ...event(id), touches: [{ clientX, clientY }] });
+  const cancel = (id, x, y = 300) => {
+    page.onSwipeStart(touch(id, 200));
+    page.onSwipeMove(touch(id, x, y));
+    page.onSwipeCancel();
+  };
+  cancel('old', 170);
+  assert.equal(page.data.swipeOpenId, '');
+  page.onSwipeStart(touch('old', 200));
+  page.onSwipeMove(touch('old', 180));
+  page.onSwipeMove(touch('old', 140, 450));
+  assert.equal(page.data.swipeDragX, -20);
+  page.onSwipeCancel();
+  assert.equal(page.data.swipeOpenId, 'old');
+  assert.equal(page.data.swipeDragId, '');
+  const set = page.setData; let updates = 0;
+  page.setData = function(patch) { updates++; set.call(this, patch); };
+  cancel('old', 200, 450); cancel('b', 200, 450); cancel('b', 198);
+  assert.equal(page.data.swipeOpenId, 'old');
+  assert.equal(updates, 0);
+  cancel('old', 260);
+  assert.equal(page.data.swipeOpenId, '');
+});
+
 test('home swipe stays on its checklist ID when cloud refresh reorders the cards', () => {
   const data = {checklists: [{ ...list(item('杯子')), sortAt: 2 }, { id: 'b', title: '第二张', sortAt: 1 }]};
   const page = setup(data); page.onShow();

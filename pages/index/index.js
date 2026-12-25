@@ -109,16 +109,13 @@ Page({
   onSwipeEnd(e) {
     const gesture = this._gesture;
     this._gesture = null;
-    const open = swipe.end(gesture, e.changedTouches && e.changedTouches[0]);
+    const open = swipe.end(gesture, e && e.changedTouches && e.changedTouches[0]);
     if (open === null) return;
     this.setData({ swipeOpenId: open ? gesture.id : '', swipeDragId: '', swipeDragX: 0 });
   },
 
   onSwipeCancel() {
-    const gesture = this._gesture;
-    this._gesture = null;
-    if (!gesture || gesture.direction !== 'horizontal') return;
-    this.setData({ swipeOpenId: gesture.startX ? gesture.id : '', swipeDragId: '', swipeDragX: 0 });
+    this.onSwipeEnd();
   },
 
   _consumeCardGesture(id) {

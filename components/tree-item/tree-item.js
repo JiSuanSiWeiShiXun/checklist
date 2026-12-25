@@ -50,8 +50,7 @@ Component({
       this.triggerEvent(open ? 'swipeopen' : 'swipeclose', { id: this.data.node.id });
     },
     onSwipeCancel() {
-      this._gesture = null;
-      if (this.data.dragging) this.setData({ dragging: false });
+      this.onSwipeEnd();
     },
     onSwipeDelete() { this.triggerEvent('delete', { id: this.data.node.id }); },
   },

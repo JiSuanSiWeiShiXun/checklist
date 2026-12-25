@@ -329,6 +329,27 @@ const makeComponent = id => ({ ...component.methods, data: { node: { id }, swipe
 const rowComponent = makeComponent('one'), groupComponent = makeComponent('group');
 const touch = (clientX, clientY) => ({ touches: [{ clientX, clientY }] });
 const end = (clientX, clientY) => ({ changedTouches: [{ clientX, clientY }] });
+// Cancellation settles the latest horizontal movement, even inside the update throttle.
+const originalNow = Date.now;
+try {
+  Date.now = () => 10000;
+  rowComponent.onSwipeStart(touch(200,550)); rowComponent.onSwipeMove(touch(170,550)); rowComponent.onSwipeCancel();
+  assert.equal(row('one').swipeX, 0); assert.equal(rowComponent.data.dragging, false);
+  rowComponent.onSwipeStart(touch(200,550)); rowComponent.onSwipeMove(touch(180,550));
+  rowComponent.onSwipeMove(touch(140,680)); assert.equal(rowComponent.data.dragX, -20);
+  rowComponent.onSwipeCancel();
+  assert.equal(row('one').swipeX, -80); assert.equal(rowComponent.data.dragging, false);
+  rowComponent.data.swipeX = -80;
+  const updatesBeforeCancel = rowUpdates, eventsBeforeCancel = events.length;
+  for (const c of [rowComponent, groupComponent]) {
+    c.onSwipeStart(touch(200,550)); c.onSwipeMove(touch(200,680)); c.onSwipeCancel();
+    c.onSwipeStart(touch(200,550)); c.onSwipeMove(touch(198,550)); c.onSwipeCancel();
+  }
+  assert.equal(row('one').swipeX, -80);
+  assert.equal(rowUpdates, updatesBeforeCancel); assert.equal(events.length, eventsBeforeCancel);
+  rowComponent.onSwipeStart(touch(200,550)); rowComponent.onSwipeMove(touch(260,550)); rowComponent.onSwipeCancel();
+  assert.equal(row('one').swipeX, 0); rowComponent.data.swipeX = 0;
+} finally { Date.now = originalNow; }
 rowComponent.onSwipeStart(touch(200, 550)); rowComponent.onSwipeMove(touch(186, 545));
 rowComponent.onSwipeMove(touch(156, 270)); page.onPageScroll(); rowComponent.onSwipeEnd(end(156,270));
 assert.equal(row('one').swipeX, -80);
