@@ -110,11 +110,39 @@ test('home swipe uses one open card and blocks accidental taps and long presses'
   page.onSwipeStart(touch('old', 200, 300)); page.onChecklistTap(event('old'));
   assert.equal(navigations, 1);
   swipe('old', -80, 120); assert.equal(page.data.swipeOpenId, '');
-  swipe('old', -80); page.onPageScroll(); assert.equal(page.data.swipeOpenId, '');
+  swipe('old', -80);
+  const set = page.setData; let updates = 0;
+  page.setData = function(patch) { updates++; set.call(this, patch); };
+  page.onPageScroll(); page.onPageScroll();
+  swipe('old', 4, 120); swipe('b', -4, 120);
+  page.onSwipeStart(touch('b', 200, 300)); page.onSwipeMove(touch('b', 200, 350)); page.onSwipeCancel();
+  assert.equal(page.data.swipeOpenId, 'old'); assert.equal(updates, 0);
+  swipe('old', 60); assert.equal(page.data.swipeOpenId, '');
+  page.onSwipeStart(touch('old', 200, 300)); page.onSwipeMove(touch('old', 198, 330));
+  page.onSwipeMove(touch('old', 100, 340)); page.onSwipeEnd(touch('old', 100, 340));
+  assert.equal(page.data.swipeOpenId, '');
+  page.onSwipeStart(touch('old', 200, 300)); page.onSwipeMove(touch('old', 184, 295));
+  page.onSwipeMove(touch('old', 116, 450)); page.onPageScroll(); page.onSwipeEnd(touch('old', 116, 450));
+  assert.equal(page.data.swipeOpenId, 'old');
+  page.onCloseSwipe(); assert.equal(page.data.swipeOpenId, '');
+  page.onSwipeStart(touch('old', 200, 300)); page.onCardLongPress(event('old')); assert.equal(menus, 1);
+  swipe('old', -80); page.onSearchIconTap(); assert.equal(page.data.swipeOpenId, ''); page.onSearchCancel();
   swipe('old', -80); page.onTabTap(event('default')); assert.equal(page.data.swipeOpenId, '');
   swipe('old', -80); page.onEditToggle(); assert.equal(page.data.swipeOpenId, '');
   swipe('old', -80); assert.equal(page.data.swipeOpenId, '');
   page.onEditToggle(); swipe('old', -80); page.onHide(); assert.equal(page.data.swipeOpenId, '');
+});
+
+test('home swipe stays on its checklist ID when cloud refresh reorders the cards', () => {
+  const data = {checklists: [{ ...list(item('杯子')), sortAt: 2 }, { id: 'b', title: '第二张', sortAt: 1 }]};
+  const page = setup(data); page.onShow();
+  const touch = x => ({ ...event('old'), touches: [{ clientX: x, clientY: 100 }], changedTouches: [{ clientX: x, clientY: 100 }] });
+  page.onSwipeStart(touch(200)); page.onSwipeMove(touch(100)); page.onSwipeEnd(touch(100));
+  data.checklists[1].sortAt = 3; page.onCloud(true);
+  assert.deepEqual(page.data.normalChecklists.map(c => c.id), ['b','old']);
+  assert.equal(page.data.swipeOpenId, 'old');
+  page.onDeleteChecklist(event(page.data.swipeOpenId)); page.onConfirmDelete();
+  assert.deepEqual(data.checklists.map(c => c.id), ['b']);
 });
 
 test('home swipe and long press share leaf-count confirmation; missing list refreshes', () => {

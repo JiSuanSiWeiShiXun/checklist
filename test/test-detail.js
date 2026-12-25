@@ -243,7 +243,7 @@ page.onSwipeOpen(tap('group'));
 assert.equal(row('group').swipeX, -80); assert.equal(row('after').swipeX, 0);
 page.onSwipeOpen(tap('after'));
 assert.equal(row('group').swipeX, 0); assert.equal(row('after').swipeX, -80);
-page.onPageScroll(); assert.equal(row('after').swipeX, 0);
+page.onPageScroll(); assert.equal(row('after').swipeX, -80);
 page.onSwipeDelete(tap('one')); assert(!node('one')); page.onUndoDelete(); assert(node('one'));
 
 resetDelete();
@@ -309,25 +309,58 @@ resetDelete(); page.onSwipeDelete(tap('one')); page.onToggle(tap('after')); page
 resetDelete(); page.onMove(); tab('arrive'); page.onEditItem(tap('one')); page.onDeleteItem(); tab('pack');
 page.onUndoDelete(); assert(!node('one'));
 
-// Direction can change after the first horizontal movement.
+// Horizontal direction stays locked; vertical touches preserve an open row.
 let component;
 global.Component = definition => { component = definition; };
 require('../components/tree-item/tree-item');
 resetDelete();
-const rowComponent = { ...component.methods, data: { node: { id: 'one' }, swipeX: 0 },
-  setData(patch) { Object.assign(this.data, patch); },
-  triggerEvent(name, detail) { if (name === 'swipeopen') page.onSwipeOpen({ detail }); else page.onSwipeClose(); } };
+const events = [];
+let rowUpdates = 0;
+const makeComponent = id => ({ ...component.methods, data: { node: { id }, swipeX: 0 },
+  setData(patch) { rowUpdates++; Object.assign(this.data, patch); },
+  triggerEvent(name, detail) {
+    events.push(name);
+    if (name === 'swipeopen') page.onSwipeOpen({ detail });
+    if (name === 'swipeclose') page.onSwipeClose();
+    if (name === 'toggle') page.onToggle({ detail });
+    if (name === 'edit') page.onEditItem({ detail });
+    if (name === 'delete') page.onSwipeDelete({ detail });
+  } });
+const rowComponent = makeComponent('one'), groupComponent = makeComponent('group');
 const touch = (clientX, clientY) => ({ touches: [{ clientX, clientY }] });
+const end = (clientX, clientY) => ({ changedTouches: [{ clientX, clientY }] });
 rowComponent.onSwipeStart(touch(200, 550)); rowComponent.onSwipeMove(touch(186, 545));
-rowComponent.onSwipeMove(touch(156, 270)); page.onPageScroll(); rowComponent.onSwipeEnd();
-assert.equal(row('one').swipeX, 0);
-rowComponent.onSwipeStart(touch(200, 550)); rowComponent.onSwipeMove(touch(100, 548));
-rowComponent.onSwipeEnd({ changedTouches: [{ clientX: 100, clientY: 548 }] });
+rowComponent.onSwipeMove(touch(156, 270)); page.onPageScroll(); rowComponent.onSwipeEnd(end(156,270));
 assert.equal(row('one').swipeX, -80);
-page.onSwipeClose();
+rowComponent.data.swipeX = -80;
+const updates = rowUpdates;
+for (const c of [rowComponent, groupComponent]) {
+  c.onSwipeStart(touch(200, 550)); c.onSwipeMove(touch(192, 270)); c.onSwipeEnd(end(192,270));
+  c.onSwipeStart(touch(200, 550)); c.onSwipeMove(touch(200, 270)); c.onSwipeCancel();
+}
+page.onPageScroll(); assert.equal(row('one').swipeX, -80); assert.equal(rowUpdates, updates);
+rowComponent.onSwipeStart(touch(200,550)); rowComponent.onSwipeMove(touch(260,540)); rowComponent.onSwipeEnd(end(260,540));
+assert.equal(row('one').swipeX, 0); rowComponent.data.swipeX = 0;
+groupComponent.onSwipeStart(touch(200,550)); groupComponent.onSwipeMove(touch(120,430)); groupComponent.onSwipeEnd(end(120,430));
+assert.equal(row('group').swipeX, 0);
+groupComponent.onSwipeStart(touch(200,550)); groupComponent.onSwipeMove(touch(198,520));
+groupComponent.onSwipeMove(touch(100,510)); groupComponent.onSwipeEnd(end(100,510));
+assert.equal(row('group').swipeX, 0);
 rowComponent.onSwipeStart(touch(200, 550)); rowComponent.onSwipeMove(touch(100, 548));
-rowComponent.onSwipeEnd({ changedTouches: [{ clientX: 100, clientY: 270 }] });
-assert.equal(row('one').swipeX, 0);
+rowComponent.onSwipeEnd(end(100,270)); assert.equal(row('one').swipeX, -80);
+groupComponent.onSwipeStart(touch(200,550)); groupComponent.onSwipeMove(touch(100,548)); groupComponent.onSwipeEnd(end(100,548));
+assert.equal(row('one').swipeX, 0); assert.equal(row('group').swipeX, -80);
+page.onMore(); assert.equal(row('group').swipeX, 0); page.onCloseSheet();
+rowComponent.onSwipeStart(touch(200,550)); rowComponent.onTap({currentTarget:{dataset:{action:'toggle'}}});
+assert(node('one').checked);
+rowComponent.onSwipeStart(touch(200,550)); rowComponent.onEdit(); assert.equal(page.data.sheet, 'item'); page.onCloseSheet();
+page.onSwipeOpen(tap('group')); page.onPageTap(); assert.equal(row('group').swipeX,0);
+page.onSwipeOpen(tap('group')); page.onMove(); assert.equal(row('group').swipeX,0); page.onPause();
+page.onSwipeOpen(tap('group')); page.onHide(); assert.equal(row('group').swipeX,0);
+page.onSwipeOpen(tap('group'));
+stored[0].items.reverse(); page.onShow(); assert.equal(row('group').swipeX,-80);
+groupComponent.onSwipeDelete(); page.onConfirmDelete(); assert(!node('group')); assert(node('one'));
+page.onHide();
 console.log('PASS 分组重新确认、弹窗作废撤销、搬家切换及斜向滚动');
 
 // Page styles are scoped in WeChat; the friend page needs its own description rule.

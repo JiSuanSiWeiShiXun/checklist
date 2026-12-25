@@ -15,7 +15,7 @@ const account = require('../../utils/account');
 Page({
   ...account.methods,
   onCloud(changed) {
-    if (changed && !this.data.showEditDialog) this._loadChecklists();
+    if (changed && !this.data.showEditDialog) this._loadChecklists(true);
   },
   onShareAppMessage,
   onShareTimeline,
@@ -78,7 +78,7 @@ Page({
 
   onHide() { this.onCloseSwipe(); this.onCloseSheet(); },
   onUnload() { this.onHide(); },
-  onPageScroll() { this.onCloseSwipe(); },
+  onPageScroll() {},
 
   onCloseSwipe() {
     if (this._gesture) this._swipeMovedId = this._gesture.id;
@@ -102,7 +102,7 @@ Page({
     const movement = swipe.move(gesture, e.touches[0]);
     if (!movement) return;
     this._swipeMovedId = gesture.id;
-    if (movement.direction === 'vertical') return this.onCloseSwipe();
+    if (movement.direction === 'vertical') return;
     this.setData({ swipeOpenId: '', swipeDragId: gesture.id, swipeDragX: movement.dragX });
   },
 
@@ -114,7 +114,12 @@ Page({
     this.setData({ swipeOpenId: open ? gesture.id : '', swipeDragId: '', swipeDragX: 0 });
   },
 
-  onSwipeCancel() { this.onCloseSwipe(); },
+  onSwipeCancel() {
+    const gesture = this._gesture;
+    this._gesture = null;
+    if (!gesture || gesture.direction !== 'horizontal') return;
+    this.setData({ swipeOpenId: gesture.startX ? gesture.id : '', swipeDragId: '', swipeDragX: 0 });
+  },
 
   _consumeCardGesture(id) {
     if (this._swipeMovedId === id) return true;
@@ -125,10 +130,10 @@ Page({
     return false;
   },
 
-  _loadChecklists() {
+  _loadChecklists(keepSwipe = false) {
     // Only a completely loaded page can write. Never use a previous visit's snapshot.
     this._snapshot = null;
-    this.onCloseSwipe();
+    if (!keepSwipe || !this.data.swipeOpenId) this.onCloseSwipe();
     try {
       this._loadPreferences();
       let lists = readChecklists();
@@ -140,9 +145,13 @@ Page({
         wx.setStorageSync('phase3_migrated', true);
       }
       this._displayChecklists(lists);
+      if (this.data.swipeOpenId && ![...this.data.pinnedChecklists, ...this.data.normalChecklists].some(c => c.id === this.data.swipeOpenId)) {
+        this.onCloseSwipe();
+      }
       this._snapshot = lists;
       return true;
     } catch (error) {
+      this.onCloseSwipe();
       showError(error, '清单没读完整，请重新打开');
       return false;
     }
@@ -685,6 +694,7 @@ Page({
   },
 
   onSearchIconTap() {
+    this.onCloseSwipe();
     this.setData({
       isSearchOpen: true,
       searchKeyword: '',

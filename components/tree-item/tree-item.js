@@ -34,11 +34,7 @@ Component({
       const gesture = this._gesture;
       const movement = swipe.move(gesture, e.touches[0]);
       if (!movement) return;
-      if (movement.direction === 'vertical') {
-        if (movement.scrolling) this.setData({ dragging: false });
-        if (movement.scrolling || this.data.swipeX) this.triggerEvent('swipeclose', { id: this.data.node.id });
-        return;
-      }
+      if (movement.direction === 'vertical') return;
       if (movement.started && !gesture.startX) this.triggerEvent('swipeclose', { id: this.data.node.id });
       if (!this.data.dragging || this.data.dragX !== movement.dragX) {
         this.setData({ dragging: true, dragX: movement.dragX });
@@ -53,7 +49,10 @@ Component({
       this.setData({ dragging: false });
       this.triggerEvent(open ? 'swipeopen' : 'swipeclose', { id: this.data.node.id });
     },
-    onSwipeCancel() { this._gesture = null; this.setData({ dragging: false }); },
+    onSwipeCancel() {
+      this._gesture = null;
+      if (this.data.dragging) this.setData({ dragging: false });
+    },
     onSwipeDelete() { this.triggerEvent('delete', { id: this.data.node.id }); },
   },
 });

@@ -121,6 +121,7 @@ Page({
   _render(list, tab) {
     this.list = list;
     const view = items.view(list, tab, this.folded);
+    if (!view.rows.some(row => row.id === this._swipeOpenId)) this._swipeOpenId = null;
     view.rows = view.rows.map(row => ({ ...row, swipeX: this._swipeOpenId === row.id ? -80 : 0 }));
     const target = this.data.addUnder && items.locate(list.items, this.data.addUnder.id);
     const addUnder = target && (tab === '' || tab === 'sort') ? {
@@ -162,7 +163,7 @@ Page({
   onBack() { this._clearUndo(); wx.navigateBack(); },
   onHide() { this._clearUndo(); this._closeSwipe(); },
   onUnload() { this._clearUndo(); },
-  onPageScroll() { this._closeSwipe(); },
+  onPageScroll() {},
   onPageTap() { this._closeSwipe(); },
   stopPropagation() {},
   onCloseSheet() {
@@ -171,6 +172,7 @@ Page({
   },
   _openPanel(data) {
     this._clearUndo();
+    this._closeSwipe();
     this.setData(data);
   },
   onMore() { this._openPanel({ sheet: 'more' }); },
