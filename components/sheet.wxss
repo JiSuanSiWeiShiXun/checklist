@@ -1,0 +1,7 @@
+.sheet-mask { align-items: flex-end; }
+.sheet { width: 100%; border: 0; padding: 0 16px calc(16px + env(safe-area-inset-bottom)); }
+.sheet > .modal-title { margin: 0 -16px 16px; padding-right: 16px; }
+.delete-actions { display: flex; gap: 10px; margin-top: 18px; }
+.delete-actions > view { flex: 1; }
+.delete-actions .choice { font-size: 15px; padding: 6px 12px; }
+.delete-actions .delete-confirm { margin: 0; }

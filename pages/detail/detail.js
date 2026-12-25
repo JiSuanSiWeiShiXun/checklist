@@ -4,23 +4,104 @@ const exportFile = require('../../utils/export-file');
 const { vibrateOnCheck } = require('../../utils/haptics');
 const { onShareAppMessage } = require('../../utils/recommend');
 
+const cloud = require('../../utils/cloud');
+const share = require('../../utils/share');
+const { methods } = require('../../utils/account');
+
 Page({
-  onShareAppMessage,
+  ...methods,
+  onCloud(changed, forks) {
+    const copy = forks.get(this.listId);
+    if (copy) this.listId = copy.id;
+    if (changed && this._undoDelete) {
+      try {
+        if (!this._sameUndoMove(this._findList(readChecklists()))) this._clearUndo();
+      } catch (_) {} // Undo reports a failed read when clicked.
+    }
+    if (changed) this.onShow();
+  },
+  onSend() {
+    this.onCloseSheet();
+    if (!cloud.enabled()) return this._openPanel({ account: 'login' });
+    this.afterLogin();
+  },
+  afterLogin() {
+    let name = '';
+    try { name = String(wx.getStorageSync('shareSenderName') || ''); } catch (_) {}
+    const sdk = (wx.getAppBaseInfo && wx.getAppBaseInfo().SDKVersion) || wx.getSystemInfoSync().SDKVersion || '';
+    const [major, minor, patch] = sdk.split('.').map(Number);
+    const nicknameInput = major > 2 || major === 2 && (minor > 21 || minor === 21 && patch >= 2);
+    this._openPanel({ sheet: 'share', notes: false, senderName: name, nameInputType: nicknameInput ? 'nickname' : 'text', shareCount: items.leaves(this.list.items).length });
+    this.prepareCard();
+  },
+  onNameInput(e) {
+    this._invalidateCard();
+    this.setData({ senderName: e.detail.value || '' });
+  },
+  onNameBlur(e) {
+    const value = e && e.detail && e.detail.value;
+    const name = String(typeof value === 'string' ? value : this.data.senderName || '').trim();
+    this.setData({ senderName: name });
+    try { wx.setStorageSync('shareSenderName', name); } catch (_) {}
+    this.prepareCard();
+  },
+  onNicknameReview(e) {
+    if (!e || !e.detail || e.detail.pass !== false) return;
+    this.onClearName();
+  },
+  onClearName() {
+    this.setData({ senderName: '' });
+    try { wx.setStorageSync('shareSenderName', ''); } catch (_) {}
+    this.prepareCard();
+  },
+  toggleNotes(e) { this.setData({ notes: e.detail.value }); this.prepareCard(); },
+  _invalidateCard() {
+    this.cardRequest = null;
+    this.card = null;
+    this.setData({ ready: false, preparing: false, shareError: '' });
+  },
+  // WeChat falls back to the default card after three seconds. Never enable
+  // the native picker until the exact note selection has passed review.
+  async prepareCard() {
+    this._invalidateCard();
+    if (this.data.sheet !== 'share') return;
+    const request = this.cardRequest = {};
+    const list = this.list, notes = this.data.notes, name = this.data.senderName.trim();
+    this.setData({ preparing: true, senderName: name });
+    try {
+      const { copy, path } = await share.create(list, notes, name);
+      const leaves = items.leaves(copy.items);
+      const imageUrl = await share.preview(leaves, { title: copy.title, count: leaves.length });
+      if (request !== this.cardRequest || this.data.sheet !== 'share') return;
+      this.card = { title: share.cardTitle(copy.title, leaves.length, copy.name), path, imageUrl };
+      this.cardOptions = { notes, name };
+      this.setData({ ready: true, preparing: false });
+    } catch (e) {
+      const errors = { 413: '内容太长，暂时发不了', 507: '分享空间已满，请稍后再试' };
+      if (request === this.cardRequest) this.setData({ preparing: false, shareError: errors[e.statusCode] || '未生成副本，点此重试' });
+    }
+  },
+  onShareAppMessage({ from } = {}) {
+    const current = this.data.ready && this.card && this.cardOptions.name === this.data.senderName && this.cardOptions.notes === this.data.notes;
+    return from === 'button' && this.data.sheet === 'share' && current ? this.card : onShareAppMessage();
+  },
 
   data: {
     title: '', description: '', rows: [], statusBarHeight: 0,
     tab: '', move: null, sheet: '', destinations: items.destinations,
     newItemTitle: '', addUnder: null, focusInput: false, keyboardHeight: 0, newBox: '',
-    showEditDialog: false, editTitle: '', editDescription: '',
+    showEditDialog: false, editTitle: '', editDescription: '', senderName: '', nameInputType: 'text',
   },
 
   onLoad({ id }) {
+    this.list = null;
     this.listId = id;
     this.folded = [];
     this.setData({ statusBarHeight: wx.getSystemInfoSync().statusBarHeight });
   },
 
   onShow() {
+    if (this.list && (this.data.sheet || this.data.showEditDialog || this.data.newItemTitle || this.data.addUnder)) return;
     try {
       const list = this._findList(readChecklists());
       this._render(list, list.move ? this.data.tab : '');
@@ -40,38 +121,65 @@ Page({
   _render(list, tab) {
     this.list = list;
     const view = items.view(list, tab, this.folded);
-    const target = this.data.addUnder && view.rows.find(row => row.id === this.data.addUnder.id);
+    if (!view.rows.some(row => row.id === this._swipeOpenId)) this._swipeOpenId = null;
+    view.rows = view.rows.map(row => ({ ...row, swipeX: this._swipeOpenId === row.id ? -80 : 0 }));
+    const target = this.data.addUnder && items.locate(list.items, this.data.addUnder.id);
+    const addUnder = target && (tab === '' || tab === 'sort') ? {
+      id: target.node.id, title: target.node.title, inline: view.rows.some(row => row.id === target.node.id),
+    } : null;
     this.setData({
       title: list.title, description: list.description || '', move: list.move || null, tab,
-      addUnder: target && (tab === '' || tab === 'sort') ? { id: target.id, title: target.title } : null,
+      addUnder,
       ...view,
     });
   },
 
-  // Change a fresh storage snapshot, not the visible list. Failed writes leave it intact.
-  _change(edit, tab = this.data.tab) {
-    let list;
+  _change(edit, tab = this.data.tab, seen = this.list, deleting = false) {
     try {
-      const lists = readChecklists();
-      list = this._findList(lists);
-      if (edit(list) === false) return false;
-      items.updateChecks(list.items);
-      list.updatedAt = Date.now();
-      writeChecklists(lists);
+      const saved = this._saveChange(edit, tab, seen, deleting);
+      if (saved && !deleting) this._clearUndo();
+      return saved;
     } catch (e) {
+      if (deleting) { this.onCloseSheet(); this.onShow(); }
       showError(e);
       return false;
     }
-    this._render(list, tab);
+  },
+
+  _saveChange(edit, tab, seen, deleting) {
+    const saved = writeChecklists({ seen: [seen], deleting, edit: ([copy]) => {
+      if (!copy.items) copy.items = [];
+      if (edit(copy) === false) return false;
+      items.updateChecks(copy.items);
+      copy.updatedAt = Date.now();
+      return [copy];
+    }});
+    if (!saved) return false;
+    this.listId = saved[0].id;
+    this._render(saved[0], tab);
     return true;
   },
 
-  onBack() { wx.navigateBack(); },
+  onBack() { this._clearUndo(); wx.navigateBack(); },
+  onHide() { this._clearUndo(); this._closeSwipe(); },
+  onUnload() { this._clearUndo(); },
+  onPageScroll() {},
+  onPageTap() { this._closeSwipe(); },
   stopPropagation() {},
-  onCloseSheet() { this.setData({ sheet: '' }); },
-  onMore() { this.setData({ sheet: 'more' }); },
+  onCloseSheet() {
+    if (this.data.sheet === 'share') this._invalidateCard();
+    this.setData({ sheet: '' });
+  },
+  _openPanel(data) {
+    this._clearUndo();
+    this._closeSwipe();
+    this.setData(data);
+  },
+  onMore() { this._openPanel({ sheet: 'more' }); },
 
   onMove() {
+    this._clearUndo();
+    this._closeSwipe();
     const tab = this.list.move ? this.list.move.tab : 'sort';
     this._change(list => {
       if (!list.move) list.move = { tab, box: '单独搬', boxes: ['单独搬'] };
@@ -79,17 +187,21 @@ Page({
   },
 
   onTab(e) {
+    this._clearUndo();
     const { tab } = e.currentTarget.dataset;
+    this._closeSwipe();
     if (this._change(list => { list.move.tab = tab; }, tab)) wx.pageScrollTo({ scrollTop: 0, duration: 0 });
   },
 
   onPause() {
+    this._clearUndo();
+    this._closeSwipe();
     this.onCloseSheet();
     this._render(this.list, '');
     wx.pageScrollTo({ scrollTop: 0, duration: 0 });
   },
 
-  onBoxes() { this.setData({ sheet: 'box', newBox: '' }); },
+  onBoxes() { this._openPanel({ sheet: 'box', newBox: '' }); },
   onBoxInput(e) { this.setData({ newBox: e.detail.value }); },
   onChooseBox(e) {
     const name = e.currentTarget.dataset.name || this.data.newBox.trim();
@@ -107,8 +219,9 @@ Page({
     this._render(this.list, this.data.tab);
   },
 
-  onSummary() { this.setData({ sheet: 'summary', summary: items.summary(this.list.items) }); },
+  onSummary() { this._openPanel({ sheet: 'summary', summary: items.summary(this.list.items) }); },
   onFinish() {
+    this._clearUndo();
     if (!this._change(items.finish, '')) return;
     this.folded = [];
     this.onCloseSheet();
@@ -119,7 +232,7 @@ Page({
   onKeyboard(e) {
     const height = e.detail.height || 0;
     this.setData({ keyboardHeight: height }, () => {
-      if (!this.data.addUnder) return;
+      if (!this.data.addUnder || !this.data.addUnder.inline) return;
       // Only reveal the inline field if it would actually be covered.
       const query = wx.createSelectorQuery();
       query.select('.inline-input').boundingClientRect();
@@ -138,7 +251,7 @@ Page({
     const { node } = items.locate(this.list.items, id);
     const tab = this.data.tab ? 'sort' : '';
     if (tab !== this.data.tab && !this._change(list => { list.move.tab = tab; }, tab)) return;
-    this.setData({ addUnder: { id, title: node.title }, sheet: '', focusInput: true });
+    this.setData({ addUnder: { id, title: node.title, inline: this.data.rows.some(row => row.id === id) }, sheet: '', focusInput: true });
   },
 
   onAddItem(e) {
@@ -162,6 +275,23 @@ Page({
     if (saved && checked) vibrateOnCheck();
   },
 
+  onSwipeOpen(e) {
+    if (this.data.tab || this.data.sheet) return this._closeSwipe();
+    const id = e.detail.id;
+    this._swipeOpenId = id;
+    this.setData({ rows: this.data.rows.map(row => ({ ...row, swipeX: row.id === id ? -80 : 0 })) });
+  },
+  onSwipeClose() { this._closeSwipe(); },
+  onSwipeDelete(e) {
+    this._closeSwipe();
+    this._requestDelete(e.detail.id);
+  },
+  _closeSwipe() {
+    if (!this._swipeOpenId && !this.data.rows.some(row => row.swipeX)) return;
+    this._swipeOpenId = null;
+    if (this.data.rows.length) this.setData({ rows: this.data.rows.map(row => ({ ...row, swipeX: 0 })) });
+  },
+
   onCollapse(e) {
     this._change(list => {
       const { node } = items.locate(list.items, e.detail.id);
@@ -179,7 +309,7 @@ Page({
   onEditItem(e) {
     const { id, destinationOnly } = e.detail;
     const { node, parent } = items.locate(this.list.items, id);
-    this.setData({
+    this._openPanel({
       sheet: destinationOnly ? 'destination' : 'item',
       editing: { id, title: node.title, note: node.note || '', group: items.group(node),
         parentId: parent ? parent.id : '', destination: node.destination || '带走' },
@@ -209,24 +339,102 @@ Page({
     }
   },
 
-  onDeleteItem() {
-    const { id } = this.data.editing;
-    const { node } = items.locate(this.list.items, id);
-    wx.showModal({
-      confirmColor: '#111111',
-      title: '删除项目',
-      content: `删除「${node.title}」${items.group(node) ? '和下面的所有项目' : ''}？`,
-      confirmText: '删除',
-      success: res => {
-        if (res.confirm && this._change(list => {
-          items.detach(items.locate(list.items, id));
-        })) this.onCloseSheet();
-      },
-    });
+  onDeleteItem() { this._requestDelete(this.data.editing.id); },
+  _requestDelete(id) {
+    if (!this.list) return;
+    const found = items.locate(this.list.items, id);
+    if (!found) return;
+    const node = found.node;
+    const leaves = items.leaves([node]);
+    if (!items.group(node) || !leaves.length) return this._performDelete(id);
+    this._openPanel({ sheet: 'deleteConfirm', deleteInfo: this._deleteInfo(node, leaves) });
   },
+  _deleteInfo(node, leaves = items.leaves([node])) {
+    const countGroups = children => (children || []).reduce((count, child) => count + (items.group(child) ? 1 + countGroups(child.children) : 0), 0);
+    const groups = countGroups(node.children);
+    const names = leaves.slice(0, 3).map(item => share.truncate(item.title, 16)).join('、') + (leaves.length > 3 ? '等' : '');
+    const content = groups ? `里面的 ${leaves.length} 件、${groups} 个小组会一起删掉：${names}。` : `里面的 ${leaves.length} 件会一起删掉：${names}。`;
+    return { id: node.id, title: share.truncate(node.title, 20), content, count: leaves.length, groups, button: `删除 ${leaves.length} 件` };
+  },
+  onConfirmDelete() {
+    const info = this.data.deleteInfo;
+    if (this.data.sheet !== 'deleteConfirm' || !info) return;
+    try {
+      const latest = readChecklists().find(list => list.id === this.listId);
+      if (!latest) {
+        this.onCloseSheet();
+        const success = () => wx.showToast({ title: '清单不存在了', icon: 'none' });
+        const home = () => wx.switchTab({ url: '/pages/index/index', success });
+        if (getCurrentPages().length > 1) wx.navigateBack({ success, fail: home });
+        else home();
+        return;
+      }
+      const found = items.locate(latest.items || [], info.id);
+      if (found) {
+        const current = this._deleteInfo(found.node);
+        if (current.count !== info.count || current.groups !== info.groups) {
+          this._render(latest, latest.move ? this.data.tab : '');
+          this.setData({ deleteInfo: current });
+          return;
+        }
+      }
+      this._performDelete(info.id);
+    } catch (e) { showError(e); }
+  },
+  _performDelete(id) {
+    const seen = this.list;
+    const found = seen && items.locate(seen.items, id);
+    if (!found) return;
+    const removed = JSON.parse(JSON.stringify(found.node));
+    const parentId = found.parent ? found.parent.id : '';
+    const index = found.siblings.indexOf(found.node);
+    if (!this._change(list => { items.detach(items.locate(list.items, id)); }, this.data.tab, seen, true)) return;
+    this.onCloseSheet();
+    const leaves = items.leaves([removed]);
+    const text = items.group(removed) ? `已删除‘${share.truncate(removed.title, 20)}’，共 ${leaves.length} 件` : `已删除‘${share.truncate(removed.title, 20)}’`;
+    this._showUndo(text, { node: removed, parentId, index, move: JSON.stringify(seen.move || null) });
+  },
+  _showUndo(text, undo) {
+    if (this._undoTimer) clearTimeout(this._undoTimer);
+    this.setData({ undoToast: text });
+    this._undoDelete = undo;
+    this._undoTimer = setTimeout(() => this._clearUndo(), 6000);
+  },
+  _clearUndo() {
+    if (this._undoTimer) clearTimeout(this._undoTimer);
+    this._undoTimer = null;
+    this._undoDelete = null;
+    if (this.data.undoToast) this.setData({ undoToast: '' });
+  },
+  onUndoDelete() {
+    const undo = this._undoDelete;
+    if (!undo || !this.list) return this._clearUndo();
+    try {
+      const seen = readChecklists().find(list => list.id === this.listId);
+      if (!seen) {
+        wx.showToast({ title: '清单不存在', icon: 'none' });
+        return this._clearUndo();
+      }
+      if (!this._sameUndoMove(seen)) return this._clearUndo();
+      const restored = JSON.parse(JSON.stringify(undo.node));
+      const saved = this._saveChange(list => {
+        if (items.locate(list.items, restored.id)) return false;
+        const parent = undo.parentId && items.locate(list.items, undo.parentId);
+        const target = parent && items.group(parent.node) ? (parent.node.children || (parent.node.children = [])) : list.items;
+        target.splice(Math.min(undo.index, target.length), 0, restored);
+      }, this.data.tab, seen, true);
+      if (!saved) this._render(seen, this.data.tab);
+    } catch (_) {
+      this._showUndo(this.data.undoToast, undo);
+      wx.showToast({ title: '没撤销成功，再点一次', icon: 'none' });
+      return;
+    }
+    this._clearUndo();
+  },
+  _sameUndoMove(list) { return JSON.stringify(list.move || null) === this._undoDelete.move; },
 
   onEditChecklist() {
-    this.setData({ sheet: '', showEditDialog: true, editTitle: this.list.title, editDescription: this.list.description || '' });
+    this._openPanel({ sheet: '', showEditDialog: true, editTitle: this.list.title, editDescription: this.list.description || '' });
   },
   onEditTitleInput(e) { this.setData({ editTitle: e.detail.value }); },
   onEditDescInput(e) { this.setData({ editDescription: e.detail.value }); },

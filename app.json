@@ -3,6 +3,7 @@
     "pages/index/index",
     "pages/detail/detail",
     "pages/mine/mine",
+    "pages/friend/friend",
     "pages/category-manage/category-manage"
   ],
   "window": {

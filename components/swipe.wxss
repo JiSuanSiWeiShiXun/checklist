@@ -1,0 +1,3 @@
+.swipe-shell { position: relative; overflow: hidden; }
+.swipe-delete { position: absolute; top: 0; right: 0; bottom: 0; width: 80px; display: flex; align-items: center; justify-content: center; background: #b3201a; color: #fff; font-weight: 700; }
+.swipe-content { position: relative; background: #fff; }

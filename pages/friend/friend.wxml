@@ -1,0 +1,20 @@
+<view class="friend-page">
+  <view wx:if="{{message}}" class="empty-state">{{message}}</view>
+  <block wx:else>
+    <view class="friend-head">
+      <view class="friend-title">{{title}}</view>
+      <view class="friend-count">共 {{total}} 件</view>
+    </view>
+    <view wx:if="{{description}}" class="detail-desc">{{description}}</view>
+    <view class="friend-list">
+      <block wx:for="{{rows}}" wx:key="id">
+        <view wx:if="{{item.section}}" class="section"><text>{{item.section}}</text><text>{{item.count}}</text></view>
+        <tree-item wx:else node="{{item}}" tab="" readonly="{{true}}" bind:hint="onHint" />
+      </block>
+    </view>
+  </block>
+  <view wx:if="{{!message}}" class="friend-footer">
+    <button class="primary" disabled="{{saved}}" bindtap="save">{{saved ? '已存到我的清单' : '存到我的清单'}}</button>
+  </view>
+  <button wx:if="{{message}}" class="primary secondary friend-home" bindtap="home">我的清单</button>
+</view>

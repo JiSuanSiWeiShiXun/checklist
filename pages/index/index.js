@@ -4,12 +4,19 @@ const { generateUUID } = require('../../utils/uuid');
 const { searchChecklists } = require('../../utils/search');
 const exportFile = require('../../utils/export-file');
 const { onShareAppMessage, onShareTimeline } = require('../../utils/recommend');
+const { truncate } = require('../../utils/share');
+const swipe = require('../../utils/swipe');
 
 // Dragging swaps display positions, not the actual modification timestamps.
 const orderTime = c => typeof c.sortAt === 'number' ? c.sortAt : (c.updatedAt || 0);
 const byOrder = (a, b) => orderTime(b) - orderTime(a);
 
+const account = require('../../utils/account');
 Page({
+  ...account.methods,
+  onCloud(changed) {
+    if (changed && !this.data.showEditDialog) this._loadChecklists(true);
+  },
   onShareAppMessage,
   onShareTimeline,
 
@@ -26,7 +33,6 @@ Page({
     newChecklistTitle: '',
     newChecklistDescription: '',
     newChecklistCategoryId: 'default',
-    editingChecklist: null,
     editTitle: '',
     editDescription: '',
     editingChecklistCategoryId: 'default',
@@ -41,6 +47,11 @@ Page({
     editMode: false,
     pinnedChecklists: [],
     normalChecklists: [],
+    swipeOpenId: '',
+    swipeDragId: '',
+    swipeDragX: 0,
+    swipeWidth: swipe.width,
+    deleteInfo: null,
     // safe area
     statusBarHeight: 0,
     // visibility toggle
@@ -56,35 +67,88 @@ Page({
       return;
     }
     const systemInfo = wx.getSystemInfoSync();
-    this.setData({ statusBarHeight: systemInfo.statusBarHeight });
+    this.setData({ statusBarHeight: systemInfo.statusBarHeight, account: account.firstPrompt() ? 'login' : '' });
   },
 
   onShow() {
     if (this.data.singlePage) return;
+    if (this.data.account && account.logged()) this.setData({ account: '' });
     this._loadChecklists();
   },
 
-  _loadChecklists() {
+  onHide() { this.onCloseSwipe(); this.onCloseSheet(); },
+  onUnload() { this.onHide(); },
+  onPageScroll() {},
+
+  onCloseSwipe() {
+    if (this._gesture) this._swipeMovedId = this._gesture.id;
+    this._gesture = null;
+    if (this.data.swipeOpenId || this.data.swipeDragId) {
+      this.setData({ swipeOpenId: '', swipeDragId: '', swipeDragX: 0 });
+    }
+  },
+
+  onSwipeStart(e) {
+    this._swipeMovedId = '';
+    const touch = e.touches[0];
+    if (this.data.editMode || this.data.deleteInfo || !touch) return;
+    const { id } = e.currentTarget.dataset;
+    this._gesture = { ...swipe.start(touch, this.data.swipeOpenId === id ? -swipe.width : 0), id };
+  },
+
+  onSwipeMove(e) {
+    const gesture = this._gesture;
+    if (!gesture || gesture.id !== e.currentTarget.dataset.id) return;
+    const movement = swipe.move(gesture, e.touches[0]);
+    if (!movement) return;
+    this._swipeMovedId = gesture.id;
+    if (movement.direction === 'vertical') return;
+    this.setData({ swipeOpenId: '', swipeDragId: gesture.id, swipeDragX: movement.dragX });
+  },
+
+  onSwipeEnd(e) {
+    const gesture = this._gesture;
+    this._gesture = null;
+    const open = swipe.end(gesture, e && e.changedTouches && e.changedTouches[0]);
+    if (open === null) return;
+    this.setData({ swipeOpenId: open ? gesture.id : '', swipeDragId: '', swipeDragX: 0 });
+  },
+
+  onSwipeCancel() {
+    this.onSwipeEnd();
+  },
+
+  _consumeCardGesture(id) {
+    if (this._swipeMovedId === id) return true;
+    if (this.data.swipeOpenId || this.data.swipeDragId) {
+      this.onCloseSwipe();
+      return true;
+    }
+    return false;
+  },
+
+  _loadChecklists(keepSwipe = false) {
     // Only a completely loaded page can write. Never use a previous visit's snapshot.
     this._snapshot = null;
+    if (!keepSwipe || !this.data.swipeOpenId) this.onCloseSwipe();
     try {
       this._loadPreferences();
-      const lists = readChecklists();
-      const before = JSON.stringify(lists);
-      const migrate = !wx.getStorageSync('phase3_migrated');
-      if (migrate) this._migrateChecklists(lists);
-      this._displayChecklists(lists);
-      const snapshot = migrate ? JSON.stringify(lists) : before;
-      if (migrate) {
-        if (snapshot !== before) {
-          if (JSON.stringify(readChecklists()) !== before) throw new Error('清单已更新');
-          writeChecklists(lists);
+      let lists = readChecklists();
+      if (!wx.getStorageSync('phase3_migrated')) {
+        if (lists.some(c => !this._getCategoryById(c.categoryId))) {
+          writeChecklists({ seen: lists, edit: copies => this._migrateChecklists(copies) });
+          lists = readChecklists();
         }
         wx.setStorageSync('phase3_migrated', true);
       }
-      this._snapshot = snapshot;
+      this._displayChecklists(lists);
+      if (this.data.swipeOpenId && ![...this.data.pinnedChecklists, ...this.data.normalChecklists].some(c => c.id === this.data.swipeOpenId)) {
+        this.onCloseSwipe();
+      }
+      this._snapshot = lists;
       return true;
     } catch (error) {
+      this.onCloseSwipe();
       showError(error, '清单没读完整，请重新打开');
       return false;
     }
@@ -127,9 +191,9 @@ Page({
 
   _migrateChecklists(lists) {
     const validIds = this.data.categories.map(c => c.id);
-    for (const list of lists) {
-      if (!validIds.includes(list.categoryId)) list.categoryId = 'default';
-    }
+    const changed = lists.filter(list => !validIds.includes(list.categoryId));
+    for (const list of changed) list.categoryId = 'default';
+    return changed;
   },
 
   onSearch(e) {
@@ -173,7 +237,7 @@ Page({
       updatedAt: Date.now(),
       categoryId: this.data.newChecklistCategoryId || 'default',
     };
-    if (!this._saveChecklists(lists => lists.push(checklist))) return;
+    if (!this._saveChecklists({ create: checklist })) return;
     this.setData({
       showCreateDialog: false,
       newChecklistTitle: '',
@@ -196,13 +260,13 @@ Page({
     this._loadChecklists();
   },
 
-  onEditChecklist(e) {
+  onEditChecklist(e, seen = this._snapshot) {
     const { id } = e.currentTarget.dataset;
-    const checklist = this.data.checklists.find((c) => c.id === id);
+    const checklist = seen && seen.find(c => c.id === id);
+    this._editing = checklist;
     if (!checklist) return;
     this.setData({
       showEditDialog: true,
-      editingChecklist: checklist,
       editTitle: checklist.title,
       editDescription: checklist.description || '',
       editingChecklistCategoryId: checklist.categoryId || 'default',
@@ -223,17 +287,16 @@ Page({
       wx.showToast({ title: '请输入清单名称', icon: 'none' });
       return;
     }
-    const { editingChecklist } = this.data;
-    if (!this._saveChecklists(lists => {
-      const list = lists.find(c => c.id === editingChecklist.id);
+    if (!this._saveChecklists({ seen: [this._editing], edit: ([list]) => {
       list.title = title;
       list.description = this.data.editDescription.trim();
       list.updatedAt = Date.now();
       list.categoryId = this.data.editingChecklistCategoryId || list.categoryId || 'default';
-    })) return;
+      return [list];
+    }})) return;
+    this._editing = null;
     this.setData({
       showEditDialog: false,
-      editingChecklist: null,
       editTitle: '',
       editDescription: '',
       editingChecklistCategoryId: 'default',
@@ -241,32 +304,52 @@ Page({
   },
 
   onCloseEditDialog() {
+    this._editing = null;
     this.setData({ showEditDialog: false });
   },
 
-  onDeleteChecklist(e) {
+  onDeleteChecklist(e, seen = this._snapshot) {
     const { id } = e.currentTarget.dataset;
-    wx.showModal({
-      confirmColor: '#111111',
-      title: '删除清单',
-      content: '删除这份清单？删除后无法恢复。',
-      success: (res) => {
-        if (res.confirm) {
-          this._deleteChecklist(id);
-        }
-      },
-    });
+    const checklist = seen && seen.find(c => c.id === id);
+    this.onCloseSwipe();
+    if (!checklist) return;
+    const count = leaves(checklist.items || []).length;
+    this._deleting = checklist;
+    this.setData({ deleteInfo: {
+      title: truncate(checklist.title, 20),
+      content: count ? '里面有 ' + count + ' 件，删掉找不回来。' : '删掉找不回来。',
+      button: '删除',
+    } });
   },
 
-  _deleteChecklist(id) {
-    this._saveChecklists(lists => {
-      const index = lists.findIndex(c => c.id === id);
-      if (index !== -1) lists.splice(index, 1);
-    });
+  onCloseSheet() {
+    this._deleting = null;
+    if (this.data.deleteInfo) this.setData({ deleteInfo: null });
+  },
+
+  onConfirmDelete() {
+    const checklist = this._deleting;
+    this.onCloseSheet();
+    if (!checklist) return;
+    try {
+      if (!readChecklists().some(c => c.id === checklist.id)) {
+        this._loadChecklists();
+        wx.showToast({ title: '清单不存在了', icon: 'none' });
+        return;
+      }
+      this._deleteChecklist(checklist.id, [checklist]);
+    } catch (error) {
+      showError(error);
+    }
+  },
+
+  _deleteChecklist(id, seen = this._snapshot) {
+    if (seen) this._saveChecklists({ seen: seen.filter(c => c.id === id), remove: true });
   },
 
   onChecklistTap(e) {
     const { id } = e.currentTarget.dataset;
+    if (!this.data.isSearchOpen && this._consumeCardGesture(id)) return;
     wx.navigateTo({ url: `/pages/detail/detail?id=${id}` });
   },
 
@@ -278,6 +361,7 @@ Page({
       const cat = this._getCategoryById(c.categoryId);
       return {
         ...c,
+        _displayCategoryId: cat ? c.categoryId : 'default',
         _percent: progress.percent,
         _checked: progress.checked,
         _total: progress.total,
@@ -290,7 +374,7 @@ Page({
     // Count completed checklists in active category
     const activeId = this.data.activeCategoryId;
     const allFiltered = enriched.filter(function (c) {
-      return c.categoryId === activeId;
+      return c._displayCategoryId === activeId;
     });
     const completedCount = allFiltered.filter(c => c._percent === 100 && c._total > 0).length;
 
@@ -328,17 +412,12 @@ Page({
     return null;
   },
 
-  _saveChecklists(edit) {
+  _saveChecklists(action) {
     if (!this._snapshot) return false;
     try {
-      const lists = readChecklists();
-      if (JSON.stringify(lists) !== this._snapshot) {
-        if (this._loadChecklists()) wx.showToast({ title: '清单有变化，请再试一次', icon: 'none' });
-        return false;
-      }
-      edit(lists);
-      writeChecklists(lists);
+      writeChecklists(action);
     } catch (error) {
+      this._loadChecklists();
       showError(error);
       return false;
     }
@@ -349,7 +428,7 @@ Page({
   _filterChecklists(keyword) {
     const { checklists, activeCategoryId } = this.data;
     let filtered = checklists.filter(function (c) {
-      return c.categoryId === activeCategoryId;
+      return c._displayCategoryId === activeCategoryId;
     });
     if (!keyword) {
       this.setData({ filteredChecklists: filtered });
@@ -426,52 +505,48 @@ Page({
 
   // --- Pin / Edit mode / Move to category / Drag reorder ---
 
-  _togglePin(id) {
+  _togglePin(id, seen = this._snapshot) {
     let pinned;
-    if (!this._saveChecklists(lists => {
-      const list = lists.find(c => c.id === id);
+    if (!this._saveChecklists({ seen: seen.filter(c => c.id === id), edit: ([list]) => {
       list.pinned = !list.pinned;
       list.updatedAt = Date.now();
       pinned = list.pinned;
-    })) return;
+      return [list];
+    }})) return;
     wx.showToast({ title: pinned ? '已置顶' : '已取消置顶', icon: 'success' });
   },
 
   onCardLongPress(e) {
     const { id, pinned } = e.currentTarget.dataset;
-    const checklist = this.data.checklists.find(c => c.id === id);
-    if (!checklist) return;
-
+    if (this._consumeCardGesture(id)) return;
+    const seen = this._snapshot;
+    if (!seen || !seen.some(c => c.id === id)) return;
     const pinAction = pinned ? '取消置顶' : '置顶';
-    // Build category name list for move-to-category
-    const categories = this.data.categories;
-    const categoryNames = categories.map(c => c.name);
-
     wx.showActionSheet({
       itemList: [pinAction, '导出 CSV', '移动到分类', '编辑', '删除'],
       success: (res) => {
         if (res.tapIndex === 0) {
           // Pin/unpin
-          this._togglePin(id);
+          this._togglePin(id, seen);
         } else if (res.tapIndex === 1) {
           // Export CSV
           this._exportChecklistCSV(id);
         } else if (res.tapIndex === 2) {
           // Move to category
-          this._showMoveToCategorySheet(id);
+          this._showMoveToCategorySheet(id, seen);
         } else if (res.tapIndex === 3) {
           // Edit
-          this.onEditChecklist(e);
+          this.onEditChecklist(e, seen);
         } else if (res.tapIndex === 4) {
           // Delete
-          this.onDeleteChecklist(e);
+          this.onDeleteChecklist(e, seen);
         }
       },
     });
   },
 
-  _showMoveToCategorySheet(id) {
-    const checklist = this.data.checklists.find(c => c.id === id);
+  _showMoveToCategorySheet(id, seen) {
+    const checklist = seen.find(c => c.id === id);
     if (!checklist) return;
 
     const categories = this.data.categories;
@@ -491,18 +566,18 @@ Page({
         const targetCategory = categories
           .filter(c => c.id !== checklist.categoryId)[res.tapIndex];
         if (targetCategory) {
-          this._moveToCategory(id, targetCategory.id);
+          this._moveToCategory(id, targetCategory.id, seen);
         }
       },
     });
   },
 
-  _moveToCategory(id, targetCategoryId) {
-    if (!this._saveChecklists(lists => {
-      const list = lists.find(c => c.id === id);
+  _moveToCategory(id, targetCategoryId, seen = this._snapshot) {
+    if (!this._saveChecklists({ seen: seen.filter(c => c.id === id), edit: ([list]) => {
       list.categoryId = targetCategoryId;
       list.updatedAt = Date.now();
-    })) return;
+      return [list];
+    }})) return;
     const targetCat = this._getCategoryById(targetCategoryId);
     wx.showToast({ title: `已移到「${targetCat ? targetCat.name : '默认分类'}」`, icon: 'success' });
   },
@@ -517,15 +592,16 @@ Page({
   },
 
   onEditToggle() {
+    this.onCloseSwipe();
     this.setData({ editMode: !this.data.editMode });
   },
 
-  _reorderChecklists(section, fromIndex, toIndex) {
+  _reorderChecklists(section, fromIndex, toIndex, seen = this._snapshot, view = this.data) {
     // Guard: validate indices (T-03-08 mitigation)
     if (fromIndex < 0 || toIndex < 0) return;
 
     const listKey = section === 'pinned' ? 'pinnedChecklists' : 'normalChecklists';
-    const list = this.data[listKey];
+    const list = view[listKey];
     if (fromIndex >= list.length) return;
 
     // Clamp toIndex to list bounds
@@ -537,33 +613,42 @@ Page({
     const [movedItem] = reordered.splice(fromIndex, 1);
     reordered.splice(clampedTo, 0, movedItem);
 
-    this._saveChecklists(lists => {
+    this._saveChecklists({ seen, reorder: true, edit: lists => {
       const byId = new Map(lists.map(c => [c.id, c]));
       const sectionIds = new Set(reordered.map(c => c.id));
+      const edited = [];
       let next = 0;
       lists.sort(byOrder);
       lists.forEach((c, index) => {
         if (!sectionIds.has(c.id)) return;
         const target = byId.get(reordered[next].id);
         const slot = orderTime(list[next++]);
-        if (orderTime(target) !== slot) target.sortAt = slot;
+        if (orderTime(target) !== slot) { target.sortAt = slot; edited.push(target); }
         lists[index] = target;
       });
       lists.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
-    });
+      return edited;
+    }});
+  },
+
+  onDragStart() {
+    this._drag = { seen: this._snapshot, pinnedChecklists: this.data.pinnedChecklists, normalChecklists: this.data.normalChecklists };
   },
 
   onDragEnd(e) {
+    const view = this._drag;
+    this._drag = null;
+    if (!view) return;
     const { index, section, id } = e.currentTarget.dataset;
     const touch = e.changedTouches[0];
     if (!touch) return;
     const query = this.createSelectorQuery();
     query.selectAll(`.${section}-section .checklist-card`).boundingClientRect();
     query.exec(([cards]) => {
-      const list = section === 'pinned' ? this.data.pinnedChecklists : this.data.normalChecklists;
+      const list = section === 'pinned' ? view.pinnedChecklists : view.normalChecklists;
       if (!cards || cards.length !== list.length || !list[index] || list[index].id !== id) return;
       const target = cards.findIndex(card => touch.clientY <= card.bottom);
-      this._reorderChecklists(section, index, target < 0 ? cards.length - 1 : target);
+      this._reorderChecklists(section, index, target < 0 ? cards.length - 1 : target, view.seen, view);
     });
   },
 
@@ -606,6 +691,7 @@ Page({
   },
 
   onSearchIconTap() {
+    this.onCloseSwipe();
     this.setData({
       isSearchOpen: true,
       searchKeyword: '',

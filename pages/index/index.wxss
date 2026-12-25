@@ -1,3 +1,5 @@
+@import "../../components/swipe.wxss";
+@import "../../components/sheet.wxss";
 .intro {
   min-height: 100vh;
   padding: 24px 7%;

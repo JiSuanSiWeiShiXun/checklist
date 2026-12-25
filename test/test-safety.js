@@ -62,7 +62,7 @@ test('home locks all writes after a bad load, including a previous good snapshot
   assert.equal(page.data.showCreateDialog, false);
 });
 
-test('home aborts a stale dialog, reloads, then writes only raw checklists', () => {
+test('home appends a new list without rewriting a concurrently edited checklist', () => {
   const data = { checklists: [list(item('杯子'))] };
   const page = setup(data);
   page.onShow();
@@ -70,10 +70,7 @@ test('home aborts a stale dialog, reloads, then writes only raw checklists', () 
   data.checklists[0].items[0].note = '保修';
   const before = structuredClone(data.checklists);
   create(page);
-  assert.deepEqual(data.checklists, before);
-  assert.equal(page.data.checklists[0].items[0].note, '保修');
-  page.onCreateChecklist();
-  create(page);
+  assert.equal(page.data.checklists.find(c=>c.id==='old').items[0].note, '保修');
   assert.deepEqual(data.checklists[0], before[0]);
   assert.equal(data.checklists.length, 2);
 });
@@ -89,6 +86,112 @@ test('duplicate checklist ids block migration and deletion', () => {
   page.onDeleteChecklist(event('a'));
   assert.deepEqual(data.checklists, before);
   assert.match(toast, /重复/);
+});
+
+test('home swipe uses one open card and blocks accidental taps and long presses', () => {
+  const page = setup({ checklists: [list(item('杯子')), { id: 'b', title: '第二张', pinned: true }] });
+  page.onShow();
+  let navigations = 0, menus = 0;
+  wx.navigateTo = () => navigations++;
+  wx.showActionSheet = () => menus++;
+  const touch = (id, x, y) => ({ ...event(id), touches: [{ clientX: x, clientY: y }], changedTouches: [{ clientX: x, clientY: y }] });
+  const swipe = (id, dx, dy = 0) => {
+    page.onSwipeStart(touch(id, 200, 300));
+    page.onSwipeMove(touch(id, 200 + dx, 300 + dy));
+    page.onSwipeEnd(touch(id, 200 + dx, 300 + dy));
+  };
+  swipe('old', -39); assert.equal(page.data.swipeOpenId, '');
+  page.onChecklistTap(event('old')); page.onCardLongPress(event('old'));
+  assert.equal(navigations, 0); assert.equal(menus, 0);
+  swipe('old', -40); assert.equal(page.data.swipeOpenId, 'old');
+  swipe('b', -100); assert.equal(page.data.swipeOpenId, 'b');
+  page.onSwipeStart(touch('old', 200, 300)); page.onChecklistTap(event('old'));
+  assert.equal(page.data.swipeOpenId, ''); assert.equal(navigations, 0);
+  page.onSwipeStart(touch('old', 200, 300)); page.onChecklistTap(event('old'));
+  assert.equal(navigations, 1);
+  swipe('old', -80, 120); assert.equal(page.data.swipeOpenId, '');
+  swipe('old', -80);
+  const set = page.setData; let updates = 0;
+  page.setData = function(patch) { updates++; set.call(this, patch); };
+  page.onPageScroll(); page.onPageScroll();
+  swipe('old', 4, 120); swipe('b', -4, 120);
+  page.onSwipeStart(touch('b', 200, 300)); page.onSwipeMove(touch('b', 200, 350)); page.onSwipeCancel();
+  assert.equal(page.data.swipeOpenId, 'old'); assert.equal(updates, 0);
+  swipe('old', 60); assert.equal(page.data.swipeOpenId, '');
+  page.onSwipeStart(touch('old', 200, 300)); page.onSwipeMove(touch('old', 198, 330));
+  page.onSwipeMove(touch('old', 100, 340)); page.onSwipeEnd(touch('old', 100, 340));
+  assert.equal(page.data.swipeOpenId, '');
+  page.onSwipeStart(touch('old', 200, 300)); page.onSwipeMove(touch('old', 184, 295));
+  page.onSwipeMove(touch('old', 116, 450)); page.onPageScroll(); page.onSwipeEnd(touch('old', 116, 450));
+  assert.equal(page.data.swipeOpenId, 'old');
+  page.onCloseSwipe(); assert.equal(page.data.swipeOpenId, '');
+  page.onSwipeStart(touch('old', 200, 300)); page.onCardLongPress(event('old')); assert.equal(menus, 1);
+  swipe('old', -80); page.onSearchIconTap(); assert.equal(page.data.swipeOpenId, ''); page.onSearchCancel();
+  swipe('old', -80); page.onTabTap(event('default')); assert.equal(page.data.swipeOpenId, '');
+  swipe('old', -80); page.onEditToggle(); assert.equal(page.data.swipeOpenId, '');
+  swipe('old', -80); assert.equal(page.data.swipeOpenId, '');
+  page.onEditToggle(); swipe('old', -80); page.onHide(); assert.equal(page.data.swipeOpenId, '');
+});
+
+test('home touchcancel settles horizontal drags using the latest movement', t => {
+  t.mock.method(Date, 'now', () => 10000);
+  const page = setup({ checklists: [list(), { id: 'b', title: '第二张' }] });
+  page.onShow();
+  const touch = (id, clientX, clientY = 300) => ({ ...event(id), touches: [{ clientX, clientY }] });
+  const cancel = (id, x, y = 300) => {
+    page.onSwipeStart(touch(id, 200));
+    page.onSwipeMove(touch(id, x, y));
+    page.onSwipeCancel();
+  };
+  cancel('old', 170);
+  assert.equal(page.data.swipeOpenId, '');
+  page.onSwipeStart(touch('old', 200));
+  page.onSwipeMove(touch('old', 180));
+  page.onSwipeMove(touch('old', 140, 450));
+  assert.equal(page.data.swipeDragX, -20);
+  page.onSwipeCancel();
+  assert.equal(page.data.swipeOpenId, 'old');
+  assert.equal(page.data.swipeDragId, '');
+  const set = page.setData; let updates = 0;
+  page.setData = function(patch) { updates++; set.call(this, patch); };
+  cancel('old', 200, 450); cancel('b', 200, 450); cancel('b', 198);
+  assert.equal(page.data.swipeOpenId, 'old');
+  assert.equal(updates, 0);
+  cancel('old', 260);
+  assert.equal(page.data.swipeOpenId, '');
+});
+
+test('home swipe stays on its checklist ID when cloud refresh reorders the cards', () => {
+  const data = {checklists: [{ ...list(item('杯子')), sortAt: 2 }, { id: 'b', title: '第二张', sortAt: 1 }]};
+  const page = setup(data); page.onShow();
+  const touch = x => ({ ...event('old'), touches: [{ clientX: x, clientY: 100 }], changedTouches: [{ clientX: x, clientY: 100 }] });
+  page.onSwipeStart(touch(200)); page.onSwipeMove(touch(100)); page.onSwipeEnd(touch(100));
+  data.checklists[1].sortAt = 3; page.onCloud(true);
+  assert.deepEqual(page.data.normalChecklists.map(c => c.id), ['b','old']);
+  assert.equal(page.data.swipeOpenId, 'old');
+  page.onDeleteChecklist(event(page.data.swipeOpenId)); page.onConfirmDelete();
+  assert.deepEqual(data.checklists.map(c => c.id), ['b']);
+});
+
+test('home swipe and long press share leaf-count confirmation; missing list refreshes', () => {
+  const title = '这是一个很长很长很长很长很长很长很长的清单名称';
+  const data = { checklists: [{ ...list(item('杯子'), { ...item('空组'), isGroup: true }, item('分组', [item('书')])), title }, { id: 'b', title: '空清单' }] };
+  const page = setup(data); page.onShow();
+  const toasts = []; wx.showToast = o => toasts.push(o.title);
+  page.onDeleteChecklist(event('old'));
+  assert.deepEqual(page.data.deleteInfo, { title: require('../utils/share').truncate(title, 20), content: '里面有 2 件，删掉找不回来。', button: '删除' });
+  assert.equal(data.checklists.length, 2);
+  page.onCloseSheet(); assert.equal(page.data.deleteInfo, null);
+  wx.showActionSheet = o => o.success({ tapIndex: 4 });
+  page.onCardLongPress(event('b'));
+  assert.equal(page.data.deleteInfo.content, '删掉找不回来。');
+  data.checklists = data.checklists.filter(c => c.id !== 'b');
+  page.onConfirmDelete();
+  assert.equal(page.data.deleteInfo, null);
+  assert.deepEqual(toasts, ['清单不存在了']);
+  assert.deepEqual(page.data.checklists.map(c => c.id), ['old']);
+  page.onDeleteChecklist(event('old')); page.onConfirmDelete();
+  assert.equal(data.checklists.length, 0); assert.equal(page.data.deleteInfo, null);
 });
 
 let detail;
@@ -195,9 +298,12 @@ for (const progress of [
   Object.assign(find('杯子').node, progress, { note: '保修' });
   const before = structuredClone(data.checklists);
   page.onAddItem();
-  assert.deepEqual(data.checklists, before);
-  assert.match(data.toast, /带走.*没装/);
-  assert.equal(page.data.newItemTitle, '杯盖');
+  assert.deepEqual(data.checklists[0], before[0]);
+  assert.equal(data.checklists.length, 2);
+  const own = data.checklists[1];
+  assert.equal(page.listId, own.id);
+  assert.equal(own.items[0].children[0].title, '杯盖');
+  assert.match(own.title, /另一台手机改的/);
 });
 
 const rooms = () => moving(...[['厨房', '杯子'], ['卧室', '台灯']].map(([room, id]) =>
@@ -310,6 +416,7 @@ test('drag uses measured card positions and survives reopening without changing 
     selectAll() { return this; }, boundingClientRect() {},
     exec(done) { done([[{ bottom: 220 }, { bottom: 340 }]]); },
   });
+  page.onDragStart();
   page.onDragEnd({ currentTarget: { dataset: { id: 'new', section: 'normal', index: 0 } }, changedTouches: [{ clientY: 280 }] });
   page.onShow();
   assert.deepEqual(page.data.normalChecklists.map(c => [c.id, c.updatedAt]), [['old', 10], ['new', 20]]);

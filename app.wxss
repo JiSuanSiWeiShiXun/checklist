@@ -82,3 +82,10 @@ input { min-width: 44px; height: 44px; font-size: 15px; }
 }
 .modal-btn { flex: 1; }
 .cancel, .secondary, .header-action, .choice { color: var(--ink); background: transparent; }
+.account-mask { align-items: flex-end; z-index: 50; }
+.account-mask .account-panel { width: 100%; padding: 0 16px calc(20px + env(safe-area-inset-bottom)); border: none; }
+.account-mask .account-panel > .modal-title { margin: 0 -16px 16px; }
+.account-panel button, .account-panel .hint { margin-top: 12px; }
+.hint { color: #666; font-size: 13px; font-weight: 400; }
+.cloud-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; }
+button.primary { width: 100%; padding: 6px 14px; font-size: 16px; }

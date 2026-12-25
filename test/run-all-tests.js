@@ -7,6 +7,7 @@ const { execSync } = require('child_process');
 const path = require('path');
 
 const testFiles = [
+  'test-cloud.js',
   'test-detail.js',
   'test-safety.js',
   'test-recommend.js',

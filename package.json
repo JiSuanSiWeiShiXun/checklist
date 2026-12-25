@@ -1,6 +1,6 @@
 {
   "name": "todo",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "微信小程序清单工具",
   "main": "index.js",
   "scripts": {
@@ -12,7 +12,11 @@
     "test:storage": "node test/test-storage.js",
     "test:microcopy": "node test/test-modal-microcopy.js && node test/test-toast-microcopy.js"
   },
-  "keywords": ["wechat", "miniprogram", "checklist"],
+  "keywords": [
+    "wechat",
+    "miniprogram",
+    "checklist"
+  ],
   "author": "",
   "license": "ISC",
   "type": "commonjs"

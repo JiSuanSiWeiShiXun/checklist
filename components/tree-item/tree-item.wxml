@@ -1,24 +1,38 @@
-<view class="tree-row {{node.group ? 'group' : ''}} {{adding ? 'adding' : ''}}" style="padding-left: {{(tab === 'sort' ? 24 : 12) + node.depth * 32}}rpx" bind:longpress="onEdit" bind:tap="onTap">
-  <view wx:if="{{!tab && node.group}}" class="tree-icon" data-action="collapse" catch:tap="onTap">
-    <image src="/static/icons/chevron-right.svg" class="chevron-svg {{node.collapsed ? '' : 'open'}}" />
-  </view>
-  <view wx:elif="{{!tab}}" class="tree-icon"></view>
-  <view wx:if="{{tab !== 'sort' || (node.destination && node.destination !== '带走')}}" class="check-target" data-action="toggle" catch:tap="onTap">
-    <view class="checkbox-box {{node.checked ? 'checked' : ''}} {{node.indeterminate ? 'indeterminate' : ''}}">
-      <image wx:if="{{node.checked}}" src="/static/icons/check.svg" class="check-svg" />
-      <view wx:elif="{{node.indeterminate}}" class="indeterminate-mark"></view>
+<template name="treeRow">
+  <view class="tree-row {{node.group ? 'group' : ''}} {{adding ? 'adding' : ''}} {{readonly ? 'readonly' : ''}}"
+    style="padding-left: {{(readonly || tab === 'sort' ? 24 : 12) + node.depth * 32}}rpx"
+    bind:longpress="onEdit" bind:tap="onTap">
+    <view wx:if="{{!readonly && !tab && node.group}}" class="tree-icon" data-action="collapse" catch:tap="onTap">
+      <image src="/static/icons/chevron-right.svg" class="chevron-svg {{node.collapsed ? '' : 'open'}}" />
+    </view>
+    <view wx:elif="{{!tab && !readonly}}" class="tree-icon"></view>
+    <view wx:if="{{readonly ? !node.group : (tab !== 'sort' || (node.destination && node.destination !== '带走'))}}"
+      class="check-target" data-action="toggle" catch:tap="onTap">
+      <view class="checkbox-box {{node.checked ? 'checked' : ''}} {{node.indeterminate ? 'indeterminate' : ''}}">
+        <image wx:if="{{node.checked}}" src="/static/icons/check.svg" class="check-svg" />
+        <view wx:elif="{{node.indeterminate}}" class="indeterminate-mark"></view>
+      </view>
+    </view>
+    <view class="tree-label">
+      <text class="{{node.checked ? 'done' : ''}}">{{node.title}}</text>
+      <view class="small" wx:if="{{node.note}}">{{node.note}}</view>
+    </view>
+    <text class="small" wx:if="{{node.count}}">{{node.count}}</text>
+    <view wx:if="{{node.add && !readonly}}" class="add" aria-label="在下面添加" data-action="add" catch:tap="onTap">＋</view>
+    <view wx:if="{{node.destination}}" class="option" data-action="edit" data-destination="{{true}}" catch:tap="onTap">
+      <text class="pill {{node.destination !== '带走' ? 'highlight' : ''}}">{{node.destination}}</text>
+    </view>
+    <view wx:if="{{node.condition}}" class="option" data-action="condition" catch:tap="onTap">
+      <text class="pill {{node.condition === '坏了' ? 'broken' : ''}}">{{node.condition}}</text>
     </view>
   </view>
-  <view class="tree-label">
-    <text class="{{node.checked ? 'done' : ''}}">{{node.title}}</text>
-    <view class="small" wx:if="{{node.note}}">{{node.note}}</view>
-  </view>
-  <text class="small" wx:if="{{node.count}}">{{node.count}}</text>
-  <view wx:if="{{node.add}}" class="add" aria-label="在下面添加" data-action="add" catch:tap="onTap">＋</view>
-  <view wx:if="{{node.destination}}" class="option" data-action="edit" data-destination="{{true}}" catch:tap="onTap">
-    <text class="pill {{node.destination !== '带走' ? 'highlight' : ''}}">{{node.destination}}</text>
-  </view>
-  <view wx:if="{{node.condition}}" class="option" data-action="condition" catch:tap="onTap">
-    <text class="pill {{node.condition === '坏了' ? 'broken' : ''}}">{{node.condition}}</text>
+</template>
+
+<view wx:if="{{!tab && !readonly}}" class="swipe-shell">
+  <view wx:if="{{swipeX < 0 || (dragging && dragX < 0)}}" class="swipe-delete" catch:tap="onSwipeDelete">删除</view>
+  <view class="swipe-content" style="transform: translateX({{dragging ? dragX : swipeX}}px)"
+    bindtouchstart="onSwipeStart" bindtouchmove="onSwipeMove" bindtouchend="onSwipeEnd" bindtouchcancel="onSwipeCancel">
+    <template is="treeRow" data="{{node, tab, adding, readonly}}" />
   </view>
 </view>
+<template wx:else is="treeRow" data="{{node, tab, adding, readonly}}" />

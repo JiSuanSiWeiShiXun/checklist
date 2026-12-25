@@ -4,3 +4,6 @@
 .settings-icon { width: 20px; height: 20px; }
 .settings-title { flex: 1; font-weight: 700; }
 .settings-desc { color: #666; font-size: 13px; }
+.contact-row .settings-icon, .contact-row .settings-title { flex: none; white-space: nowrap; }
+.contact-email { flex: 1; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.user-number { display: flex; justify-content: space-between; align-items: center; min-height: 44px; }

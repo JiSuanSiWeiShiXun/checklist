@@ -70,6 +70,9 @@ Page({
     const category = this.data.categories.find(c => c.id === id);
     if (!category) return;
 
+    let seen;
+    try { seen = readChecklists().filter(c => c.categoryId === id); }
+    catch (e) { return showError(e); }
     const self = this;
     wx.showModal({
       confirmColor: '#111111',
@@ -77,19 +80,18 @@ Page({
       content: `删除「${category.name}」？其下清单将移至默认分类。`,
       success(res) {
         if (res.confirm) {
-          self._deleteCategory(id);
+          self._deleteCategory(id, seen);
         }
       },
     });
   },
 
-  _deleteCategory(id) {
+  _deleteCategory(id, seen) {
     try {
-      const lists = readChecklists();
-      for (const list of lists) {
-        if (list.categoryId === id) list.categoryId = 'default';
-      }
-      writeChecklists(lists);
+      writeChecklists({ seen, deleting: true, edit: lists => {
+        for (const list of lists) list.categoryId = 'default';
+        return lists;
+      }});
     } catch (error) {
       showError(error);
       return;
