@@ -101,6 +101,7 @@ function invalidate() {
 function logout() {
   invalidate();
   wx.setStorageSync('cloudEnabled', false);
+  auth.clearUser();
   refresh(false);
 }
 async function erase(key) {
@@ -116,4 +117,4 @@ async function erase(key) {
     throw e;
   } finally { deleting = false; }
 }
-module.exports = { epoch, session, enabled, login, logout, erase, sync, schedule, status: () => status };
+module.exports = { epoch, session, enabled, login, logout, erase, sync, schedule, userId: () => auth.userId(epoch()), status: () => status };

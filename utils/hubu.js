@@ -1,6 +1,38 @@
 const root = 'https://youling.org.cn/v1/';
 const publicChannels = ['poster_1']; // Public campaign registry, never accept arbitrary query values.
-let ticket, exchanging, session = 0;
+let ticket, exchanging, knownUser, session = 0;
+const userKey = 'cloudUser';
+
+function subject(token) {
+  try {
+    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const bytes = new Uint8Array(wx.base64ToArrayBuffer(payload.padEnd(Math.ceil(payload.length / 4) * 4, '=')));
+    const json = decodeURIComponent(Array.from(bytes, byte => '%' + byte.toString(16).padStart(2, '0')).join(''));
+    const { sub } = JSON.parse(json);
+    return typeof sub === 'string' ? sub : '';
+  } catch (_) { return ''; }
+}
+
+// The service has accepted this exact bearer and returned its account epoch.
+function rememberUser(token, result) {
+  if (!result || typeof result.epoch !== 'string' || !result.epoch) return;
+  const id = subject(token);
+  if (!id) return;
+  if (knownUser && knownUser.epoch === result.epoch && knownUser.id === id) return;
+  knownUser = { epoch: result.epoch, id };
+  try { wx.setStorageSync(userKey, knownUser); } catch (_) {}
+}
+function userId(epoch) {
+  if (!epoch) return '';
+  try {
+    const user = knownUser && knownUser.epoch === epoch ? knownUser : wx.getStorageSync(userKey);
+    return user && user.epoch === epoch && typeof user.id === 'string' ? user.id : '';
+  } catch (_) { return ''; }
+}
+function clearUser() {
+  knownUser = null;
+  try { wx.removeStorageSync(userKey); } catch (_) {}
+}
 
 function client() {
   const { scene, query = {} } = wx.getLaunchOptionsSync();
@@ -55,12 +87,16 @@ async function api(path, data, method = 'POST', retry = true) {
   const id = session;
   const token = await authorize().catch(() => { throw { login: true }; });
   if (id !== session) throw new Error('已退出');
-  try { return await request('qingdan/' + path, method, data, token); }
+  try {
+    const result = await request('qingdan/' + path, method, data, token);
+    if (id === session && method === 'POST' && (path === 'account' || path === 'sync')) rememberUser(token, result);
+    return result;
+  }
   catch (e) {
     if (id !== session || !retry || e.statusCode !== 401) throw e;
     if (ticket && ticket.value === token) ticket = null;
     return api(path, data, method, false);
   }
 }
-function forget() { session++; ticket = exchanging = null; }
-module.exports = { api, authorize, forget, code, open: id => request('qingdan/share/' + id, 'GET') };
+function forget() { session++; ticket = exchanging = knownUser = null; }
+module.exports = { api, authorize, forget, code, userId, clearUser, open: id => request('qingdan/share/' + id, 'GET') };

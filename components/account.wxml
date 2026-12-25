@@ -7,6 +7,9 @@
         <button class="primary secondary" disabled="{{accountBusy}}" bindtap="logout">退出登录</button>
         <button class="primary secondary" disabled="{{accountBusy}}" bindtap="erase">删除云端清单</button>
         <view class="hint">退出和删除都不会动这台手机里的清单。</view>
+        <view class="hint user-number" bindtap="copyUserNumber">
+          <text>用户编号</text><text>{{userNumber || '联网后可复制'}}</text>
+        </view>
       </block>
       <block wx:else>
         <view class="modal-title">{{account === 'saved' ? '已存好，要登录吗？' : '登录，清单不怕丢'}}</view>

@@ -15,6 +15,11 @@
     </view>
 
     <view class="import-btn" bindtap="onImportCSV">导入 CSV</view>
+    <view wx:if="{{contactEmail}}" class="settings-row contact-row" bindtap="copyContactEmail">
+      <image src="/static/icons/mail.svg" class="settings-icon" />
+      <text class="settings-title">联系邮箱</text>
+      <text class="settings-desc contact-email">{{contactEmail}}</text>
+    </view>
     <view class="settings-row">
       <image src="/static/icons/info.svg" class="settings-icon" />
       <text class="settings-title">关于</text>
@@ -22,4 +27,4 @@
     </view>
   </view>
 </view>
-<template is="accountPanel" data="{{account, accountBusy}}" />
+<template is="accountPanel" data="{{account, accountBusy, userNumber}}" />

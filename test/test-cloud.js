@@ -422,6 +422,35 @@ function page(route){
   delete require.cache[module];require(module);
   return {...def,data:clone(def.data),setData(patch){Object.assign(this.data,patch)}};
 }
+test('mine copies the configured contact and the complete accepted bearer subject', async t => {
+  const config = require('../utils/config'), address = config.contactEmail;
+  const copied = [], messages = [];
+  wx.setClipboardData = o => { copied.push(o.data); o.success(); };
+  wx.showToast = o => messages.push(o.title);
+  config.contactEmail = '';
+  t.after(() => { config.contactEmail = address; });
+  const empty = page('mine');
+  assert.equal(empty.data.contactEmail, ''); empty.copyContactEmail(); assert.deepEqual(copied, []);
+  const markup = require('node:fs').readFileSync(require.resolve('../pages/mine/mine.wxml'), 'utf8');
+  assert.match(markup, /<view wx:if="{{contactEmail}}" class="settings-row contact-row" bindtap="copyContactEmail">/);
+  config.contactEmail = address;
+  const mine = page('mine');
+  assert.equal(mine.data.contactEmail, address); mine.copyContactEmail();
+  assert.deepEqual(copied, [address]); assert.deepEqual(messages, ['邮箱已复制']);
+
+  const subject = 'test-user-01234567-89ab-cdef', rows = remote(), online = handler;
+  const jwt = ['header', Buffer.from(JSON.stringify({ sub: subject })).toString('base64url'), 'signature'].join('.');
+  wx.base64ToArrayBuffer = value => Uint8Array.from(Buffer.from(value, 'base64')).buffer;
+  handler = o => exchange(o) ? ok(o, { access_token: jwt, expires_in: 900 }) : online(o);
+  await cloud.login(); assert.equal(rows.size, 2);
+  mine.onShow(); mine.openAccount(); assert.equal(mine.data.userNumber, 'test-use…');
+  assert.equal(JSON.stringify(mine.data).includes(subject), false);
+  mine.copyUserNumber(); assert.deepEqual(copied, [address, subject]); assert.equal(messages.at(-1), '编号已复制');
+  auth.forget(); // Simulate a fresh process with the locally cached account epoch.
+  assert.equal(cloud.userId(), subject);
+  cloud.logout(); mine.copyUserNumber(); assert.equal(cloud.userId(), ''); assert.equal(phone.cloudUser, undefined);
+  assert.deepEqual(copied, [address, subject]);
+});
 test('first prompt is optional, once per WeChat account, never a login request',()=>{
   assert(firstPrompt());assert(!firstPrompt());assert.equal(logins,0);
   assert.equal(cloud.enabled(),false);assert.deepEqual(phone.checklists,old);
