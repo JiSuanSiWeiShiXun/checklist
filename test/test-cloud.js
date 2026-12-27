@@ -484,6 +484,60 @@ test('sender must opt in; a late note-inclusive response cannot override the cur
   for (let i=0; i<5; i++) { p.onCloseSheet(); p.onSend(); await tick(); assert(p.data.ready); }
   assert.equal(queue.length,2);
 });
+
+const shareNotice = '好友点开卡片就能保存，30 天内有效';
+for (const vibration of [true, false]) test(`return from a checklist card picker once (vibration ${vibration})`, async t => {
+  remote(); await cloud.login(); const p = detail();
+  const vibrations = []; wx.vibrateShort = o => vibrations.push(o.type);
+  phone.vibrateOnCheck = vibration;
+  handler = o => ok(o, {id:'A'.repeat(26)});
+  p.onSend(); await tick(); assert(p.data.ready);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  assert.equal(p.onShareAppMessage({from:'button'}).path, '/pages/friend/friend?share='+'A'.repeat(26));
+  p.onCloud(true, new Map()); // Sync may refresh the page while the picker is open.
+  assert.equal(p.data.sheet, 'share'); assert(!p.data.shareNotice);
+  p.onHide(); p.onCloud(true, new Map());
+  assert.equal(p.data.sheet, 'share'); assert(!p.data.shareNotice);
+  p.onShow(); // Same return path whether the user sent the card or canceled.
+  assert.equal(p.data.sheet, ''); assert(!p.data.ready);
+  assert.equal(p.data.title, old[0].title);
+  assert.equal(p.data.shareNotice, shareNotice);
+  assert.deepEqual(vibrations, vibration ? ['light'] : []);
+  t.mock.timers.tick(1000); p.onShow(); p.onCloud(true, new Map());
+  p.onSwipeDelete({detail:{id:'c'}});
+  assert.match(p.data.undoToast, /已删除/); assert.equal(p.data.shareNotice, shareNotice);
+  t.mock.timers.tick(999); assert.equal(p.data.shareNotice, shareNotice);
+  t.mock.timers.tick(1); assert(!p.data.shareNotice); assert.match(p.data.undoToast, /已删除/);
+  p.onUndoDelete(); assert.equal(p.list.items[0].id, 'c');
+  p.onHide(); p.onShow(); assert(!p.data.shareNotice);
+  assert.deepEqual(vibrations, vibration ? ['light'] : []);
+  p.onSend(); await tick(); assert(p.data.ready);
+  assert.match(p.onShareAppMessage({from:'button'}).path, /^\/pages\/friend\/friend/);
+  p.onShow(); // A new valid attempt can return even without a separate hide event.
+  assert.equal(p.data.shareNotice, shareNotice);
+  assert.deepEqual(vibrations, vibration ? ['light', 'light'] : []);
+  p.onHide(); p.onShow(); assert(!p.data.shareNotice);
+  p.onUnload();
+});
+
+test('only a valid checklist button share arms return feedback', async () => {
+  remote(); await cloud.login(); const p = detail();
+  wx.vibrateShort = () => assert.fail('unexpected share vibration');
+  const queue = []; handler = o => queue.push(o);
+  const resume = () => { p.onHide(); p.onShow(); assert(!p.data.shareNotice); };
+  resume();
+  p.onSend(); await tick(); assert(p.data.preparing);
+  assert.equal(p.onShareAppMessage({from:'button'}).path, '/pages/index/index'); resume();
+  queue.shift().success({statusCode:507}); await tick(); assert(p.data.shareError);
+  assert.equal(p.onShareAppMessage({from:'button'}).path, '/pages/index/index'); resume();
+  p.prepareCard(); await tick(); ok(queue.shift(), {id:'A'.repeat(26)}); await tick(); assert(p.data.ready);
+  resume(); assert.equal(p.data.sheet, 'share'); // Merely having a prepared card is insufficient.
+  assert.equal(p.onShareAppMessage({from:'menu'}).path, '/pages/index/index'); resume();
+  assert.equal(p.data.sheet, 'share');
+  assert.match(p.onShareAppMessage({from:'button'}).path, /^\/pages\/friend\/friend/);
+  p.onCloseSheet(); resume(); // A deliberately dismissed panel clears stale intent.
+  p.onUnload();
+});
 test('guest can read and save once before login, with no prior account or bearer header',async()=>{
   const p=page('friend');handler=o=>ok(o,old[0]);await p.onLoad({share:'A'.repeat(26)});
   assert.equal(logins,0);assert.deepEqual(calls[0].header,{});assert.equal(p.data.account,undefined);

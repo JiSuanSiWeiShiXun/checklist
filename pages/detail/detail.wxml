@@ -58,7 +58,10 @@
   <view wx:if="{{!addUnder || !addUnder.inline}}" class="bottom-input {{keyboardHeight ? 'typing' : ''}}">
     <template is="addItem" data="{{newItemTitle, focusInput, addUnder, tab, move}}" />
   </view>
-  <view wx:if="{{undoToast}}" class="undo-toast"><text>{{undoToast}}</text><text class="undo" bindtap="onUndoDelete">撤销</text></view>
+  <view wx:if="{{shareNotice || undoToast}}" class="toast-stack">
+    <view wx:if="{{shareNotice}}" class="share-notice">{{shareNotice}}</view>
+    <view wx:if="{{undoToast}}" class="undo-toast"><text>{{undoToast}}</text><text class="undo" bindtap="onUndoDelete">撤销</text></view>
+  </view>
 
   <view wx:if="{{sheet}}" class="overlay sheet-mask" bindtap="onCloseSheet">
     <view class="sheet" catchtap="stopPropagation">

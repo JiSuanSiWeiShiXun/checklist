@@ -18,7 +18,7 @@ Page({
         if (!this._sameUndoMove(this._findList(readChecklists()))) this._clearUndo();
       } catch (_) {} // Undo reports a failed read when clicked.
     }
-    if (changed) this.onShow();
+    if (changed) this._refreshList();
   },
   onSend() {
     this.onCloseSheet();
@@ -83,14 +83,15 @@ Page({
   },
   onShareAppMessage({ from } = {}) {
     const current = this.data.ready && this.card && this.cardOptions.name === this.data.senderName && this.cardOptions.notes === this.data.notes;
-    return from === 'button' && this.data.sheet === 'share' && current ? this.card : onShareAppMessage();
+    this._sharePending = !!(from === 'button' && this.data.sheet === 'share' && current);
+    return this._sharePending ? this.card : onShareAppMessage();
   },
 
   data: {
     title: '', description: '', rows: [], statusBarHeight: 0,
     tab: '', move: null, sheet: '', destinations: items.destinations,
     newItemTitle: '', addUnder: null, focusInput: false, keyboardHeight: 0, newBox: '',
-    showEditDialog: false, editTitle: '', editDescription: '', senderName: '', nameInputType: 'text',
+    showEditDialog: false, editTitle: '', editDescription: '', senderName: '', nameInputType: 'text', shareNotice: '',
   },
 
   onLoad({ id }) {
@@ -101,6 +102,19 @@ Page({
   },
 
   onShow() {
+    // Only the page lifecycle consumes a valid share attempt. WeChat does not
+    // distinguish sending from canceling the native picker.
+    if (this._sharePending) {
+      this.onCloseSheet();
+      this._clearShareNotice();
+      vibrateOnCheck();
+      this.setData({ shareNotice: '好友点开卡片就能保存，30 天内有效' });
+      this._shareNoticeTimer = setTimeout(() => this._clearShareNotice(), 2000);
+    }
+    this._refreshList();
+  },
+
+  _refreshList() {
     if (this.list && (this.data.sheet || this.data.showEditDialog || this.data.newItemTitle || this.data.addUnder)) return;
     try {
       const list = this._findList(readChecklists());
@@ -140,7 +154,7 @@ Page({
       if (saved && !deleting) this._clearUndo();
       return saved;
     } catch (e) {
-      if (deleting) { this.onCloseSheet(); this.onShow(); }
+      if (deleting) { this.onCloseSheet(); this._refreshList(); }
       showError(e);
       return false;
     }
@@ -161,12 +175,18 @@ Page({
   },
 
   onBack() { this._clearUndo(); wx.navigateBack(); },
-  onHide() { this._clearUndo(); this._closeSwipe(); },
-  onUnload() { this._clearUndo(); },
+  onHide() { this._clearUndo(); this._closeSwipe(); this._clearShareNotice(); },
+  onUnload() { this._clearUndo(); this._sharePending = false; this._clearShareNotice(); },
+  _clearShareNotice() {
+    if (this._shareNoticeTimer) clearTimeout(this._shareNoticeTimer);
+    this._shareNoticeTimer = null;
+    if (this.data.shareNotice) this.setData({ shareNotice: '' });
+  },
   onPageScroll() {},
   onPageTap() { this._closeSwipe(); },
   stopPropagation() {},
   onCloseSheet() {
+    this._sharePending = false;
     if (this.data.sheet === 'share') this._invalidateCard();
     this.setData({ sheet: '' });
   },
