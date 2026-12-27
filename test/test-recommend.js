@@ -46,11 +46,15 @@ test('normal launch preserves saved data and every menu recommends only the app'
     assert.deepEqual(page.onShareAppMessage({ from: 'menu' }), {
       title, path: '/pages/index/index', imageUrl: '/static/share-friend.png',
     });
+    page.onShow?.();
+    assert(!page.data.shareNotice);
     if (route === 'pages/index/index') {
       assert.equal(page.data.singlePage, false);
       assert.equal(page.data.pinnedChecklists[0].title, list.title);
       assert.equal(page.data.pinnedChecklists[0]._percent, 100);
       assert.deepEqual(page.onShareTimeline(), { title, query: '', imageUrl: '/static/share-timeline.png' });
+      page.onShow();
+      assert(!page.data.shareNotice);
     } else {
       assert.equal(page.onShareTimeline, undefined);
     }

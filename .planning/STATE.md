@@ -42,6 +42,7 @@ progress:
 | 261223-p5o | 版本同步重写和分享复核 | 2026-12-23 | 3521008 | 回归、恢复和开发者工具模拟通过，待复审 | [261223-p5o-qingdan-sync-review](./quick/261223-p5o-qingdan-sync-review/) |
 | 261223-q07 | 绑定所见原稿、账号代次与回退兼容 | 2026-12-23 | 2c34e41 | 两组随机测试和开发者工具模拟通过，待复审 | [261223-q07-qingdan-seen-revision](./quick/261223-q07-qingdan-seen-revision/) |
 | 261223-uje | 连续上传确认沿用本地原稿标记 | 2026-12-23 | 52d6a93 | Node 9 套和同步 55 项通过，待复审 | [261223-uje-local-draft-identity](./quick/261223-uje-local-draft-identity/) |
+| 261227-ppu | 清单发给好友后的返回反馈 | 2026-12-27 | 本提交 | 回归和模拟器显示通过，原生选人待验证 | [261227-ppu-checklist-friend-share-return-feedback](./quick/261227-ppu-checklist-friend-share-return-feedback/) |
 
 261221-1xm — 方案与约束更新。
 
